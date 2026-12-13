@@ -3,7 +3,7 @@
 Capture, review, validate, adopt, unmanage, and generate changes for local Windows Firewall and DNS NRPT configuration.
 
 .DESCRIPTION
-PSNetRules uses a desired-state workflow. Capture records the current local configuration and a Firewall Rule comparison Snapshot. Review differences, explicitly select the Firewall Rules to manage, and generate a PowerShell script for applying reviewed changes.
+PSNetRules uses a desired-state workflow. Capture records the current local configuration and a Firewall Rule comparison Snapshot. Review differences (diff shows desired -> snapshot), explicitly select the Firewall Rules to manage, and generate a PowerShell script for applying reviewed changes.
 Run without a command to display this help.
 
 .PARAMETER Command
@@ -16,19 +16,22 @@ Desired-state JSON file. Defaults to .\network-rules.json. The Snapshot and Stat
 Allow generate to overwrite an existing generated script. Valid only with generate.
 
 .PARAMETER New
-Adopt all current NewCandidate Firewall Rules. Valid only with adopt and cannot be combined with -Update, -Rename, or -Name.
+Adopt all current NewCandidate Firewall Rules. Valid only with adopt and cannot be combined with -Update, -Rename, -Missing, or -Name.
 
 .PARAMETER Update
-Replace the desired representation of the named adopted Firewall Rule with its latest captured representation. Valid only with adopt and -Name.
+Replace the desired representation of adopted Firewall Rules with their latest captured representation. Without -Name, update all Modified Rules; with -Name, update the named Rules. Valid only with adopt. With -Nrpt, -Name is required.
 
 .PARAMETER Rename
 Accept uniquely matched name-only replacements reported by diff. Without -Name, accept all detected replacements; with -Name, specify the old Name.
 
+.PARAMETER Missing
+Accept that adopted Firewall Rules have disappeared from Windows and remove them from the desired state and the managed inventory, without recording an exclusion. Without -Name, remove all Missing Rules; with -Name, remove the named Missing Rules. Valid only with adopt and cannot be combined with -New, -Update, -Rename, or -Nrpt.
+
 .PARAMETER Nrpt
-Adopt NRPT Rules instead of Firewall Rules. Valid only with adopt and -Name, where each -Name value is an NRPT Rule id from the latest capture (typically the Windows-assigned GUID name). Cannot be combined with -New or -Rename. Adopted NRPT Rules keep their captured id; no logical name is assigned.
+Adopt NRPT Rules instead of Firewall Rules. Valid only with adopt and -Name, where each -Name value is an NRPT Rule id from the latest capture (typically the Windows-assigned GUID name). Cannot be combined with -New, -Rename, or -Missing. Adopted NRPT Rules keep their captured id; no logical name is assigned.
 
 .PARAMETER Name
-For adopt, select Firewall Rule Names to adopt, or to update when used with -Update. With -Rename, specify old Names. With -Nrpt, specify NRPT Rule ids instead. For unmanage, exclude the named Rules from management without changing Windows Firewall.
+For adopt, select Firewall Rule Names to adopt, or to update when used with -Update, or to remove when used with -Missing. With -Rename, specify old Names. With -Nrpt, specify NRPT Rule ids instead. For unmanage, exclude the named Rules from management without changing Windows Firewall.
 
 .PARAMETER OutputPath
 Output file for the generated PowerShell script. Valid only with generate. Defaults to a .generate.ps1 file beside the desired-state file.
@@ -108,8 +111,16 @@ Validate the desired-state configuration.
 Preview adoption of all NewCandidate Firewall Rules.
 
 .EXAMPLE
+.\PSNetRules.ps1 adopt -Update -WhatIf
+Preview updating all Modified Rules from the latest capture.
+
+.EXAMPLE
 .\PSNetRules.ps1 adopt -Update -Name 'Rule-Name'
 Update one adopted Rule from the latest capture.
+
+.EXAMPLE
+.\PSNetRules.ps1 adopt -Missing -WhatIf
+Preview removing all Missing Rules from the desired state.
 
 .EXAMPLE
 .\PSNetRules.ps1 adopt -Rename -Name 'Old-Rule-Name' -WhatIf
@@ -156,6 +167,8 @@ param(
     [switch] $Update,
 
     [switch] $Rename,
+
+    [switch] $Missing,
 
     [switch] $Nrpt,
 
@@ -220,8 +233,8 @@ try {
     if ($Force -and $Command -ne 'generate') {
         throw '-Force is supported only by generate (to overwrite an existing generated script).'
     }
-    if (($New -or $Update -or $Rename) -and $Command -ne 'adopt') {
-        throw '-New, -Update, and -Rename are supported only by adopt.'
+    if (($New -or $Update -or $Rename -or $Missing) -and $Command -ne 'adopt') {
+        throw '-New, -Update, -Rename, and -Missing are supported only by adopt.'
     }
     if ($Nrpt -and $Command -ne 'adopt') {
         throw '-Nrpt is supported only by adopt.'
@@ -250,7 +263,7 @@ try {
         'diff'     { Invoke-NRDiff -Path $Path -Status $Status }
         'validate' { Invoke-NRValidate -Path $Path }
         'adopt' {
-            $operationParameters = @{ Path = $Path; New = $New; Update = $Update; Rename = $Rename; Nrpt = $Nrpt; Name = $Name; WhatIf = $WhatIfPreference }
+            $operationParameters = @{ Path = $Path; New = $New; Update = $Update; Rename = $Rename; Missing = $Missing; Nrpt = $Nrpt; Name = $Name; WhatIf = $WhatIfPreference }
             if ($PSBoundParameters.ContainsKey('Confirm')) { $operationParameters['Confirm'] = $Confirm }
             Invoke-NRAdopt @operationParameters
         }

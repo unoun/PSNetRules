@@ -88,6 +88,8 @@ Review the candidates, then adopt the Rules that should be managed:
 
 `-Status` filters Firewall Rule classifications. When it is supplied, `diff` does not display the non-Firewall collection comparison.
 
+`diff` reads in the direction desired -> snapshot: a `Modified` field change shows the desired value first and the captured value second, which is the change `adopt -Update` would write into the desired-state file. Rule Names are shown in single quotes so the exact Name can be copied into a `-Name` argument. When bulk adoption applies, `diff` ends with a `Next steps:` hint naming the corresponding `adopt` command. For other managed resources, `+` means present only in the Snapshot (`OnlyInSnapshot`) and `-` means present only in the desired state (`OnlyInDesired`).
+
 The main Firewall Rule statuses are:
 
 | Status | Meaning |
@@ -131,16 +133,26 @@ With `-MissingProgram`, Rules whose Program is blank or `Any` are skipped. Paths
 # Adopt one or more selected candidates.
 .\PSNetRules.ps1 adopt -Name 'Rule-Name'
 
-# Replace an adopted Rule's desired settings with its latest captured settings.
+# Replace adopted Rules' desired settings with their latest captured settings.
+# Without -Name this updates all Modified Rules; with -Name, the named Rules.
+.\PSNetRules.ps1 adopt -Update -WhatIf
+.\PSNetRules.ps1 adopt -Update
 .\PSNetRules.ps1 adopt -Update -Name 'Rule-Name'
 
 # Review and accept detected name-only replacements.
 .\PSNetRules.ps1 adopt -Rename -WhatIf
 .\PSNetRules.ps1 adopt -Rename
 .\PSNetRules.ps1 adopt -Rename -Name 'Old-Rule-Name'
+
+# Accept that adopted Rules have disappeared from Windows and remove them
+# from the desired state and the managed inventory (no exclusion is recorded).
+# Without -Name this removes all Missing Rules; with -Name, the named Rules.
+.\PSNetRules.ps1 adopt -Missing -WhatIf
+.\PSNetRules.ps1 adopt -Missing
+.\PSNetRules.ps1 adopt -Missing -Name 'Rule-Name'
 ```
 
-`adopt` changes the desired-state and State files, not Windows Firewall. It displays the selected Rules, supports `-WhatIf` and confirmation, and creates file backups before writing. `-Rename -Name` takes the old Name shown by `diff`. Rename detection is limited to unique one-to-one matches; ambiguous matches remain `Missing` and `NewCandidate`.
+`adopt` changes the desired-state and State files, not Windows Firewall. It displays the selected Rules, supports `-WhatIf` and confirmation, and creates file backups before writing. `-Rename -Name` takes the old Name shown by `diff`. Rename detection is limited to unique one-to-one matches; ambiguous matches remain `Missing` and `NewCandidate`, which can be resolved with `adopt -Missing` followed by `adopt -New`. Bulk `-Update` covers `Modified` Rules only; a `DeletePending` Rule is restored only when named explicitly with `-Update -Name`. Unlike `unmanage`, `adopt -Missing` does not record an exclusion, so a Rule that later reappears is reported as a `NewCandidate` again.
 
 ### Stop managing Rules without deleting them
 

@@ -911,10 +911,10 @@ Describe 'netrules desired-state diff' {
 
         $changes = @(Get-NRDiff -Desired $desired -Current $current)
         (@($changes | Where-Object { $_.Target -eq 'FirewallRule' -and $_.Action -eq 'Update' }).Count) | Should-Be 1
-        (@($changes | Where-Object { $_.Target -eq 'FirewallRule' -and $_.Action -eq 'Add' }).Count) | Should-Be 1
-        (@($changes | Where-Object { $_.Target -eq 'FirewallRule' -and $_.Action -eq 'Delete' }).Count) | Should-Be 1
-        (@($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'Add' }).Count) | Should-Be 1
-        (@($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'Delete' }).Count) | Should-Be 1
+        (@($changes | Where-Object { $_.Target -eq 'FirewallRule' -and $_.Action -eq 'OnlyInDesired' }).Count) | Should-Be 1
+        (@($changes | Where-Object { $_.Target -eq 'FirewallRule' -and $_.Action -eq 'OnlyInSnapshot' }).Count) | Should-Be 1
+        (@($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'OnlyInDesired' }).Count) | Should-Be 1
+        (@($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'OnlyInSnapshot' }).Count) | Should-Be 1
         (@($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'Update' }).Count) | Should-Be 0
     }
 
@@ -927,8 +927,8 @@ Describe 'netrules desired-state diff' {
 
         $changes = @(Get-NRDiff -Desired $desired -Current $current -SkipFirewallRules)
         @($changes | Where-Object { $_.Target -eq 'FirewallRule' }).Count | Should-Be 0
-        @($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'Add' }).Count | Should-Be 1
-        @($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'Delete' }).Count | Should-Be 1
+        @($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'OnlyInDesired' }).Count | Should-Be 1
+        @($changes | Where-Object { $_.Target -eq 'NrptRule' -and $_.Action -eq 'OnlyInSnapshot' }).Count | Should-Be 1
         @($changes | Where-Object { $_.Target -eq 'FirewallProfile' -and $_.Key -eq 'Private' }).Count | Should-Be 1
     }
 
@@ -938,8 +938,8 @@ Describe 'netrules desired-state diff' {
         $desired.firewallDynamicKeywordAddresses = @([pscustomobject]@{ id = '{11111111-1111-1111-1111-111111111111}'; Keyword = 'api.example.com'; Addresses = $null; AutoResolve = $true })
         $current.firewallDynamicKeywordAddresses = @([pscustomobject]@{ id = '{22222222-2222-2222-2222-222222222222}'; Keyword = 'old.example.com'; Addresses = '10.0.0.1'; AutoResolve = $false })
         $changes = @(Get-NRDiff -Desired $desired -Current $current)
-        @($changes | Where-Object { $_.Target -eq 'FirewallDynamicKeywordAddress' -and $_.Action -eq 'Add' }).Count | Should-Be 1
-        @($changes | Where-Object { $_.Target -eq 'FirewallDynamicKeywordAddress' -and $_.Action -eq 'Delete' }).Count | Should-Be 1
+        @($changes | Where-Object { $_.Target -eq 'FirewallDynamicKeywordAddress' -and $_.Action -eq 'OnlyInDesired' }).Count | Should-Be 1
+        @($changes | Where-Object { $_.Target -eq 'FirewallDynamicKeywordAddress' -and $_.Action -eq 'OnlyInSnapshot' }).Count | Should-Be 1
     }
 
     It 'reports an update when a Firewall Profile property differs' {
@@ -1583,15 +1583,15 @@ Describe 'netrules extended branch coverage' {
 
     It 'formats all diff actions including an unknown action' {
         $text = @(Format-NRDiff -Changes @(
-            (New-NRChangeRecord -Target Rule -Key add -Action Add),
+            (New-NRChangeRecord -Target Rule -Key snapshot-only -Action OnlyInSnapshot),
             (New-NRChangeRecord -Target Rule -Key update -Action Update),
-            (New-NRChangeRecord -Target Rule -Key delete -Action Delete),
+            (New-NRChangeRecord -Target Rule -Key desired-only -Action OnlyInDesired),
             (New-NRChangeRecord -Target Rule -Key other -Action Other)
         )) -join "`n"
-        $text | Should-MatchString '\+ Rule: add'
-        $text | Should-MatchString '~ Rule: update'
-        $text | Should-MatchString '- Rule: delete'
-        $text | Should-MatchString '\? Rule: other'
+        $text | Should-MatchString '\+ Rule: ''snapshot-only'' \(OnlyInSnapshot\)'
+        $text | Should-MatchString '~ Rule: ''update'' \(Update\)'
+        $text | Should-MatchString '- Rule: ''desired-only'' \(OnlyInDesired\)'
+        $text | Should-MatchString '\? Rule: ''other'' \(Other\)'
     }
 
     It 'rejects every missing or malformed Firewall Profile shape' {
@@ -1937,7 +1937,7 @@ Describe 'PSNetRules managed Firewall Rule workflows' {
             [pscustomobject]@{ Name = 'ManagedCustom'; Status = 'InSync'; SystemDefaults = 'NotFound'; Details = @() }
         )
         $output = @(Format-NRFirewallRuleClassification -Results $results) -join [Environment]::NewLine
-        $output | Should-MatchString 'ManagedDefault \(SystemDefaults: ExactMatch\)'
+        $output | Should-MatchString '\[InSync\] ''ManagedDefault'' \(SystemDefaults: ExactMatch\)'
         $output | Should-NotMatchString 'ManagedCustom'
     }
 
@@ -2222,9 +2222,9 @@ Describe 'netrules additional coverage and boundary failure paths' {
         $current = @([pscustomobject]@{ id = 'change'; value = 1 }, [pscustomobject]@{ id = 'remove'; value = 3 })
         $changes = @(Get-NRKeyedCollectionDiff -DesiredItems $desired -CurrentItems $current -KeyProperty id -Target Example)
         $changes.Count | Should-Be 3
-        @($changes | Where-Object Action -eq Add).Count | Should-Be 1
+        @($changes | Where-Object Action -eq OnlyInDesired).Count | Should-Be 1
         @($changes | Where-Object Action -eq Update).Count | Should-Be 1
-        @($changes | Where-Object Action -eq Delete).Count | Should-Be 1
+        @($changes | Where-Object Action -eq OnlyInSnapshot).Count | Should-Be 1
         @(Get-NRKeyedCollectionDiff -DesiredItems @() -CurrentItems @() -KeyProperty id -Target Example).Count | Should-Be 0
     }
 
@@ -3071,8 +3071,8 @@ Describe 'PSNetRules Firewall rule rename detection' {
         $allOutput = @(Format-NRFirewallRuleClassification -Results @($rename)) -join [Environment]::NewLine
         $filteredOutput = @(Format-NRFirewallRuleClassification -Results @($rename) -Status Rename) -join [Environment]::NewLine
         $allOutput | Should-MatchString 'Rename'
-        $allOutput | Should-MatchString '\[Rename\] Old-Rule -> New-Rule'
-        $filteredOutput | Should-MatchString '\[Rename\] Old-Rule -> New-Rule'
+        $allOutput | Should-MatchString '\[Rename\] ''Old-Rule'' -> ''New-Rule'''
+        $filteredOutput | Should-MatchString '\[Rename\] ''Old-Rule'' -> ''New-Rule'''
     }
 }
 
@@ -3169,7 +3169,7 @@ Describe 'PSNetRules top-level command-line entry point' {
     It 'rejects Rename outside adopt' {
         $result = Invoke-NRRootScriptInChildProcess -Arguments @('diff', '-Rename')
         $result.ExitCode | Should-Be 1
-        $result.StandardError | Should-MatchString '-Rename are supported only by adopt'
+        $result.StandardError | Should-MatchString '-Missing are supported only by adopt'
     }
 
     It 'routes Rename status and adoption through the command-line entry point' {
@@ -3186,11 +3186,11 @@ Describe 'PSNetRules top-level command-line entry point' {
 
         $diff = Invoke-NRRootScriptInChildProcess -Arguments @('diff', '-Path', $path, '-Status', 'Rename')
         Assert-NRChildProcessSuccess -Result $diff -Context 'CLI diff with Rename status'
-        $diff.StandardOutput | Should-MatchString '\[Rename\] Old-Rule -> New-Rule'
+        $diff.StandardOutput | Should-MatchString '\[Rename\] ''Old-Rule'' -> ''New-Rule'''
 
         $preview = Invoke-NRRootScriptInChildProcess -Arguments @('adopt', '-Path', $path, '-Rename', '-Name', 'Old-Rule', '-WhatIf')
         Assert-NRChildProcessSuccess -Result $preview -Context 'CLI adopt Rename preview'
-        $preview.StandardOutput | Should-MatchString 'Old-Rule -> New-Rule'
+        $preview.StandardOutput | Should-MatchString '''Old-Rule'' -> ''New-Rule'''
         [System.IO.File]::ReadAllText($path) | Should-Be $configurationBefore
         [System.IO.File]::ReadAllText((Get-NRStatePath -Path $path)) | Should-Be $stateBefore
     }
@@ -3270,7 +3270,7 @@ Describe 'PSNetRules top-level command-line entry point' {
     It 'rejects New and Update outside adopt' {
         $result = Invoke-NRRootScriptInChildProcess -Arguments @('validate', '-New')
         $result.ExitCode | Should-Be 1
-        $result.Output | Should-MatchString '-New, -Update, and -Rename are supported only by adopt.'
+        $result.Output | Should-MatchString '-New, -Update, -Rename, and -Missing are supported only by adopt.'
     }
 
     It 'rejects Nrpt outside adopt' {
@@ -3688,9 +3688,10 @@ Describe 'PSNetRules uncovered branch regression coverage' {
             Details = @('', 'RemotePort changed')
         }
         $lines = @(Invoke-NRPrivateFunction -Name Format-NRFirewallClassificationItem -Parameters @{ Item = $item })
-        ($lines -join "`n") | Should-MatchString 'Rule-A - Friendly Rule'
-        ($lines -join "`n") | Should-MatchString 'Group: Application Group'
-        ($lines -join "`n") | Should-MatchString 'Program: C:\\Apps\\app.exe'
+        ($lines -join "`n") | Should-MatchString '''Rule-A'''
+        ($lines -join "`n") | Should-MatchString 'DisplayName: ''Friendly Rule'''
+        ($lines -join "`n") | Should-MatchString 'Group: ''Application Group'''
+        ($lines -join "`n") | Should-MatchString 'Program: ''C:\\Apps\\app.exe'''
         ($lines -join "`n") | Should-MatchString 'RemotePort changed'
         ($lines -join "`n") | Should-NotMatchString 'Package:'
         ($lines -join "`n") | Should-NotMatchString 'Service:'
@@ -3801,9 +3802,15 @@ Describe 'PSNetRules uncovered branch regression coverage' {
         { Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $true; Update = $true; Name = @() } } |
             Should-Throw -ExceptionMessage '*cannot be combined*'
         { Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $false; Update = $false; Name = @() } } |
-            Should-Throw -ExceptionMessage '*Specify -New, -Name, or -Rename*'
-        { Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $false; Update = $true; Rename = $false; Name = @() } } |
-            Should-Throw -ExceptionMessage '*-Update requires -Name*'
+            Should-Throw -ExceptionMessage '*Specify -New, -Name, -Rename, or -Missing*'
+        Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $false; Update = $true; Rename = $false; Name = @() }
+        Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $false; Update = $false; Rename = $false; Missing = $true; Name = @() }
+        { Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $true; Update = $false; Rename = $false; Missing = $true; Name = @() } } |
+            Should-Throw -ExceptionMessage '*cannot be combined*'
+        { Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $false; Update = $true; Rename = $false; Missing = $true; Name = @() } } |
+            Should-Throw -ExceptionMessage '*-Missing cannot be combined with -Update or -Rename*'
+        { Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $false; Update = $false; Rename = $true; Missing = $true; Name = @() } } |
+            Should-Throw -ExceptionMessage '*-Missing cannot be combined with -Update or -Rename*'
         { Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $true; Update = $false; Rename = $true; Name = @() } } |
             Should-Throw -ExceptionMessage '*cannot be combined*'
         { Invoke-NRPrivateFunction -Name Assert-NRAdoptArguments -Parameters @{ New = $false; Update = $true; Rename = $true; Name = @('Old-Rule') } } |
@@ -3858,11 +3865,12 @@ Describe 'PSNetRules uncovered branch regression coverage' {
         $output = @(Invoke-NRPrivateFunction -Name Write-NRAdoptPreview -Parameters @{
             Names = @('Rule-A'); CurrentByName = @{ 'Rule-A' = $record }; Update = $false
         }) -join [Environment]::NewLine
-        $output | Should-MatchString 'Rule-A - Friendly Rule'
-        $output | Should-MatchString 'Group: Business Group'
-        $output | Should-MatchString 'Program: C:\\Apps\\client.exe'
-        $output | Should-MatchString 'Package: Package-A'
-        $output | Should-MatchString 'Service: Service-A'
+        $output | Should-MatchString '''Rule-A'''
+        $output | Should-MatchString 'DisplayName: ''Friendly Rule'''
+        $output | Should-MatchString 'Group: ''Business Group'''
+        $output | Should-MatchString 'Program: ''C:\\Apps\\client.exe'''
+        $output | Should-MatchString 'Package: ''Package-A'''
+        $output | Should-MatchString 'Service: ''Service-A'''
     }
 
     It 'selects all or named unambiguous Rename entries by the old Name' {
@@ -3886,7 +3894,7 @@ Describe 'PSNetRules uncovered branch regression coverage' {
             Renames = @([pscustomobject]@{ OldName = 'Old-Rule'; NewName = 'New-Rule' })
         }) -join [Environment]::NewLine
         $output | Should-MatchString 'Rules to rename: 1'
-        $output | Should-MatchString 'Old-Rule -> New-Rule'
+        $output | Should-MatchString '''Old-Rule'' -> ''New-Rule'''
     }
 
     It 'does not create backups when no unambiguous Rename candidates exist' {
@@ -3922,7 +3930,7 @@ Describe 'PSNetRules uncovered branch regression coverage' {
 
         $output = @(Invoke-NRAdopt -Path $path -Rename -Name 'Old-A' -Confirm:$false) -join [Environment]::NewLine
 
-        $output | Should-MatchString 'Old-A -> New-A'
+        $output | Should-MatchString '''Old-A'' -> ''New-A'''
         $output | Should-MatchString 'Renamed 1 Firewall rules\.'
         $updated = Read-NRConfiguration -Path $path
         @($updated.firewallRules | ForEach-Object name | Sort-Object) | Should-BeCollection @('New-A', 'Old-B')
@@ -5587,4 +5595,298 @@ Describe 'PSNetRules NRPT adoption' {
             Should-BeCollection @('new.example')
     }
 
+}
+
+Describe 'PSNetRules diff readability and bulk adoption' {
+    It 'quotes identifiers, separates DisplayName, and shows direction and next steps' {
+        $results = @(
+            [pscustomobject]@{
+                Name = 'HNS Container Networking - DNS (UDP-In) - 790E58B4-7939-4434-9358-89AE7DDBE87F - 0'
+                DisplayName = 'HNS Container Networking - DNS (UDP-In)'
+                Status = 'Missing'; SystemDefaults = 'Unavailable'; Details = @('Rule does not exist in the latest capture snapshot.')
+            },
+            [pscustomobject]@{
+                Name = "O'Brien - Rule"; DisplayName = "O'Brien - Rule"; Status = 'Modified'; SystemDefaults = 'Mismatch'
+                Details = @('rule.Group: "old" -> "new"')
+            },
+            [pscustomobject]@{ Name = 'Candidate-Rule'; Status = 'NewCandidate'; SystemDefaults = 'Mismatch'; Details = @() },
+            [pscustomobject]@{
+                Name = 'Old-Rule'; OldName = 'Old-Rule'; NewName = 'New-Rule'; DisplayName = 'Application Rule'
+                Status = 'Rename'; SystemDefaults = 'Mismatch'; Details = @()
+            }
+        )
+        $lines = @(Format-NRFirewallRuleClassification -Results $results)
+        $output = $lines -join [Environment]::NewLine
+        $lines[0] | Should-Be 'Diff direction: desired -> snapshot'
+        $output | Should-MatchString '\[Missing\] ''HNS Container Networking - DNS \(UDP-In\) - 790E58B4-7939-4434-9358-89AE7DDBE87F - 0'' \(SystemDefaults: Unavailable\)'
+        $output | Should-MatchString 'DisplayName: ''HNS Container Networking - DNS \(UDP-In\)'''
+        $output | Should-MatchString '\[Modified\] ''O''''Brien - Rule'''
+        $output | Should-MatchString 'Next steps:'
+        $output | Should-MatchString 'adopt -New -WhatIf \(NewCandidate: 1\)'
+        $output | Should-MatchString 'adopt -Update -WhatIf \(Modified: 1\)'
+        $output | Should-MatchString 'adopt -Rename -WhatIf \(Rename: 1\)'
+        $output | Should-MatchString 'adopt -Missing -WhatIf \(Missing: 1\)'
+
+        $inSyncOnly = @([pscustomobject]@{ Name = 'Rule-A'; Status = 'InSync'; SystemDefaults = 'Mismatch'; Details = @() })
+        (@(Format-NRFirewallRuleClassification -Results $inSyncOnly) -join [Environment]::NewLine) |
+            Should-NotMatchString 'Next steps:'
+    }
+
+    It 'shows Modified field changes from desired to snapshot' {
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'Rule-A' -Group 'Group-1.2.162'))
+        $captured = New-NRFixtureConfiguration
+        $captured.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'Rule-A' -Group 'Group-1.2.177'))
+        $snapshot = New-NRFixtureCaptureSnapshot -Configuration $captured
+        $state = [pscustomobject]@{ nrptRules = @{}; managedFirewallRules = @('Rule-A') }
+
+        $results = @(Get-NRFirewallRuleClassification -Snapshot $snapshot -Desired $desired -State $state)
+        $modified = @($results | Where-Object Status -eq 'Modified')
+        $modified.Count | Should-Be 1
+        ($modified[0].Details -join [Environment]::NewLine) |
+            Should-MatchString 'rule\.Group: "Group-1\.2\.162" -> "Group-1\.2\.177"'
+    }
+
+    It 'shows other managed resources in the desired to snapshot direction with quoted keys' {
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @()
+        $desired.firewallProfiles.Private.Enabled = 'False'
+        $desired.nrptRules = @((New-NRFixtureNrptRuleRecord -Id 'desired-only'))
+        $current = New-NRFixtureConfiguration
+        $current.firewallRules = @()
+        $current.nrptRules = @((New-NRFixtureNrptRuleRecord -Id 'snapshot-only'))
+
+        $changes = @(Get-NRDiff -Desired $desired -Current $current -SkipFirewallRules)
+        $output = @(Format-NRDiff -Changes $changes) -join [Environment]::NewLine
+        $output | Should-MatchString '- NrptRule: ''desired-only'' \(OnlyInDesired\)'
+        $output | Should-MatchString '\+ NrptRule: ''snapshot-only'' \(OnlyInSnapshot\)'
+        $output | Should-MatchString '~ FirewallProfile: ''Private'' \(Update\)'
+        $output | Should-MatchString 'Enabled: "False" -> "True"'
+    }
+
+    It 'updates all Modified rules in bulk without restoring DeletePending or adopting candidates' {
+        $path = Join-Path $TestDrive 'adopt-update-bulk.json'
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @(
+            (New-NRFixtureFirewallRuleRecord -Name 'Rule-A' -LocalPort '443'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Rule-B' -LocalPort '443'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Rule-C' -LocalPort '443')
+        )
+        Write-NRJsonFile -Path $path -InputObject $desired
+        $captured = New-NRFixtureConfiguration
+        $captured.firewallRules = @(
+            (New-NRFixtureFirewallRuleRecord -Name 'Rule-A' -LocalPort '8443'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Rule-B' -LocalPort '9443'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Rule-C' -LocalPort '443'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Rule-D' -LocalPort '443'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Rule-E' -LocalPort '443')
+        )
+        Write-NRJsonFile -Path (Get-NRSnapshotPath -Path $path) -InputObject (New-NRFixtureCaptureSnapshot -Configuration $captured)
+        Write-NRStateFile -Path (Get-NRStatePath -Path $path) -State ([pscustomobject]@{
+            nrptRules = @{}; managedFirewallRules = @('Rule-A', 'Rule-B', 'Rule-C', 'Rule-D')
+        })
+        Mock New-NRFileBackup -ModuleName PSNetRules { @() }
+
+        $output = @(Invoke-NRAdopt -Path $path -Update -Confirm:$false) -join [Environment]::NewLine
+
+        $output | Should-MatchString 'Rules to update: 2'
+        $output | Should-MatchString 'LocalPort: "443" -> "8443"'
+        $output | Should-MatchString 'Updated 2 Firewall rules\.'
+        $updated = Read-NRConfiguration -Path $path
+        @($updated.firewallRules | ForEach-Object name | Sort-Object) | Should-BeCollection @('Rule-A', 'Rule-B', 'Rule-C')
+        ($updated.firewallRules | Where-Object name -eq 'Rule-A').filters.port.LocalPort | Should-BeCollection @('8443')
+        ($updated.firewallRules | Where-Object name -eq 'Rule-B').filters.port.LocalPort | Should-BeCollection @('9443')
+    }
+
+    It 'previews bulk update with WhatIf and reports when no Modified rules exist' {
+        $path = Join-Path $TestDrive 'adopt-update-bulk-whatif.json'
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'Rule-A' -LocalPort '443'))
+        Write-NRJsonFile -Path $path -InputObject $desired
+        $captured = New-NRFixtureConfiguration
+        $captured.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'Rule-A' -LocalPort '8443'))
+        Write-NRJsonFile -Path (Get-NRSnapshotPath -Path $path) -InputObject (New-NRFixtureCaptureSnapshot -Configuration $captured)
+        Write-NRStateFile -Path (Get-NRStatePath -Path $path) -State ([pscustomobject]@{
+            nrptRules = @{}; managedFirewallRules = @('Rule-A')
+        })
+        $before = [System.IO.File]::ReadAllText($path)
+        Mock New-NRFileBackup -ModuleName PSNetRules { throw 'Backup must not run during WhatIf.' }
+
+        $preview = @(Invoke-NRAdopt -Path $path -Update -WhatIf) -join [Environment]::NewLine
+        $preview | Should-MatchString 'Rules to update: 1'
+        [System.IO.File]::ReadAllText($path) | Should-Be $before
+
+        $inSyncPath = Join-Path $TestDrive 'adopt-update-none.json'
+        Write-NRJsonFile -Path $inSyncPath -InputObject $desired
+        $inSyncCaptured = New-NRFixtureConfiguration
+        $inSyncCaptured.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'Rule-A' -LocalPort '443'))
+        Write-NRJsonFile -Path (Get-NRSnapshotPath -Path $inSyncPath) -InputObject (New-NRFixtureCaptureSnapshot -Configuration $inSyncCaptured)
+        Write-NRStateFile -Path (Get-NRStatePath -Path $inSyncPath) -State ([pscustomobject]@{
+            nrptRules = @{}; managedFirewallRules = @('Rule-A')
+        })
+        $output = @(Invoke-NRAdopt -Path $inSyncPath -Update -Confirm:$false) -join [Environment]::NewLine
+        $output | Should-MatchString 'No Modified rules to update\.'
+        Should-Invoke New-NRFileBackup -ModuleName PSNetRules -Times 0 -Exactly
+    }
+
+    It 'removes all Missing rules from desired state and the managed inventory without recording exclusions' {
+        $path = Join-Path $TestDrive 'adopt-missing-bulk.json'
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @(
+            (New-NRFixtureFirewallRuleRecord -Name 'Gone-A' -DisplayName 'Gone Application A'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Gone-B' -DisplayName 'Gone Application B'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Keep-Rule')
+        )
+        $desired.excludedFirewallRules = @('Other-Excluded')
+        Write-NRJsonFile -Path $path -InputObject $desired
+        $captured = New-NRFixtureConfiguration
+        $captured.firewallRules = @(
+            (New-NRFixtureFirewallRuleRecord -Name 'Keep-Rule'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Candidate-Rule' -DisplayName 'Candidate Application' -LocalPort '9999')
+        )
+        Write-NRJsonFile -Path (Get-NRSnapshotPath -Path $path) -InputObject (New-NRFixtureCaptureSnapshot -Configuration $captured)
+        Write-NRStateFile -Path (Get-NRStatePath -Path $path) -State ([pscustomobject]@{
+            nrptRules = @{}; managedFirewallRules = @('Gone-A', 'Gone-B', 'Keep-Rule')
+        })
+
+        $output = @(Invoke-NRAdopt -Path $path -Missing -Confirm:$false) -join [Environment]::NewLine
+        $output | Should-MatchString 'Backup: .*pre-adopt'
+
+        $output | Should-MatchString 'Rules to remove from desired state: 2'
+        $output | Should-MatchString '''Gone-A'''
+        $output | Should-MatchString 'DisplayName: ''Gone Application A'''
+        $output | Should-MatchString 'Removed 2 Firewall rules from desired state\.'
+        $updated = Read-NRConfiguration -Path $path
+        @($updated.firewallRules | ForEach-Object name) | Should-BeCollection @('Keep-Rule')
+        @($updated.excludedFirewallRules) | Should-BeCollection @('Other-Excluded')
+        @((Read-NRStateFile -Path (Get-NRStatePath -Path $path)).managedFirewallRules) | Should-BeCollection @('Keep-Rule')
+    }
+
+    It 'removes named Missing rules and validates the selection before changing files' {
+        $path = Join-Path $TestDrive 'adopt-missing-named.json'
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @(
+            (New-NRFixtureFirewallRuleRecord -Name 'Gone-A'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Gone-B'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Keep-Rule')
+        )
+        Write-NRJsonFile -Path $path -InputObject $desired
+        $captured = New-NRFixtureConfiguration
+        $captured.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'Keep-Rule'))
+        Write-NRJsonFile -Path (Get-NRSnapshotPath -Path $path) -InputObject (New-NRFixtureCaptureSnapshot -Configuration $captured)
+        Write-NRStateFile -Path (Get-NRStatePath -Path $path) -State ([pscustomobject]@{
+            nrptRules = @{}; managedFirewallRules = @('Gone-A', 'Gone-B', 'Keep-Rule')
+        })
+        $before = [System.IO.File]::ReadAllText($path)
+        Mock New-NRFileBackup -ModuleName PSNetRules { @() }
+
+        { Invoke-NRAdopt -Path $path -Missing -Name 'Keep-Rule' -Confirm:$false } |
+            Should-Throw -ExceptionMessage '*is not Missing (status: InSync)*'
+        { Invoke-NRAdopt -Path $path -Missing -Name 'Unknown-Rule' -Confirm:$false } |
+            Should-Throw -ExceptionMessage '*was not found*'
+        { Invoke-NRAdopt -Path $path -Missing -Name '' -Confirm:$false } |
+            Should-Throw -ExceptionMessage '*Name cannot be empty*'
+        [System.IO.File]::ReadAllText($path) | Should-Be $before
+
+        $preview = @(Invoke-NRAdopt -Path $path -Missing -Name 'Gone-A', 'Gone-A' -WhatIf) -join [Environment]::NewLine
+        $preview | Should-MatchString 'Rules to remove from desired state: 1'
+        [System.IO.File]::ReadAllText($path) | Should-Be $before
+
+        $output = @(Invoke-NRAdopt -Path $path -Missing -Name 'gone-a' -Confirm:$false) -join [Environment]::NewLine
+        $output | Should-MatchString 'Removed 1 Firewall rules from desired state\.'
+        @((Read-NRConfiguration -Path $path).firewallRules | ForEach-Object name | Sort-Object) |
+            Should-BeCollection @('Gone-B', 'Keep-Rule')
+    }
+
+    It 'does not remove Rename pairs or create backups when no Missing rules exist' {
+        $path = Join-Path $TestDrive 'adopt-missing-none.json'
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'Old-Rule' -DisplayName 'Application Rule'))
+        Write-NRJsonFile -Path $path -InputObject $desired
+        $captured = New-NRFixtureConfiguration
+        $captured.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'New-Rule' -DisplayName 'Application Rule'))
+        Write-NRJsonFile -Path (Get-NRSnapshotPath -Path $path) -InputObject (New-NRFixtureCaptureSnapshot -Configuration $captured)
+        Write-NRStateFile -Path (Get-NRStatePath -Path $path) -State ([pscustomobject]@{
+            nrptRules = @{}; managedFirewallRules = @('Old-Rule')
+        })
+        $before = [System.IO.File]::ReadAllText($path)
+        Mock New-NRFileBackup -ModuleName PSNetRules { throw 'Backup must not run when no Missing rules exist.' }
+
+        $output = @(Invoke-NRAdopt -Path $path -Missing -Confirm:$false) -join [Environment]::NewLine
+        $output | Should-MatchString 'No Missing rules to remove\.'
+        [System.IO.File]::ReadAllText($path) | Should-Be $before
+        Should-Invoke New-NRFileBackup -ModuleName PSNetRules -Times 0 -Exactly
+    }
+
+    It 'rejects Missing for NRPT rules and outside adopt, and routes it through the CLI' {
+        $path = Join-Path $TestDrive 'entrypoint-missing.json'
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @(
+            (New-NRFixtureFirewallRuleRecord -Name 'Gone-Rule'),
+            (New-NRFixtureFirewallRuleRecord -Name 'Keep-Rule')
+        )
+        Write-NRJsonFile -Path $path -InputObject $desired
+        $captured = New-NRFixtureConfiguration
+        $captured.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'Keep-Rule'))
+        Write-NRJsonFile -Path (Get-NRSnapshotPath -Path $path) -InputObject (New-NRFixtureCaptureSnapshot -Configuration $captured)
+        Write-NRStateFile -Path (Get-NRStatePath -Path $path) -State ([pscustomobject]@{
+            nrptRules = @{}; managedFirewallRules = @('Gone-Rule', 'Keep-Rule')
+        })
+        $before = [System.IO.File]::ReadAllText($path)
+
+        { Invoke-NRAdopt -Path $path -Nrpt -Missing -Confirm:$false } |
+            Should-Throw -ExceptionMessage '*-Missing is not supported for NRPT rules*'
+        $rejected = Invoke-NRRootScriptInChildProcess -Arguments @('validate', '-Missing')
+        $rejected.ExitCode | Should-Be 1
+        $rejected.StandardError | Should-MatchString '-Missing are supported only by adopt'
+
+        $preview = Invoke-NRRootScriptInChildProcess -Arguments @('adopt', '-Path', $path, '-Missing', '-WhatIf')
+        Assert-NRChildProcessSuccess -Result $preview -Context 'CLI adopt Missing preview'
+        $preview.StandardOutput | Should-MatchString 'Rules to remove from desired state: 1'
+        $preview.StandardOutput | Should-MatchString '''Gone-Rule'''
+        [System.IO.File]::ReadAllText($path) | Should-Be $before
+    }
+
+    It 'quotes search, unmanage, and NRPT preview identifiers' {
+        $result = [pscustomobject]@{
+            Rule = [pscustomobject]@{
+                Name = 'App - Rule'
+                Fields = @{
+                    'Rule.DisplayName' = 'Application Rule'
+                    'Rule.Direction' = 'Inbound'
+                    'Application.Program' = 'C:\Program Files\App\app.exe'
+                }
+            }
+            ProgramState = 'Missing'
+        }
+        $searchOutput = @(Format-NRSearchResults -Results @($result) -Source 'Snapshot') -join [Environment]::NewLine
+        $searchOutput | Should-MatchString '''App - Rule'''
+        $searchOutput | Should-MatchString 'DisplayName: ''Application Rule'''
+        $searchOutput | Should-MatchString 'Program: ''C:\\Program Files\\App\\app\.exe'' \(Missing\)'
+
+        $path = Join-Path $TestDrive 'unmanage-quoted.json'
+        $desired = New-NRFixtureConfiguration
+        $desired.firewallRules = @((New-NRFixtureFirewallRuleRecord -Name 'App - Rule'))
+        Write-NRJsonFile -Path $path -InputObject $desired
+        Write-NRStateFile -Path (Get-NRStatePath -Path $path) -State ([pscustomobject]@{
+            nrptRules = @{}; managedFirewallRules = @('App - Rule')
+        })
+        $unmanageOutput = @(Invoke-NRUnmanage -Path $path -Name 'App - Rule' -WhatIf) -join [Environment]::NewLine
+        $unmanageOutput | Should-MatchString 'Rules to unmanage: 1'
+        $unmanageOutput | Should-MatchString '''App - Rule'''
+
+        $nrptPath = Join-Path $TestDrive 'adopt-nrpt-quoted.json'
+        $nrptDesired = New-NRFixtureConfiguration
+        $nrptDesired.nrptRules = @()
+        Write-NRJsonFile -Path $nrptPath -InputObject $nrptDesired
+        $guid = '{F8B4324F-A698-4BBB-A153-12F651B64F2F}'
+        $nrptCaptured = New-NRFixtureConfiguration
+        $nrptCaptured.nrptRules = @((New-NRFixtureNrptRuleRecord -Id $guid -Namespace @('.web.nhk') -Server '0.0.0.0'))
+        Write-NRJsonFile -Path (Get-NRSnapshotPath -Path $nrptPath) -InputObject (New-NRFixtureCaptureSnapshot -Configuration $nrptCaptured)
+        $nrptOutput = @(Invoke-NRAdopt -Path $nrptPath -Nrpt -Name $guid -WhatIf) -join [Environment]::NewLine
+        $nrptOutput | Should-MatchString '''\{F8B4324F-A698-4BBB-A153-12F651B64F2F\}'''
+        $nrptOutput | Should-MatchString 'DisplayName: ''Corporate DNS'''
+        $nrptOutput | Should-MatchString 'Namespace: ''\.web\.nhk'''
+        $nrptOutput | Should-MatchString 'NameServers: ''0\.0\.0\.0'''
+    }
 }

@@ -304,6 +304,8 @@ Desired State から採用済み Rule を直接削除し、State sidecar の Nam
 
 Name だけが変更された Rule は、`Missing` と `NewCandidate` の Rule を Name 以外のプロパティで比較して検出する。旧 Rule と新 Rule の双方で対応先が一意な 1 対 1 の場合だけ `Rename` と分類する。曖昧な対応関係は `Missing` / `NewCandidate` のまま残る。`adopt -Rename` は新しい Name を Desired State と State sidecar に受け入れる操作であり、Snapshot や Windows Firewall は変更しない。個別に受け入れる場合は `adopt -Rename -Name '<old-name>'` を使用する。
 
+`Modified` Rule の Desired State への反映は `adopt -Update` で行う。`-Name` を省略すると `Modified` 全件を一括で更新し、`DeletePending` は一括では復活させない（個別に `-Name` で指定した場合のみ復活する）。Windows から消えた `Missing` Rule を受け入れる場合は `adopt -Missing` を使用する。`-Name` 省略で `Missing` 全件、指定で個別ルールを Desired State と `managedFirewallRules` から除去し、除外記録は残さない。詳細は `docs/diff-adopt-usability-spec.md` を参照。`diff` の表示は desired → snapshot の向きであり、Name は単一引用符で囲んで表示する。
+
 各 PolicyStore の役割は次のとおり。
 
 - `PersistentStore`: ローカルの永続 Rule 設定。PSNetRules が採用済み Rule を変更する対象。

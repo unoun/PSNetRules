@@ -625,18 +625,21 @@ function Get-NRKeyedCollectionDiff {
     $desiredMap = Get-NRMapByKey -Items $DesiredItems -KeyProperty $KeyProperty
     $currentMap = Get-NRMapByKey -Items $CurrentItems -KeyProperty $KeyProperty
 
+    # Diff direction is desired -> snapshot: details show the desired value
+    # first and the captured value second, matching what adopt would write
+    # into the desired-state file.
     foreach ($key in @($desiredMap.Keys | Sort-Object)) {
         if (-not $currentMap.ContainsKey($key)) {
-            $changes.Add((New-NRChangeRecord -Target $Target -Key $key -Action 'Add'))
+            $changes.Add((New-NRChangeRecord -Target $Target -Key $key -Action 'OnlyInDesired'))
             continue
         }
-        $details = @(Get-NRObjectChanges -Before $currentMap[$key] -After $desiredMap[$key])
+        $details = @(Get-NRObjectChanges -Before $desiredMap[$key] -After $currentMap[$key])
         if ($details.Count -gt 0) {
             $changes.Add((New-NRChangeRecord -Target $Target -Key $key -Action 'Update' -Details $details))
         }
     }
     foreach ($key in @($currentMap.Keys | Where-Object { -not $desiredMap.ContainsKey($_) } | Sort-Object)) {
-        $changes.Add((New-NRChangeRecord -Target $Target -Key $key -Action 'Delete'))
+        $changes.Add((New-NRChangeRecord -Target $Target -Key $key -Action 'OnlyInSnapshot'))
     }
     return $changes.ToArray()
 }
@@ -648,7 +651,7 @@ function Get-NRProfileDiff {
     foreach ($profileName in @('Domain', 'Private', 'Public')) {
         $desiredProfileRecord = Get-NRProperty $DesiredProfiles $profileName
         $currentProfileRecord = Get-NRProperty $CurrentProfiles $profileName
-        $details = @(Get-NRObjectChanges -Before $currentProfileRecord -After $desiredProfileRecord)
+        $details = @(Get-NRObjectChanges -Before $desiredProfileRecord -After $currentProfileRecord)
         if ($details.Count -gt 0) {
             $changes.Add((New-NRChangeRecord -Target 'FirewallProfile' -Key $profileName -Action 'Update' -Details $details))
         }
@@ -693,8 +696,8 @@ function Format-NRDiff {
         return $lines.ToArray()
     }
     foreach ($change in @($Changes)) {
-        $prefix = switch ($change.Action) { 'Add' { '+' } 'Update' { '~' } 'Delete' { '-' } default { '?' } }
-        $lines.Add(('{0} {1}: {2} ({3})' -f $prefix, $change.Target, $change.Key, $change.Action))
+        $prefix = switch ($change.Action) { 'OnlyInSnapshot' { '+' } 'Update' { '~' } 'OnlyInDesired' { '-' } default { '?' } }
+        $lines.Add(('{0} {1}: {2} ({3})' -f $prefix, $change.Target, (ConvertTo-NRPowerShellLiteral ([string]$change.Key)), $change.Action))
         foreach ($detail in @($change.Details)) { $lines.Add(('    {0}' -f $detail)) }
     }
     return $lines.ToArray()
@@ -2449,7 +2452,7 @@ function Get-NRManagedFirewallClassifications {
         $defaultStatus = if ($exists) { Get-NRDefaultRuleStatus -Name $name -PersistentComparisonByName $PersistentByName -SystemDefaultsByName $DefaultsByName } else { 'Unavailable' }
         if ($exists) {
             $record = $CurrentByName[$name]
-            $details = @(Get-NRObjectChanges -Before $record -After $DesiredByName[$name])
+            $details = @(Get-NRObjectChanges -Before $DesiredByName[$name] -After $record)
             $status = if ($details.Count -eq 0) { 'InSync' } else { 'Modified' }
         }
         else {
@@ -2731,29 +2734,46 @@ function Format-NRFirewallClassificationSummary {
     return $lines.ToArray()
 }
 
+function Format-NRFirewallRuleDisplayLines {
+    [CmdletBinding()]
+    param(
+        [object] $DisplayInfo,
+        [string] $Name
+    )
+    # Identifiers and related string values are shown as PowerShell string
+    # literals so the exact Name boundary is visible and the text can be
+    # copied into a -Name argument as-is.
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $displayName = [string](Get-NRProperty $DisplayInfo 'DisplayName')
+    if (-not [string]::IsNullOrWhiteSpace($displayName) -and $displayName -cne $Name) {
+        $lines.Add(('      DisplayName: {0}' -f (ConvertTo-NRPowerShellLiteral $displayName)))
+    }
+    foreach ($field in @('Group', 'Program', 'Package', 'Service')) {
+        $value = Get-NRProperty $DisplayInfo $field
+        if ($null -ne $value -and -not [string]::IsNullOrWhiteSpace([string]$value) -and [string]$value -cne 'Any') {
+            $lines.Add(('      {0}: {1}' -f $field, (ConvertTo-NRPowerShellLiteral ([string]$value))))
+        }
+    }
+    return $lines.ToArray()
+}
+
 function Format-NRFirewallClassificationItem {
     [CmdletBinding()]
     param([object] $Item)
     $lines = New-Object 'System.Collections.Generic.List[string]'
     $name = [string](Get-NRProperty $Item 'Name')
-    $displayName = [string](Get-NRProperty $Item 'DisplayName')
     $status = [string](Get-NRProperty $Item 'Status')
     $defaultStatus = [string](Get-NRProperty $Item 'SystemDefaults')
     if ($status -eq 'Rename') {
         $oldName = [string](Get-NRProperty $Item 'OldName')
         $newName = [string](Get-NRProperty $Item 'NewName')
-        $lines.Add(('  [Rename] {0} -> {1} (SystemDefaults: {2})' -f $oldName, $newName, $defaultStatus))
+        $lines.Add(('  [Rename] {0} -> {1} (SystemDefaults: {2})' -f (ConvertTo-NRPowerShellLiteral $oldName), (ConvertTo-NRPowerShellLiteral $newName), $defaultStatus))
+        $name = $newName
     }
     else {
-        $label = if (-not [string]::IsNullOrWhiteSpace($displayName) -and $displayName -cne $name) { ' - {0}' -f $displayName } else { '' }
-        $lines.Add(('  [{0}] {1}{2} (SystemDefaults: {3})' -f $status, $name, $label, $defaultStatus))
+        $lines.Add(('  [{0}] {1} (SystemDefaults: {2})' -f $status, (ConvertTo-NRPowerShellLiteral $name), $defaultStatus))
     }
-    foreach ($field in @('Group', 'Program', 'Package', 'Service')) {
-        $value = Get-NRProperty $Item $field
-        if ($null -ne $value -and -not [string]::IsNullOrWhiteSpace([string]$value) -and [string]$value -cne 'Any') {
-            $lines.Add(('      {0}: {1}' -f $field, $value))
-        }
-    }
+    foreach ($line in @(Format-NRFirewallRuleDisplayLines -DisplayInfo $Item -Name $name)) { $lines.Add($line) }
     $details = Get-NRProperty $Item 'Details'
     foreach ($detail in @($details)) {
         $detailText = [string]$detail
@@ -2812,6 +2832,7 @@ function Format-NRFirewallRuleClassification {
     }
 
     $lines = New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add('Diff direction: desired -> snapshot')
     $order = @('NewCandidate', 'Excluded', 'ExcludedMissing', 'DefaultExcluded', 'ComparisonInconclusive', 'InSync', 'Modified', 'Rename', 'Missing', 'DeletePending', 'DeleteComplete')
     $summary = @(Format-NRFirewallClassificationSummary -Results $filtered.ToArray() -Order $order -Status $Status)
     Add-NRFirewallClassificationLines -Lines $lines -Items $summary -ErrorMessage 'Firewall classification summary renderer produced a non-string output item.'
@@ -2821,6 +2842,28 @@ function Format-NRFirewallRuleClassification {
         $itemLines = @(Format-NRFirewallClassificationItem -Item $item)
         Add-NRFirewallClassificationLines -Lines $lines -Items $itemLines -ErrorMessage 'Firewall classification item renderer produced a non-string output item.'
     }
+    foreach ($line in @(Format-NRFirewallClassificationNextSteps -Results $filtered.ToArray())) { $lines.Add($line) }
+    return $lines.ToArray()
+}
+
+function Format-NRFirewallClassificationNextSteps {
+    [CmdletBinding()]
+    param([object[]] $Results)
+    $bulkActions = @(
+        @{ Status = 'NewCandidate'; Command = 'adopt -New -WhatIf' },
+        @{ Status = 'Modified'; Command = 'adopt -Update -WhatIf' },
+        @{ Status = 'Rename'; Command = 'adopt -Rename -WhatIf' },
+        @{ Status = 'Missing'; Command = 'adopt -Missing -WhatIf' }
+    )
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($action in $bulkActions) {
+        $count = @($Results | Where-Object { [string]$_.Status -eq $action.Status }).Count
+        if ($count -gt 0) {
+            $lines.Add(('  .\PSNetRules.ps1 {0} ({1}: {2})' -f $action.Command, $action.Status, $count))
+        }
+    }
+    if ($lines.Count -eq 0) { return @() }
+    $lines.Insert(0, 'Next steps:')
     return $lines.ToArray()
 }
 
@@ -3795,15 +3838,17 @@ function Format-NRSearchResultItem {
     $fields = $rule.Fields
     $lines = New-Object 'System.Collections.Generic.List[string]'
     $displayName = if ($fields.Contains('Rule.DisplayName')) { [string]$fields['Rule.DisplayName'] } else { '' }
-    $label = if (-not [string]::IsNullOrWhiteSpace($displayName) -and $displayName -cne $rule.Name) { ' - {0}' -f $displayName } else { '' }
-    $lines.Add(('  {0}{1}' -f $rule.Name, $label))
+    $lines.Add(('  {0}' -f (ConvertTo-NRPowerShellLiteral ([string]$rule.Name))))
+    if (-not [string]::IsNullOrWhiteSpace($displayName) -and $displayName -cne $rule.Name) {
+        $lines.Add(('      DisplayName: {0}' -f (ConvertTo-NRPowerShellLiteral $displayName)))
+    }
     $summaryText = Get-NRSearchResultSummaryText -Fields $fields
     if (-not [string]::IsNullOrWhiteSpace($summaryText)) { $lines.Add(('      ' + $summaryText)) }
     if ($fields.Contains('Application.Program')) {
         $program = [string]$fields['Application.Program']
         if (-not [string]::IsNullOrWhiteSpace($program)) {
             $suffix = if ($Result.ProgramState -eq 'Missing' -or $Result.ProgramState -eq 'Unverifiable') { ' ({0})' -f $Result.ProgramState } else { '' }
-            $lines.Add(('      Program: {0}{1}' -f $program, $suffix))
+            $lines.Add(('      Program: {0}{1}' -f (ConvertTo-NRPowerShellLiteral $program), $suffix))
         }
     }
     return $lines.ToArray()
@@ -3914,13 +3959,30 @@ function Invoke-NRSearch {
     }
 }
 
+function Assert-NRAdoptModeCombination {
+    [CmdletBinding()]
+    param([bool] $New, [bool] $Update, [bool] $Rename, [bool] $Missing, [string[]] $Name)
+    if ($New -and ($Update -or $Rename -or $Missing -or $Name)) { throw 'Use -New alone, or use -Update, -Rename, or -Missing with optional -Name values. These modes cannot be combined.' }
+    if ($Rename -and $Update) { throw '-Rename cannot be combined with -Update.' }
+    if ($Missing -and ($Update -or $Rename)) { throw '-Missing cannot be combined with -Update or -Rename.' }
+}
+
 function Assert-NRAdoptArguments {
     [CmdletBinding()]
-    param([bool] $New, [bool] $Update, [bool] $Rename, [string[]] $Name)
-    if ($New -and ($Update -or $Rename -or $Name)) { throw 'Use -New alone, or use -Update with -Name, or -Rename with optional old -Name values. These modes cannot be combined.' }
-    if ($Rename -and $Update) { throw '-Rename cannot be combined with -Update.' }
-    if ($Update -and -not $Name) { throw '-Update requires -Name.' }
-    if (-not $New -and -not $Update -and -not $Rename -and -not $Name) { throw 'Specify -New, -Name, or -Rename. Use -Rename to accept detected name-only replacements.' }
+    param([bool] $New, [bool] $Update, [bool] $Rename, [bool] $Missing, [string[]] $Name)
+    Assert-NRAdoptModeCombination -New $New -Update $Update -Rename $Rename -Missing $Missing -Name $Name
+    if (-not $New -and -not $Update -and -not $Rename -and -not $Missing -and -not $Name) { throw 'Specify -New, -Name, -Rename, or -Missing. Use -Rename to accept detected name-only replacements.' }
+}
+
+function Assert-NRAdoptRequestArguments {
+    [CmdletBinding()]
+    param([bool] $Nrpt, [bool] $New, [bool] $Update, [bool] $Rename, [bool] $Missing, [string[]] $Name)
+    if ($Nrpt) {
+        Assert-NRAdoptNrptArguments -New $New -Update $Update -Rename $Rename -Missing $Missing -Name $Name
+    }
+    else {
+        Assert-NRAdoptArguments -New $New -Update $Update -Rename $Rename -Missing $Missing -Name $Name
+    }
 }
 
 function Assert-NRAdoptNamedRule {
@@ -3954,6 +4016,12 @@ function Assert-NRAdoptNamedRule {
     }
 }
 
+function Get-NRAdoptBulkSelection {
+    [CmdletBinding()]
+    param([string] $Status, [object[]] $Classifications)
+    return @($Classifications | Where-Object Status -eq $Status | Sort-Object Name | ForEach-Object { [string]$_.Name })
+}
+
 function Get-NRAdoptSelection {
     [CmdletBinding()]
     param(
@@ -3965,13 +4033,15 @@ function Get-NRAdoptSelection {
         [hashtable] $DesiredByName,
         [string[]] $ManagedNames
     )
+    if ($New) { return @(Get-NRAdoptBulkSelection -Status 'NewCandidate' -Classifications $Classifications) }
+    if ($Update -and ($null -eq $Names -or $Names.Count -eq 0)) {
+        # Bulk update covers Modified rules only. DeletePending is an
+        # explicit removal from Desired State and is never restored in bulk.
+        return @(Get-NRAdoptBulkSelection -Status 'Modified' -Classifications $Classifications)
+    }
     $managed = @{}
     foreach ($managedName in $ManagedNames) { $managed[[string]$managedName] = $true }
     $selected = New-Object 'System.Collections.Generic.List[string]'
-    if ($New) {
-        foreach ($item in $Classifications | Where-Object Status -eq 'NewCandidate') { $selected.Add([string]$item.Name) }
-        return $selected.ToArray()
-    }
     foreach ($itemName in $Names) {
         Assert-NRAdoptNamedRule -Name $itemName -Update $Update -CurrentByName $CurrentByName `
             -DesiredByName $DesiredByName -Managed $managed -Classifications $Classifications
@@ -3981,9 +4051,10 @@ function Get-NRAdoptSelection {
 }
 function Assert-NRAdoptNrptArguments {
     [CmdletBinding()]
-    param([bool] $New, [bool] $Update, [bool] $Rename, [string[]] $Name)
+    param([bool] $New, [bool] $Update, [bool] $Rename, [bool] $Missing, [string[]] $Name)
     if ($New) { throw 'Bulk adoption (-New) is not supported for NRPT rules. Specify -Name with the NRPT rule ids to adopt.' }
     if ($Rename) { throw '-Rename is not supported for NRPT rules.' }
+    if ($Missing) { throw '-Missing is not supported for NRPT rules.' }
     if (-not $Name -or $Name.Count -eq 0) { throw 'Adopting NRPT rules requires -Name with the NRPT rule ids from the latest capture snapshot.' }
 }
 
@@ -4049,25 +4120,80 @@ function Write-NRAdoptRenamePreview {
     param([object[]] $Renames)
     Write-Output ("Rules to rename: {0}" -f $Renames.Count)
     foreach ($rename in $Renames) {
-        Write-Output ("  {0} -> {1}" -f $rename.OldName, $rename.NewName)
+        Write-Output ("  {0} -> {1}" -f (ConvertTo-NRPowerShellLiteral ([string]$rename.OldName)), (ConvertTo-NRPowerShellLiteral ([string]$rename.NewName)))
+    }
+}
+
+function Get-NRAdoptMissingSelection {
+    [CmdletBinding()]
+    param([string[]] $Names, [object[]] $Classifications)
+
+    if ($null -eq $Names -or $Names.Count -eq 0) {
+        return @($Classifications | Where-Object Status -eq 'Missing' | Sort-Object Name | ForEach-Object { [string]$_.Name })
+    }
+    $selected = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($requestedName in $Names) {
+        $resolvedName = Resolve-NRAdoptMissingName -Name $requestedName -Classifications $Classifications
+        if (-not ($selected -contains $resolvedName)) { $selected.Add($resolvedName) }
+    }
+    return $selected.ToArray()
+}
+
+function Resolve-NRAdoptMissingName {
+    [CmdletBinding()]
+    param([string] $Name, [object[]] $Classifications)
+    if ([string]::IsNullOrWhiteSpace($Name)) { throw 'Name cannot be empty.' }
+    $match = @($Classifications | Where-Object { [string]$_.Name -ieq $Name })
+    if ($match.Count -eq 0) {
+        throw "Rule '$Name' was not found in Desired State, the managed inventory, the exclusion list, or the latest Snapshot."
+    }
+    if ([string]$match[0].Status -ne 'Missing') {
+        throw "Rule '$Name' is not Missing (status: $($match[0].Status)). Use adopt -Missing only for rules absent from the latest capture snapshot."
+    }
+    return [string]$match[0].Name
+}
+
+function Write-NRAdoptMissingPreview {
+    [CmdletBinding()]
+    param([string[]] $Names, [hashtable] $DesiredByName)
+    Write-Output ("Rules to remove from desired state: {0}" -f $Names.Count)
+    foreach ($name in $Names) {
+        $displayInfo = Get-NRFirewallRuleDisplayInfo -Record $DesiredByName[$name]
+        Write-Output ("  {0}" -f (ConvertTo-NRPowerShellLiteral ([string]$name)))
+        foreach ($line in @(Format-NRFirewallRuleDisplayLines -DisplayInfo $displayInfo -Name $name)) { Write-Output $line }
     }
 }
 
 function Write-NRAdoptPreview {
     [CmdletBinding()]
-    param([string[]] $Names, [hashtable] $CurrentByName, [bool] $Update)
+    param([string[]] $Names, [hashtable] $CurrentByName, [bool] $Update, [object[]] $Classifications = @())
+    $modifiedDetailsByName = Get-NRModifiedDetailsByName -Classifications $Classifications
     Write-Output ("Rules to {0}: {1}" -f $(if ($Update) { 'update' } else { 'adopt' }), $Names.Count)
     foreach ($name in $Names) {
         $displayInfo = Get-NRFirewallRuleDisplayInfo -Record $CurrentByName[$name]
-        $displayName = [string](Get-NRProperty $displayInfo 'DisplayName')
-        $label = if (-not [string]::IsNullOrWhiteSpace($displayName) -and $displayName -cne $name) { ' - {0}' -f $displayName } else { '' }
-        Write-Output ("  {0}{1}" -f $name, $label)
-        foreach ($field in @('Group', 'Program', 'Package', 'Service')) {
-            $value = Get-NRProperty $displayInfo $field
-            if ($null -ne $value -and -not [string]::IsNullOrWhiteSpace([string]$value) -and [string]$value -cne 'Any') {
-                Write-Output ('      {0}: {1}' -f $field, $value)
-            }
+        Write-Output ("  {0}" -f (ConvertTo-NRPowerShellLiteral ([string]$name)))
+        foreach ($line in @(Format-NRFirewallRuleDisplayLines -DisplayInfo $displayInfo -Name $name)) { Write-Output $line }
+        if ($modifiedDetailsByName.ContainsKey([string]$name)) {
+            Write-NRModifiedDetailLines -Details @($modifiedDetailsByName[[string]$name])
         }
+    }
+}
+
+function Get-NRModifiedDetailsByName {
+    [CmdletBinding()]
+    param([object[]] $Classifications = @())
+    $detailsByName = @{}
+    foreach ($item in @($Classifications)) {
+        if ([string]$item.Status -eq 'Modified') { $detailsByName[[string]$item.Name] = @($item.Details) }
+    }
+    return $detailsByName
+}
+
+function Write-NRModifiedDetailLines {
+    [CmdletBinding()]
+    param([object[]] $Details)
+    foreach ($detail in @($Details)) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$detail)) { Write-Output ('      ' + [string]$detail) }
     }
 }
 
@@ -4179,6 +4305,18 @@ function Set-NRAdoptedConfiguration {
     return [pscustomobject]@{ Desired = $Desired; State = $State }
 }
 
+function Set-NRAdoptedMissingConfiguration {
+    [CmdletBinding()]
+    param([object] $Desired, [object] $State, [string[]] $Names)
+    $selectedNames = @{}
+    foreach ($name in $Names) { $selectedNames[[string]$name] = $true }
+    # Accepting a disappearance removes the rule from Desired State and the
+    # managed inventory only; unlike unmanage it records no exclusion.
+    $Desired.firewallRules = @($Desired.firewallRules | Where-Object { -not $selectedNames.ContainsKey([string]$_.name) } | Sort-Object name)
+    $State.managedFirewallRules = @($State.managedFirewallRules | Where-Object { -not $selectedNames.ContainsKey([string]$_) } | Sort-Object -Unique)
+    return [pscustomobject]@{ Desired = $Desired; State = $State }
+}
+
 function Write-NRAdoptNrptPreview {
     [CmdletBinding()]
     param(
@@ -4190,14 +4328,14 @@ function Write-NRAdoptNrptPreview {
     Write-Output ("NRPT rules to {0}: {1}" -f $verb, $Ids.Count)
     foreach ($id in $Ids) {
         $record = $CurrentById[$id]
-        Write-Output ("  {0}" -f $id)
+        Write-Output ("  {0}" -f (ConvertTo-NRPowerShellLiteral ([string]$id)))
         $displayName = [string](Get-NRProperty $record 'DisplayName')
         if (-not [string]::IsNullOrWhiteSpace($displayName)) {
-            Write-Output ("      DisplayName: {0}" -f $displayName)
+            Write-Output ("      DisplayName: {0}" -f (ConvertTo-NRPowerShellLiteral $displayName))
         }
-        $namespaces = @(Get-NRProperty $record 'Namespace')
+        $namespaces = @(@(Get-NRProperty $record 'Namespace') | ForEach-Object { ConvertTo-NRPowerShellLiteral ([string]$_) })
         Write-Output ("      Namespace: {0}" -f ($namespaces -join ', '))
-        $servers = @(Get-NRProperty $record 'NameServers')
+        $servers = @(@(Get-NRProperty $record 'NameServers') | ForEach-Object { ConvertTo-NRPowerShellLiteral ([string]$_) })
         if ($servers.Count -gt 0) {
             Write-Output ("      NameServers: {0}" -f ($servers -join ', '))
         }
@@ -4294,6 +4432,66 @@ function Invoke-NRAdoptRename {
     Write-Output ("Renamed {0} Firewall rules." -f $selectedRenames.Count)
 }
 
+function Invoke-NRAdoptMissing {
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Path,
+        [object] $Desired,
+        [object] $State,
+        [object[]] $Classifications,
+        [hashtable] $DesiredByName,
+        [string[]] $Names
+    )
+
+    $selected = @(Get-NRAdoptMissingSelection -Names $Names -Classifications $Classifications)
+    if ($selected.Count -eq 0) { Write-Output 'No Missing rules to remove.'; return }
+    Write-NRAdoptMissingPreview -Names $selected -DesiredByName $DesiredByName
+    if (-not $PSCmdlet.ShouldProcess(("{0} Firewall rules in {1}" -f $selected.Count, $Path), 'Remove Missing Firewall rules from Desired State and the managed inventory')) { return }
+    foreach ($backup in @(New-NRFileBackup -Paths @($Path, (Get-NRStatePath -Path $Path)) -ConfigurationPath $Path -Suffix 'pre-adopt')) {
+        Write-Output ("Backup: {0}" -f $backup)
+    }
+    $updated = Set-NRAdoptedMissingConfiguration -Desired $Desired -State $State -Names $selected
+    Assert-NRConfiguration -Configuration $updated.Desired | Out-Null
+    Write-NRJsonFile -Path $Path -InputObject $updated.Desired
+    Write-NRStateFile -Path (Get-NRStatePath -Path $Path) -State $updated.State
+    Write-Output ("Removed {0} Firewall rules from desired state." -f $selected.Count)
+}
+
+function Invoke-NRAdoptModeRequest {
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Path,
+        [object] $Desired,
+        [object] $State,
+        [object[]] $Classifications,
+        [hashtable] $CurrentByName,
+        [hashtable] $DesiredByName,
+        [string[]] $Names,
+        [bool] $Missing,
+        [System.Collections.IDictionary] $BoundParameters
+    )
+    $parameters = @{
+        Path = $Path; Desired = $Desired; State = $State; Classifications = $Classifications
+        Names = $Names; WhatIf = $WhatIfPreference
+    }
+    if ($BoundParameters.ContainsKey('Confirm')) { $parameters['Confirm'] = [bool]$BoundParameters['Confirm'] }
+    if ($Missing) {
+        $parameters['DesiredByName'] = $DesiredByName
+        Invoke-NRAdoptMissing @parameters
+    }
+    else {
+        $parameters['CurrentByName'] = $CurrentByName
+        Invoke-NRAdoptRename @parameters
+    }
+}
+
+function Get-NRAdoptEmptySelectionMessage {
+    [CmdletBinding()]
+    param([bool] $Update, [string[]] $Name)
+    if ($Update -and ($null -eq $Name -or $Name.Count -eq 0)) { return 'No Modified rules to update.' }
+    return 'No rules to adopt.'
+}
+
 function Invoke-NRAdopt {
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param(
@@ -4301,14 +4499,11 @@ function Invoke-NRAdopt {
         [switch] $New,
         [switch] $Update,
         [switch] $Rename,
+        [switch] $Missing,
         [switch] $Nrpt,
         [string[]] $Name
     )
-    if ($Nrpt) {
-        Assert-NRAdoptNrptArguments -New $New.IsPresent -Update $Update.IsPresent -Rename $Rename.IsPresent -Name $Name
-    } else {
-        Assert-NRAdoptArguments -New $New.IsPresent -Update $Update.IsPresent -Rename $Rename.IsPresent -Name $Name
-    }
+    Assert-NRAdoptRequestArguments -Nrpt $Nrpt.IsPresent -New $New.IsPresent -Update $Update.IsPresent -Rename $Rename.IsPresent -Missing $Missing.IsPresent -Name $Name
     $Path = Resolve-NRFilePath -Path $Path
     $snapshotPath = Get-NRSnapshotPath -Path $Path
     $statePath = Get-NRStatePath -Path $Path
@@ -4325,19 +4520,19 @@ function Invoke-NRAdopt {
     $state = Read-NRStateFile -Path $statePath
     $classifications = @(Get-NRFirewallRuleClassification -Snapshot $snapshot -Desired $desired -State $state)
     $current = Get-NRMapByKey -Items @($snapshot.configuration.firewallRules) -KeyProperty 'name'
-    if ($Rename) {
-        $renameParameters = @{
-            Path = $Path; Desired = $desired; State = $state; Classifications = $classifications
-            CurrentByName = $current; Names = $Name; WhatIf = $WhatIfPreference
-        }
-        if ($PSBoundParameters.ContainsKey('Confirm')) { $renameParameters['Confirm'] = [bool]$PSBoundParameters['Confirm'] }
-        Invoke-NRAdoptRename @renameParameters
+    $desiredMap = Get-NRMapByKey -Items @($desired.firewallRules) -KeyProperty 'name'
+    if ($Rename -or $Missing) {
+        Invoke-NRAdoptModeRequest -Path $Path -Desired $desired -State $state -Classifications $classifications `
+            -CurrentByName $current -DesiredByName $desiredMap -Names $Name -Missing $Missing.IsPresent `
+            -BoundParameters $PSBoundParameters -WhatIf:$WhatIfPreference
         return
     }
-    $desiredMap = Get-NRMapByKey -Items @($desired.firewallRules) -KeyProperty 'name'
     $selected = @(Get-NRAdoptSelection -New $New.IsPresent -Update $Update.IsPresent -Names $Name -Classifications $classifications -CurrentByName $current -DesiredByName $desiredMap -ManagedNames @($state.managedFirewallRules))
-    if ($selected.Count -eq 0) { Write-Output 'No rules to adopt.'; return }
-    Write-NRAdoptPreview -Names $selected -CurrentByName $current -Update $Update.IsPresent
+    if ($selected.Count -eq 0) {
+        Write-Output (Get-NRAdoptEmptySelectionMessage -Update $Update.IsPresent -Name $Name)
+        return
+    }
+    Write-NRAdoptPreview -Names $selected -CurrentByName $current -Update $Update.IsPresent -Classifications $classifications
     $action = if ($Update) { 'Update desired settings from capture snapshot' } else { 'Add rules to managed desired state' }
     if (-not $PSCmdlet.ShouldProcess(("{0} Firewall rules in {1}" -f $selected.Count, $Path), $action)) { return }
     foreach ($backup in @(New-NRFileBackup -Paths @($Path, $statePath) -ConfigurationPath $Path -Suffix 'pre-adopt')) {
@@ -4637,7 +4832,7 @@ function Invoke-NRUnmanage {
     Assert-NRConfiguration -Configuration $updated.Desired | Out-Null
 
     Write-Output ("Rules to unmanage: {0}" -f $selected.Count)
-    foreach ($name in $selected) { Write-Output ("  {0}" -f $name) }
+    foreach ($name in $selected) { Write-Output ("  {0}" -f (ConvertTo-NRPowerShellLiteral ([string]$name))) }
     $target = "{0} Firewall rules in {1} and {2}" -f $selected.Count, $Path, $statePath
     if (-not $PSCmdlet.ShouldProcess($target, 'Exclude Firewall rules from management without changing Windows Firewall')) { return }
 
