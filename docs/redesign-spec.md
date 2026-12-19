@@ -40,7 +40,7 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 分類と処分は設定データ（ポリシー）で決め、実装にパターンを埋め込まない。
 
 - ポリシーは順序付きリストで、各項目は「マッチ条件」と「処分」の組である。先に当たったものが勝つ。
-- マッチ条件はフィールド単位の AND とする。対象は Name・Group・Owner・Program の正規表現、Package の有無、SystemDefaults 所属、Direction、Enabled など。
+- マッチ条件はフィールド単位の AND とする。対象は Name・Group・Owner・Program・DisplayName の正規表現、Package の有無、SystemDefaults 所属、Enabled の真偽、Direction・Action・クラス・Protocol・Profile の等値である。
 - 処分の語彙は `ignore` / `deviation` / `manage` / `report` とし、その意味論だけをエンジンに持つ。どのルールにどの処分を当てるかはデータで決める。
 - デフォルトポリシーは同梱の設定ファイルとして配る。capability 系・GUID+Package 系・HNS を `ignore` とするのはデフォルトポリシーであり、コードではない。ユーザーポリシーを前に置くことで上書きでき、デフォルトポリシー自体を無効化もできる。
 - inbox 系のデフォルトは `deviation` 処分で、基準線は SystemDefaults とする。
@@ -95,13 +95,17 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 ]
 ```
 
-- Program=Any で特定ポートの Inbound が開いているもの（MSI Center など）はデフォルトで要確認とし、宣言すれば黙る。
+- Program=Any で特定ポートの Inbound が開いているもの（MSI Center など）はデフォルトで要確認とし、宣言すれば黙る。受容宣言は `accepted` にテンプレートキーだけを持つ。
+
+```json
+"accepted": [ { "templateKey": "residual|Inbound|Allow|TCP|32683|Any|Any|msi center bridge" } ]
+```
 - 宣言先が消えた宣言は報告するが、除去は実装しない。宣言の削除はユーザー自身が行う。
 
 ## 6. プロファイル・NRPT・Dynamic Keyword
 
 - プロファイルは宣言集合管理とする。SystemDefaults 側の基準値は取得できない（`Get-NetFirewallProfile -PolicyStore SystemDefaults` は「この要求はサポートされていません」）ため、差分管理（deviation 処分）はできない。宣言集合管理の形は未決（15節）。
-- NRPT と Dynamic Keyword は宣言集合管理とする。宣言したものが宣言どおり存在することを確認し、未宣言のもの（VPN クライアントが作る NRPT など）は報告するかポリシーで無視する。未宣言のものを削除対象にはしない。
+- NRPT と Dynamic Keyword は宣言集合管理とする。宣言したものが宣言どおり存在することを確認し、未宣言のもの（VPN クライアントが作る NRPT など）は報告するかポリシーで無視する。未宣言のものを削除対象にはしない。現在は capture 時に snapshot へ記録するだけで、宣言との照合・報告は未実装である。プロファイルも同様に snapshot への記録のみで、宣言集合管理は未実装である。
 - GPO / MDM / Dynamic 由来ルールは「見えていない」のではなく「見えているが管理しない」。capture 時に ActiveStore を軽く列挙し（Name・DisplayName・Group・Direction・Action・Enabled・PolicyStoreSourceType、フィルタは取らない）、由来が Local でないルールを snapshot と記録に残す。管理対象にも削除候補（garbage）にもしない。
 - report の要約に管理対象外ストア由来の件数を常に1行出す（0件なら「なし」）。前回 capture から増えた分、特に新規の Inbound Allow は要確認に上げ、減った分は要約表示とする。変化検出の単位は Name ではなく「由来（PolicyStoreSourceType）＋Group＋DisplayName＋Direction」とする。同じ DisplayName でも Group が違えば別の変化として要確認に上げる。Dynamic 由来の ICS ルールは GUID 名で再作成されるため、Name 単位では同じルールを新規と報告し続ける。GUID が変わっても同じ集合なら黙り、新しい DisplayName の Inbound Allow が現れたときだけ要確認に上げる。GPO/MDM 由来にも同じ単位を適用する。これはデフォルト挙動とし、ユーザー設定にはしない。前回記録にこの単位の情報がない場合（初回 capture、旧形式の記録のみ）は初回として扱い、何も要確認に上げない。
 
@@ -182,7 +186,7 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - ユニットテストもミュータントも CLI 全体を対象とし、全13演算子・break 100 を維持する。
 - 製品コード総量は2,300行以下を予算とする（入口スクリプト `PSNetRules.Next.ps1` を含む）。テストコードは予算に含めない。
 - ファイルを小さく分割し、1シャード150件以下で別プロセス実行する。全体として break 100 を満たせば合格とする。
-- テスト実行時間は、ユニット一式30秒以内、ファイル単位の対象テスト5秒以内を目安とする。
+- テスト実行時間は、ユニット一式30秒以内、ファイル単位の対象テスト5秒以内を目安とする。検証ゲートは子プロセスの壁時計時間で測るため、共有 CPU のばらつきを吸収する上限として60秒で失敗させる。
 - ミューテーションテストを含む検証全体の実行時間は Muse の環境（VM 上限6GB）で20分以内を予算とする（実測は旧スイート込みで約11分）。Invoke-Verification.ps1 が全体時間を判定する。
 - 予算はゲート化する。ListOnly でシャードごとの件数を数えて上限超過で失敗し、テスト実行時間も上限で失敗する形とし、後から膨らまないようにする。
 - 性能側も capture の列挙後処理と report に目標秒数を置き、数百件規模のフィクスチャで測る。Windows 実機の列挙コストは分けて測る。
@@ -207,7 +211,7 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 - `capture [-Full]`: 管理者コンソールで実行する。snapshot 上書き、記録追記、compaction、バックアップ保持判定まで行い、最後に件数サマリを出す。
 - `report`: 旧 diff の後継。要確認と要約表示を出す。各項目には次の一手として、宣言用 JSON スニペットか実行用コマンド文字列を添える。
 - `garbage`: ゴミ候補の別レポート。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Program または Package・理由を PowerShell コメント行として付け、GUID 名でも消してよいか判断できるようにする。候補一覧にも同じ判断材料を添える。
-- `explain <Name>`: そのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を出す。引数はルールの Name（完全一致）を想定する。
+- `explain <Name>`: そのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を出す。引数はルールの Name（完全一致）を想定する。snapshot に無い名前は、宣言と記録から答える。
 - `validate`: 設定・ポリシー・宣言の検証。到達不能ポリシーの警告もここで行う。
 - `policy -DryRun`: ポリシー変更時に、最新 capture へ適用したら処分が変わるルールの一覧を出す。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
 - `backup`: 対象ルールの全情報を JSON 出力する。対象指定は名前、テンプレート、ゴミ候補一括など。
@@ -219,7 +223,7 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 
 - 全コマンド共通で `-ConfigDir` を受ける。
 - report 系は `-Json` 出力を持ち、終了コードは 0=要確認なし、1=要確認あり、2=エラーとする。
-- `-WhatIf` は自分のファイルを変更する操作（compaction、バックアップ保持削除）にだけ付ける。
+- `-WhatIf` は自分のファイルを変更する操作（init、capture、backup、compaction、バックアップ保持削除）にだけ付ける。
 
 ## 15. 未決事項
 
