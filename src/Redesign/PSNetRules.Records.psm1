@@ -55,35 +55,39 @@ function Merge-NRTemplateRecord {
     $Templates[$Template.key].Class = $Template.class
 }
 
+function Update-NRLastValue {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [hashtable] $Last,
+        [Parameter(Mandatory)] [object] $Item
+    )
+    $Last.OsBuild = $Item.osBuild; $Last.Timestamp = $Item.timestamp
+    foreach ($field in 'policyHash', 'declarationHash', 'baselineHash') {
+        if ($Item.PSObject.Properties[$field]) {
+            $Last[$field[0].ToString().ToUpper() + $field.Substring(1)] = $Item.$field
+        }
+    }
+    if ($Item.PSObject.Properties['fullCheck'] -and $Item.fullCheck) {
+        $Last.FullCheck = $Item.timestamp
+    }
+    if ($Item.PSObject.Properties['lastFullCheck'] -and $Item.lastFullCheck) {
+        $Last.FullCheck = $Item.lastFullCheck
+    }
+    if ($Item.PSObject.Properties['externalKeys'] -and
+        $null -ne $Item.externalKeys) { $Last.ExternalKeys = @($Item.externalKeys) }
+}
+
 function Get-NRRecordSummary {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
     $templates = @{}
     $last = @{ FullCheck = $null; OsBuild = $null; PolicyHash = $null
         DeclarationHash = $null; BaselineHash = $null; Timestamp = $null
-        # $null means no capture has recorded external keys yet (including
-        # records written before externalKeys existed, which only carry
-        # externalNames). Report treats that as a first capture and does
-        # not flag anything as new.
+        # $null: no capture has recorded external keys yet; report
+        # treats that as a first capture and flags nothing as new.
         ExternalKeys = $null }
     foreach ($item in $Record) {
-        $last.OsBuild = $item.osBuild; $last.Timestamp = $item.timestamp
-        foreach ($field in 'policyHash', 'declarationHash', 'baselineHash') {
-            if ($item.PSObject.Properties[$field]) {
-                $last[$field[0].ToString().ToUpper() + $field.Substring(1)] = $item.$field
-            }
-        }
-        if ($item.PSObject.Properties['fullCheck'] -and $item.fullCheck) {
-            $last.FullCheck = $item.timestamp
-        }
-        if ($item.PSObject.Properties['lastFullCheck'] -and
-            $item.lastFullCheck) {
-            $last.FullCheck = $item.lastFullCheck
-        }
-        if ($item.PSObject.Properties['externalKeys'] -and
-            $null -ne $item.externalKeys) {
-            $last.ExternalKeys = @($item.externalKeys)
-        }
+        Update-NRLastValue -Last $last -Item $item
         foreach ($template in @($item.templates)) {
             Merge-NRTemplateRecord -Templates $templates `
                 -Template $template -Timestamp $item.timestamp
