@@ -25,6 +25,7 @@ function Get-NRState {
         Path = $Path; DefaultPolicy = $defaults; DisabledIds = $disabledIds
         Policy = @(Merge-NRPolicy -UserPolicy $userPolicies -DefaultPolicy $defaults -DisabledDefaultId $disabledIds)
         Declaration = Read-NRDeclarationFile -Path $Path.Declarations
+        Settings = Read-NRSettingsFile -Path $Path.Settings
         Snapshot = $snapshot
         RecordSummary = Get-NRRecordSummary -Record @(Read-NRRecord -Path $Path.Records)
     }
@@ -73,11 +74,15 @@ function Invoke-NRCaptureCommand {
         -DeclaredDeviation $state.Declaration.Deviations -WhatIf:$WhatIfPreference
     $removed = @(Invoke-NRBackupRetention -BackupDir $path.BackupDir `
             -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference)
+    $compaction = Invoke-NRRecordCompaction -Path $path.Records `
+        -ThresholdBytes $state.Settings.RecordsCompactionThresholdBytes `
+        -WhatIf:$WhatIfPreference
     $counts = $captured.Snapshot.classCounts
     $summary = foreach ($key in $counts.Keys) { "$key=$($counts[$key])" }
     New-NRResult 0 ("Captured $(@($captured.Snapshot['rules']).Count) rules " +
         "($($summary -join ' ')); fullCheck=$($captured.FullCheck.Due); " +
-        "expiredBackupsRemoved=$($removed.Count)")
+        "expiredBackupsRemoved=$($removed.Count); " +
+        "recordsCompacted=$($compaction.Compacted)")
 }
 
 function Invoke-NRReportCommand {
@@ -117,10 +122,12 @@ function Invoke-NRValidateCommand {
     $validation = Test-NRConfiguration -Policy $state.Policy `
         -DefaultPolicy $state.DefaultPolicy -DisabledDefaultId $state.DisabledIds `
         -Declaration $state.Declaration
-    $lines = @($validation.Errors | ForEach-Object { "ERROR: $_" }) +
+    $lines = @(($validation.Errors + $state.Settings.Errors) |
+            ForEach-Object { "ERROR: $_" }) +
         @($validation.Warnings | ForEach-Object { "WARNING: $_" })
     if ($lines.Count -eq 0) { $lines = @('Configuration is valid.') }
-    New-NRResult $(if ($validation.Valid) { 0 } else { 1 }) $(if ($Ctx.Options.Json) {
+    $valid = $validation.Valid -and $state.Settings.Errors.Count -eq 0
+    New-NRResult $(if ($valid) { 0 } else { 1 }) $(if ($Ctx.Options.Json) {
             $validation | ConvertTo-Json -Depth $script:NRJsonDepth }
         else { $lines -join "`n" })
 }

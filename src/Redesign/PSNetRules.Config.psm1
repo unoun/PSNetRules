@@ -3,6 +3,7 @@
 Set-StrictMode -Version Latest
 
 $script:NRConfigFileNames = [ordered]@{
+    Settings     = 'settings.json'
     Policies     = 'policies.json'
     Declarations = 'declarations.json'
     Records      = 'records.jsonl'
@@ -94,5 +95,37 @@ function Write-NRAtomicFile {
     }
 }
 
+function Read-NRSettingsFile {
+    # Optional settings.json. The only setting is the records compaction
+    # threshold in bytes (default 8 MiB, 0 disables compaction). Unknown
+    # keys and non-integer or negative values are validation errors.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $Path)
+    $settings = [pscustomobject]@{
+        RecordsCompactionThresholdBytes = [long]8388608
+        Errors                          = @()
+    }
+    if (-not (Test-Path -LiteralPath $Path)) { $settings; return }
+    $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop |
+        ConvertFrom-Json
+    $errors = [System.Collections.Generic.List[string]]::new()
+    foreach ($property in $parsed.PSObject.Properties) {
+        if ($property.Name -ne 'recordsCompactionThresholdBytes') {
+            $errors.Add("settings: unknown setting '$($property.Name)'")
+            continue
+        }
+        $value = $property.Value
+        if ($value -isnot [long] -and $value -isnot [int] -or $value -lt 0) {
+            $errors.Add(
+                'settings: recordsCompactionThresholdBytes must be a ' +
+                'non-negative integer (0 disables compaction)')
+            continue
+        }
+        $settings.RecordsCompactionThresholdBytes = [long]$value
+    }
+    $settings.Errors = $errors.ToArray()
+    $settings
+}
+
 Export-ModuleMember -Function Resolve-NRConfigDir, Get-NRConfigPath,
-    Enter-NRConfigLock, Write-NRAtomicFile
+    Enter-NRConfigLock, Write-NRAtomicFile, Read-NRSettingsFile

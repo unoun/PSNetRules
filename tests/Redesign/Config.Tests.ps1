@@ -131,3 +131,33 @@ Describe 'atomic write encoding' {
         $bytes[0] | Should-Be 97
     }
 }
+
+Describe 'Read-NRSettingsFile' {
+    It 'defaults the compaction threshold to 8 MiB' {
+        $settings = Read-NRSettingsFile -Path (Join-Path $TestDrive 'absent.json')
+        $settings.RecordsCompactionThresholdBytes | Should-Be 8388608
+        $settings.Errors.Count | Should-Be 0
+    }
+    It 'reads an override, including 0 to disable' {
+        $path = Join-Path $TestDrive 'settings.json'
+        '{"recordsCompactionThresholdBytes": 1024}' | Set-Content -LiteralPath $path
+        (Read-NRSettingsFile -Path $path).RecordsCompactionThresholdBytes |
+            Should-Be 1024
+        '{"recordsCompactionThresholdBytes": 0}' | Set-Content -LiteralPath $path
+        (Read-NRSettingsFile -Path $path).RecordsCompactionThresholdBytes |
+            Should-Be 0
+    }
+    It 'reports unknown keys and invalid values' {
+        $path = Join-Path $TestDrive 'settings-bad.json'
+        '{"nope": 1}' | Set-Content -LiteralPath $path
+        (Read-NRSettingsFile -Path $path).Errors[0] |
+            Should-MatchString "unknown setting 'nope'"
+        '{"recordsCompactionThresholdBytes": -1}' | Set-Content -LiteralPath $path
+        (Read-NRSettingsFile -Path $path).Errors.Count | Should-Be 1
+        '{"recordsCompactionThresholdBytes": 1.5}' | Set-Content -LiteralPath $path
+        (Read-NRSettingsFile -Path $path).Errors.Count | Should-Be 1
+        '{"recordsCompactionThresholdBytes": "1024"}' |
+            Set-Content -LiteralPath $path
+        (Read-NRSettingsFile -Path $path).Errors.Count | Should-Be 1
+    }
+}

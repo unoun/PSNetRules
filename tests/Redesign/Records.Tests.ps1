@@ -129,3 +129,127 @@ Describe 'record encoding' {
         [System.IO.File]::ReadAllBytes($path)[0] | Should-Be 123
     }
 }
+
+Describe 'Invoke-NRRecordCompaction' {
+    BeforeAll {
+        function Add-CaptureRecord {
+            param([string] $Path, [int] $Index)
+            Add-NRRecord -Path $Path -Record @{
+                type = 'capture'
+                timestamp = '2026-12-{0:d2}T00:00:00+09:00' -f (1 + $Index)
+                osBuild = '26100'; fullCheck = ($Index -eq 0)
+                policyHash = "policy-$Index"; declarationHash = 'decl'
+                baselineHash = 'base'; externalKeys = @('Dynamic||ICS|Inbound')
+                templates = @(
+                    @{ key = 'a'; class = 'inbox'; count = 1 }
+                    @{ key = "gone-$Index"; class = 'residual'; count = 1 }
+                )
+            }
+        }
+        function ConvertTo-SummaryText {
+            param([object] $Summary)
+            $templates = foreach ($key in $Summary.Templates.Keys | Sort-Object) {
+                $t = $Summary.Templates[$key]
+                "$key $($t.Class) $($t.FirstSeen) $($t.LastSeen) $($t.Count)"
+            }
+            (@($Summary.LastFullCheck, $Summary.LastOsBuild,
+                $Summary.LastPolicyHash, $Summary.LastDeclarationHash,
+                $Summary.LastBaselineHash, $Summary.LastTimestamp,
+                ($Summary.LastExternalKeys -join ',')) + $templates) -join "`n"
+        }
+    }
+    It 'folds old captures and keeps derivation identical' {
+        $path = Join-Path $TestDrive 'compact.jsonl'
+        foreach ($index in 0..24) { Add-CaptureRecord -Path $path -Index $index }
+        $before = ConvertTo-SummaryText (Get-NRRecordSummary `
+                -Record @(Read-NRRecord -Path $path))
+        $result = Invoke-NRRecordCompaction -Path $path -ThresholdBytes 1
+        $result.Compacted | Should-BeTrue
+        $result.FoldedCount | Should-Be 5
+        $records = @(Read-NRRecord -Path $path)
+        $records.Count | Should-Be 21
+        $records[0].type | Should-Be 'summary'
+        @($records | Where-Object { $_.type -eq 'capture' }).Count |
+            Should-Be 20
+        ConvertTo-SummaryText (Get-NRRecordSummary -Record $records) |
+            Should-Be $before
+    }
+    It 'does nothing under the threshold or when disabled' {
+        $path = Join-Path $TestDrive 'small.jsonl'
+        foreach ($index in 0..24) { Add-CaptureRecord -Path $path -Index $index }
+        $idle = Invoke-NRRecordCompaction -Path $path
+        $idle.Compacted | Should-BeFalse
+        $idle.FoldedCount | Should-Be 0
+        (Invoke-NRRecordCompaction -Path $path -ThresholdBytes 0).Compacted |
+            Should-BeFalse
+        @(Read-NRRecord -Path $path).Count | Should-Be 25
+    }
+    It 'keeps recent captures even when the file stays large' {
+        $path = Join-Path $TestDrive 'recent.jsonl'
+        foreach ($index in 0..19) { Add-CaptureRecord -Path $path -Index $index }
+        (Invoke-NRRecordCompaction -Path $path -ThresholdBytes 1).Compacted |
+            Should-BeFalse
+    }
+    It 'honors -WhatIf and a missing file' {
+        $path = Join-Path $TestDrive 'whatif-compact.jsonl'
+        foreach ($index in 0..24) { Add-CaptureRecord -Path $path -Index $index }
+        (Invoke-NRRecordCompaction -Path $path -ThresholdBytes 1 -WhatIf).Compacted |
+            Should-BeFalse
+        @(Read-NRRecord -Path $path).Count | Should-Be 25
+        (Invoke-NRRecordCompaction -Path (Join-Path $TestDrive 'absent.jsonl') `
+                -ThresholdBytes 1).Compacted | Should-BeFalse
+    }
+    It 'compacts again over an existing summary' {
+        $path = Join-Path $TestDrive 'twice.jsonl'
+        foreach ($index in 0..24) { Add-CaptureRecord -Path $path -Index $index }
+        $null = Invoke-NRRecordCompaction -Path $path -ThresholdBytes 1
+        foreach ($index in 25..29) {
+            Add-NRRecord -Path $path -Record @{
+                type = 'capture'; timestamp = '2027-01-01T00:00:00+09:00'
+                osBuild = '26200'; fullCheck = $false; templates = @()
+            }
+        }
+        $before = ConvertTo-SummaryText (Get-NRRecordSummary `
+                -Record @(Read-NRRecord -Path $path))
+        (Invoke-NRRecordCompaction -Path $path -ThresholdBytes 1).Compacted |
+            Should-BeTrue
+        ConvertTo-SummaryText (Get-NRRecordSummary `
+                -Record @(Read-NRRecord -Path $path)) | Should-Be $before
+    }
+}
+
+Describe 'Invoke-NRRecordCompaction boundaries' {
+    It 'does not compact at exactly the threshold' {
+        $path = Join-Path $TestDrive 'exact.jsonl'
+        foreach ($index in 0..24) {
+            Add-NRRecord -Path $path -Record @{
+                type = 'capture'; timestamp = '2026-12-01T00:00:00+09:00'
+                osBuild = '26100'; fullCheck = $false; templates = @()
+            }
+        }
+        $size = (Get-Item -LiteralPath $path).Length
+        (Invoke-NRRecordCompaction -Path $path -ThresholdBytes $size).Compacted |
+            Should-BeFalse
+        (Invoke-NRRecordCompaction -Path $path `
+                -ThresholdBytes ($size - 1)).Compacted | Should-BeTrue
+        [System.IO.File]::ReadAllBytes($path)[0] | Should-Be 123
+    }
+    It 'preserves unknown record types and skips blank lines' {
+        $path = Join-Path $TestDrive 'unknown.jsonl'
+        Add-NRRecord -Path $path -Record @{ type = 'future-kind'; note = 'keep' }
+        Add-Content -LiteralPath $path -Value ''
+        foreach ($index in 0..24) {
+            Add-NRRecord -Path $path -Record @{
+                type = 'capture'; timestamp = '2026-12-01T00:00:00+09:00'
+                osBuild = '26100'; fullCheck = $false; templates = @()
+            }
+        }
+        (Invoke-NRRecordCompaction -Path $path -ThresholdBytes 1).Compacted |
+            Should-BeTrue
+        (Get-Content -LiteralPath $path -Raw) | Should-MatchString 'future-kind'
+        $summary = Get-NRRecordSummary -Record @(Read-NRRecord -Path $path)
+        $summary.LastFullCheck | Should-BeNull
+        $summary.LastExternalKeys | Should-BeNull
+        $summary.LastPolicyHash | Should-BeNull
+    }
+}
