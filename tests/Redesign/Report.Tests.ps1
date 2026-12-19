@@ -455,3 +455,40 @@ Describe 'report summary delta' {
         $report.Summary.delta.BaselineChanged | Should-BeFalse
     }
 }
+
+Describe 'report summary delta silence' {
+    It 'omits delta lines and ignores inbound or ignored new templates' {
+        $inbound = New-Record @{ name = 'In1'; class = 'guid-program'
+            disposition = 'report'; direction = 'Inbound'; deviation = $null
+            templateKey = 'in-key' }
+        $ignored = New-Record @{ name = 'Out1'; class = 'capability'
+            disposition = 'ignore'; direction = 'Outbound'; deviation = $null
+            templateKey = 'out-key' }
+        $snapshot = New-Snapshot @($inbound, $ignored)
+        $summary = [pscustomobject]@{ Templates = @{
+                'in-key' = [pscustomobject]@{ FirstSeen = $snapshot.capturedAt }
+                'out-key' = [pscustomobject]@{ FirstSeen = $snapshot.capturedAt } } }
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $summary
+        $report.Summary.delta.OutboundNew | Should-Be 0
+        $text = Format-NRReport $report
+        $text | Should-NotMatchString 'Outbound新規'
+        $text | Should-NotMatchString 'capability系の増減'
+        $text | Should-NotMatchString 'ベースラインが前回'
+    }
+}
+
+Describe 'report capability delta values' {
+    It 'shows capability delta of -1 and 1' {
+        foreach ($pair in @(@(2, 3), @(4, 3))) {
+            $snapshot = New-Snapshot @(New-Record)
+            $snapshot.classCounts = [ordered]@{ capability = $pair[0] }
+            $snapshot.previousClassCounts =
+                [pscustomobject]@{ capability = $pair[1] }
+            $report = Get-NRReport -Snapshot $snapshot `
+                -Declaration $script:noDeclarations -RecordSummary $null
+            Format-NRReport $report |
+                Should-MatchString "capability系の増減: $($pair[0] - $pair[1])件"
+        }
+    }
+}

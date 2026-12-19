@@ -342,7 +342,12 @@ Describe 'capture completeness name sets' {
             Should-Throw '*missing*filter for rule*'
     }
     It 'returns no HNS networks when the cmdlet is absent' {
-        if (-not (Get-Command Get-HnsNetwork -ErrorAction Ignore)) {
+        $stub = Get-Command Get-HnsNetwork -ErrorAction Ignore
+        if ($stub -and $stub.CommandType -eq 'Function') {
+            Remove-Item -Path 'Function:\global:Get-HnsNetwork', 'Function:\Get-HnsNetwork' -ErrorAction Ignore
+            $stub = Get-Command Get-HnsNetwork -ErrorAction Ignore
+        }
+        if (-not $stub) {
             @(& (Get-NRDefaultCommandTable).HnsNetworks).Count | Should-Be 0
         }
     }

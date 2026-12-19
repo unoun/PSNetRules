@@ -389,6 +389,8 @@ Describe 'Get-NRGarbage existence inventories' {
             Should-Be 'medium'
         @($items | Where-Object Signal -eq 'service-missing')[0].Confidence |
             Should-Be 'low'
+        @($items | Where-Object Signal -eq 'service-missing')[0].Reason |
+            Should-Be "Service 'GoneService' does not exist"
     }
     It 'stays silent when inventories are unknown or contain the names' {
         $hns = New-Rule @{ name = 'HNS Container Networking - DNS - {11111111-2222-3333-4444-555555555555} - 0'

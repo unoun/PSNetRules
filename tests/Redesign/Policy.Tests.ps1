@@ -199,5 +199,17 @@ Describe 'Get-NRUnreachablePolicy implication' {
             @{ id = 'b'; match = @{ nameRegex = 'Contoso' }; disposition = 'report' }
         )
         @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('b')
+        $policy = @(
+            @{ id = 'a'; match = @{ direction = 'True' }; disposition = 'ignore' }
+            @{ id = 'b'; match = @{ direction = 'False' }; disposition = 'ignore' }
+            @{ id = 'c'; match = @{ direction = 'Inbound' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
+        $policy = @(
+            @{ id = 'a'; match = @{ direction = 'True' }; disposition = 'ignore' }
+            @{ id = 'b'; match = @{ direction = 'False' }; disposition = 'ignore' }
+            @{ id = 'c'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
     }
 }
