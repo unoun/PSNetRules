@@ -20,6 +20,25 @@
     Contract and integration tests are not included: they need an
     elevated Windows machine and stay separate (see README).
 
+.PARAMETER ChangedMutationOnly
+    Runs only the PSMutant shards affected by files changed since
+    -MutationBaseRef (default HEAD, so uncommitted and untracked files).
+    A changed module also selects the shards of every module that
+    imports it, directly or transitively; the import graph is derived
+    from the Import-Module statements in src/Redesign, so it cannot
+    drift from the code. A changed test file selects the shards that
+    list it, a changed shard config selects that shard, and a change
+    to shared infrastructure (the module loader, default policies,
+    tests/Common, this script) selects every shard. Shards that do
+    not run are listed as Skipped in the summary, never as passed.
+    The default remains every shard; this mode is opt-in for
+    iteration and does not replace a full run before merging.
+
+.PARAMETER MutationBaseRef
+    Git ref the changed-file set is computed against. Use HEAD for
+    uncommitted work, or an earlier ref such as HEAD~1 or a branch
+    point to cover committed work.
+
 .PARAMETER SkipLegacyTests
     Skips the legacy Pester suite. Intended for use once the legacy
     implementation is removed, or for a quick redesign-only check.
@@ -41,6 +60,8 @@
 param(
     [switch] $SkipLegacyTests,
     [switch] $SkipMutation,
+    [switch] $ChangedMutationOnly,
+    [string] $MutationBaseRef = 'HEAD',
     [ValidateRange(0, 100)]
     [int] $CoverageTarget = 99,
     [ValidateRange(1, 100000)]
@@ -195,6 +216,100 @@ else {
     }
 }
 
+function Get-ChangedShardName {
+    [CmdletBinding()]
+    [OutputType([object[]], [System.Array])]
+    param(
+        [Parameter(Mandatory)] [string] $BaseRef,
+        [Parameter(Mandatory)] [object[]] $ShardConfig
+    )
+
+    $changed = @(
+        & git -C $repositoryRoot diff --name-only $BaseRef
+        & git -C $repositoryRoot ls-files --others --exclude-standard
+    ) | Sort-Object -Unique
+    if ($LASTEXITCODE -ne 0) {
+        throw "git diff against '$BaseRef' failed."
+    }
+    Write-Information "Changed files since ${BaseRef}: $($changed.Count)" `
+        -InformationAction Continue
+    foreach ($file in $changed) {
+        Write-Information "  $file" -InformationAction Continue
+    }
+
+    # Import graph derived from the modules themselves: literal
+    # PSNetRules.<Name>.psm1 references and the foreach module lists.
+    $imports = @{}
+    foreach ($moduleFile in Get-ChildItem (Join-Path $repositoryRoot 'src/Redesign') -Filter 'PSNetRules.*.psm1') {
+        $moduleName = $moduleFile.BaseName -replace '^PSNetRules\.', ''
+        $text = Get-Content -LiteralPath $moduleFile.FullName -Raw
+        $names = [System.Collections.Generic.HashSet[string]]::new()
+        foreach ($match in [regex]::Matches($text, 'PSNetRules\.([A-Za-z]+)\.psm1')) {
+            $null = $names.Add($match.Groups[1].Value)
+        }
+        foreach ($match in [regex]::Matches($text, '(?s)foreach \(\$moduleName in ([^)]+)\)')) {
+            foreach ($quoted in [regex]::Matches($match.Groups[1].Value, "'([A-Za-z]+)'")) {
+                $null = $names.Add($quoted.Groups[1].Value)
+            }
+        }
+        $imports[$moduleName] = @($names)
+    }
+
+    $sharedInfrastructure = @(
+        'src/Redesign/PSNetRules.Redesign.psm1',
+        'src/Redesign/default-policies.json',
+        'Invoke-Verification.ps1'
+    )
+    if (@($changed | Where-Object {
+                $_ -in $sharedInfrastructure -or $_ -like 'tests/Common/*'
+            }).Count -gt 0) {
+        return @($ShardConfig | ForEach-Object {
+                $_.BaseName -replace '^psmutant-redesign-', '' })
+    }
+
+    $affectedModule = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($file in $changed) {
+        if ($file -match '^src/Redesign/PSNetRules\.([A-Za-z]+)\.psm1$') {
+            $null = $affectedModule.Add($Matches[1])
+        }
+    }
+    # Transitive importers of every changed module.
+    $grew = $true
+    while ($grew) {
+        $grew = $false
+        foreach ($moduleName in $imports.Keys) {
+            if ($affectedModule.Contains($moduleName)) { continue }
+            if (@($imports[$moduleName] |
+                    Where-Object { $affectedModule.Contains($_) }).Count -gt 0) {
+                $null = $affectedModule.Add($moduleName)
+                $grew = $true
+            }
+        }
+    }
+    if ($changed -contains 'PSNetRules.Next.ps1') {
+        $null = $affectedModule.Add('Cli')
+    }
+
+    $selected = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($configFile in $ShardConfig) {
+        $shardName = $configFile.BaseName -replace '^psmutant-redesign-', ''
+        $config = Get-Content -LiteralPath $configFile.FullName -Raw |
+            ConvertFrom-Json
+        $mutatedModule = @($config.mutate | ForEach-Object {
+                if ($_ -match 'PSNetRules\.([A-Za-z]+)\.psm1$') { $Matches[1] }
+            })
+        $testFile = @($config.tests.PSObject.Properties |
+                ForEach-Object { $_.Value })
+        if (@($mutatedModule |
+                Where-Object { $affectedModule.Contains($_) }).Count -gt 0 -or
+            @($testFile | Where-Object { $_ -in $changed }).Count -gt 0 -or
+            "configs/$($configFile.Name)" -in $changed) {
+            $null = $selected.Add($shardName)
+        }
+    }
+    @($selected | Sort-Object)
+}
+
 # --- PSMutant redesign shards, one process per shard. ---
 $shardConfigs = @(
     Get-ChildItem -Path (Join-Path $repositoryRoot 'configs') `
@@ -208,22 +323,46 @@ if ($SkipMutation) {
     })
 }
 else {
+    $selectedShard = $null
+    if ($ChangedMutationOnly) {
+        $selectedShard = @(Get-ChangedShardName -BaseRef $MutationBaseRef `
+                -ShardConfig $shardConfigs)
+        Write-Information ("Changed-only mutation: selected shard(s): " +
+            $(if ($selectedShard.Count) { $selectedShard -join ', ' }
+              else { '(none)' })) -InformationAction Continue
+    }
     foreach ($shardConfig in $shardConfigs) {
         $shardName = $shardConfig.BaseName -replace '^psmutant-redesign-', ''
+        if ($null -ne $selectedShard -and $shardName -notin $selectedShard) {
+            $gateResults.Add([pscustomobject]@{
+                Gate = "PSMutant ($shardName)"; Result = 'Skipped'; Seconds = 0
+                Detail = "not selected by -ChangedMutationOnly (base $MutationBaseRef)"
+            })
+            continue
+        }
         $configPath = $shardConfig.FullName
         $null = Invoke-Gate -Name "PSMutant ($shardName)" -Body {
             $escapedPath = $configPath -replace "'", "''"
             $command = "Import-Module PSMutant -ErrorAction Stop; " +
                 "`$result = Invoke-PSMutation -ConfigFile '$escapedPath'; " +
                 'exit $result.ExitCode'
-            Invoke-ChildPwsh -ArgumentList @('-NoProfile', '-Command', "`"$command`"")
+            $process = Start-Process -FilePath $pwshPath `
+                -ArgumentList @('-NoProfile', '-Command', "`"$command`"") `
+                -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru
 
             $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
             $reportPath = Join-Path $repositoryRoot $config.reportPath
-            $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
-            $shardTotals.Add([pscustomobject]@{
-                Shard = $shardName; Total = [int]$report.total
-            })
+            if (Test-Path -LiteralPath $reportPath) {
+                $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+                # Record the total even when the shard fails, so the
+                # per-shard budget gate sees every shard that ran.
+                $shardTotals.Add([pscustomobject]@{
+                    Shard = $shardName; Total = [int]$report.total
+                })
+            }
+            if ($process.ExitCode -ne 0) {
+                throw "PSMutant shard $shardName exited with code $($process.ExitCode)."
+            }
             "$($report.killed)/$($report.total) killed"
         }
     }
@@ -247,6 +386,9 @@ $null = Invoke-Gate -Name 'Budget' -Body {
             throw "Largest mutant shard is $largestShard, budget is $($budget.MaxMutantsPerShard)."
         }
         $detail += "; largest shard $largestShard/$($budget.MaxMutantsPerShard) mutants"
+    }
+    elseif ($ChangedMutationOnly) {
+        $detail += '; shard size checked for selected shards only'
     }
     else {
         $detail += '; shard size not checked (mutation skipped)'
