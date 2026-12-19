@@ -164,8 +164,11 @@ Describe 'Invoke-NRCommand exact outputs' {
         $result = Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir
         $result.ExitCode | Should-Be 1
         $result.Output | Should-MatchString 'exact-duplicate'
-        (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir -Commands).Output |
-            Should-Be "Remove-NetFirewallRule -Name 'Copy-Out-Allow-AllCapabilities'"
+        $commands = (Invoke-NRCommand -Command 'garbage' `
+                -ConfigDir $script:configDir -Commands).Output
+        $commands | Should-MatchString '# \[high\] exact-duplicate;'
+        $commands | Should-MatchString (
+            "Remove-NetFirewallRule -Name 'Copy-Out-Allow-AllCapabilities'")
         (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir -Json).Output |
             Should-MatchString '"Signal": "exact-duplicate"'
         (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir -Garbage).Output |

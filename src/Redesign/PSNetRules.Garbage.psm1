@@ -6,6 +6,33 @@ $script:NRVersionInPath = '\\(?<version>\d+(?:\.\d+){2,})\\'
 $script:NRResourceVersion = '^@\{[^_]+_(?<version>\d+(?:\.\d+){2,})_'
 $script:NRExactExcludedFields = @('Name', 'DisplayName', 'Description')
 
+function Get-NRGarbageDetail {
+    # What a person needs to judge a candidate whose Name is a GUID:
+    # display name, direction/action/state, protocol/port, and the
+    # program or package it belongs to.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [hashtable] $Rule)
+    $parts = [System.Collections.Generic.List[string]]::new()
+    if ($Rule.displayName -and $Rule.displayName -ne $Rule.name) {
+        $parts.Add([string]$Rule.displayName)
+    }
+    $state = if ($Rule.enabled) { 'enabled' } else { 'disabled' }
+    $traffic = @($Rule.direction, $Rule.action, $state, $Rule.protocol,
+        $Rule.localPort) | Where-Object { $_ }
+    $parts.Add($traffic -join ' ')
+    if ($Rule.program -and $Rule.program -ne 'Any') {
+        $parts.Add([string]$Rule.program)
+    }
+    elseif ($Rule.packageFamily) {
+        $parts.Add("package $($Rule.packageFamily)")
+    }
+    elseif ($Rule.package) {
+        $parts.Add("package $($Rule.package)")
+    }
+    $parts -join '; '
+}
+
 function Get-NRGarbageItem {
     [CmdletBinding()]
     param(
@@ -20,6 +47,7 @@ function Get-NRGarbageItem {
         Signal     = $Signal
         Confidence = $Confidence
         Reason     = $Reason
+        Detail     = Get-NRGarbageDetail -Rule $Rule
         Command    = "Remove-NetFirewallRule -Name '$($Rule.name -replace "'", "''")'"
     }
 }
@@ -185,7 +213,7 @@ function Get-NRProgramGarbage {
             [pscustomobject]@{
                 Name = $rule.name; Class = $rule.class; Signal = 'inbox-deviation'
                 Confidence = 'low'; Reason = 'Enabled differs from SystemDefaults baseline'
-                Command = ''
+                Detail = Get-NRGarbageDetail -Rule $rule; Command = ''
             }
         }
     }
@@ -226,16 +254,29 @@ function Format-NRGarbage {
         [switch] $Commands
     )
     if ($Commands) {
-        # One rule can be a candidate under several signals; the removal
-        # command must still appear once. The candidate list itself keeps
-        # every signal row, because each row carries its own reason.
-        @($Item | Where-Object { $_.Command } | ForEach-Object { $_.Command } |
-            Select-Object -Unique) -join "`n"
+        # One rule can be a candidate under several signals; emit its
+        # removal command once, preceded by a comment aggregating every
+        # signal and reason so the GUID name can be judged before pasting.
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $seen = @{}
+        foreach ($entry in $Item) {
+            if (-not $entry.Command -or $seen[$entry.Command]) { continue }
+            $seen[$entry.Command] = $true
+            $same = @($Item | Where-Object { $_.Command -eq $entry.Command })
+            if ($entry.PSObject.Properties['Signal']) {
+                $confidence = @($same.Confidence | Select-Object -Unique) -join '/'
+                $signal = @($same.Signal | Select-Object -Unique) -join ', '
+                $reason = @($same.Reason | Select-Object -Unique) -join '; '
+                $lines.Add("# [$confidence] $signal; $($entry.Detail); $reason")
+            }
+            $lines.Add($entry.Command)
+        }
+        $lines -join "`n"
         return
     }
     if ($Item.Count -eq 0) { 'No garbage candidates.'; return }
     $lines = foreach ($entry in $Item) {
-        "[$($entry.Confidence)] $($entry.Signal) $($entry.Name)`n  $($entry.Reason)"
+        "[$($entry.Confidence)] $($entry.Signal) $($entry.Name) - $($entry.Detail)`n  $($entry.Reason)"
     }
     $lines -join "`n"
 }

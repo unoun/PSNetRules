@@ -5,6 +5,8 @@ BeforeAll {
         param([hashtable] $Override = @{})
         $rule = @{
             name = 'Rule1'; class = 'residual'; templateKey = 'residual|Inbound'
+            displayName = 'Rule One'; direction = 'Inbound'; action = 'Allow'
+            enabled = $true; protocol = 'TCP'; localPort = '5353'; package = ''
             program = 'Any'; group = ''; packageFamily = ''; owner = ''
             ownerKind = 'none'; interfaceAlias = 'Any'; deviation = $null
             fields = [ordered]@{ Name = 'Rule1'; Enabled = 'True'; Protocol = 'TCP' }
@@ -141,10 +143,56 @@ Describe 'Format-NRGarbage' {
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
                 -ProgramExists $script:missing -OwnerExists $script:exists)
         Format-NRGarbage -Item $items | Should-MatchString 'program-missing'
-        Format-NRGarbage -Item $items -Commands |
-            Should-Be "Remove-NetFirewallRule -Name 'Rule1'"
+        Format-NRGarbage -Item $items |
+            Should-MatchString 'Rule One; Inbound Allow enabled TCP 5353'
+        Format-NRGarbage -Item $items -Commands | Should-Be (
+            "# [high] program-missing; Rule One; Inbound Allow enabled TCP 5353; " +
+            "C:\Gone\app.exe; Program 'C:\Gone\app.exe' does not exist`n" +
+            "Remove-NetFirewallRule -Name 'Rule1'")
         Format-NRGarbage -Item @() | Should-Be 'No garbage candidates.'
         Format-NRGarbage -Item @() -Commands | Should-Be ''
+    }
+    It 'aggregates signals into one comment before the command' {
+        $rule = New-Rule @{ name = '{A}'; class = 'guid-program'
+            displayName = ''; enabled = $false; localPort = ''
+            program = 'C:\App\1.0.0.0\app.exe'
+            fields = [ordered]@{ Name = '{A}'; Program = 'C:\App\1.0.0.0\app.exe' } }
+        $newer = New-Rule @{ name = '{B}'; class = 'guid-program'
+            program = 'C:\App\2.0.0.0\app.exe'
+            fields = [ordered]@{ Name = '{B}'; Program = 'C:\App\2.0.0.0\app.exe' } }
+        $onlyOldMissing = { param($Path) $Path -notlike '*1.0.0.0*' }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule, $newer)) `
+                -ProgramExists $onlyOldMissing -OwnerExists $script:exists)
+        $commands = Format-NRGarbage -Item $items -Commands
+        @($commands -split "`n" | Where-Object {
+                $_ -like 'Remove-NetFirewallRule*' }).Count | Should-Be 1
+        ($commands -split "`n")[0] | Should-Be (
+            '# [medium/high] superseded-version, program-missing; ' +
+            'Inbound Allow disabled TCP; C:\App\1.0.0.0\app.exe; ' +
+            "Template has 2 instances; newest is '{B}'; " +
+            "Program 'C:\App\1.0.0.0\app.exe' does not exist")
+    }
+    It 'shows the package when there is no program' {
+        $rule = New-Rule @{ name = 'Cap'; class = 'capability'
+            packageFamily = 'Contoso.App_abc'; ownerKind = 'user'
+            owner = 'S-1-5-21-0-0-0-9999' }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:missing)
+        $items[0].Detail | Should-Be (
+            'Rule One; Inbound Allow enabled TCP 5353; package Contoso.App_abc')
+    }
+    It 'falls back to the package SID, then to no target' {
+        $bySid = New-Rule @{ name = 'Cap'; class = 'capability'
+            package = 'S-1-15-2-1'; ownerKind = 'user'
+            owner = 'S-1-5-21-0-0-0-9999' }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($bySid)) `
+                -ProgramExists $script:exists -OwnerExists $script:missing)
+        $items[0].Detail | Should-MatchString 'package S-1-15-2-1'
+        $bare = New-Rule @{ name = 'Cap'; class = 'capability'
+            ownerKind = 'user'; owner = 'S-1-5-21-0-0-0-9999' }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($bare)) `
+                -ProgramExists $script:exists -OwnerExists $script:missing)
+        $items[0].Detail | Should-Be 'Rule One; Inbound Allow enabled TCP 5353'
     }
     It 'emits each removal command once across signals' {
         $items = @(
