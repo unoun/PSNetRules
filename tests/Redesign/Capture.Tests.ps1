@@ -70,8 +70,6 @@ Describe 'Get-NRDeviation' {
         $full.ChangedFields | Should-BeCollection @('Enabled', 'Protocol')
     }
     It 'ignores store metadata that always differs between stores' {
-        # Regression (real machine 2026-12-19): every inbox rule was
-        # reported as an undeclared field deviation because
         # PolicyStoreSource/Type describe the store enumerated from, not
         # the rule. A rule differing only in store metadata has no
         # deviation; a real field difference beside it still reports.

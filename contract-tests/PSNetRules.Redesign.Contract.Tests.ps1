@@ -126,11 +126,10 @@ Describe 'real inventory shape contract' {
         }
     }
     It 'never reports store metadata as an inbox field deviation' {
-        # Regression (2026-12-19): PolicyStoreSource/Type differ between
-        # the PersistentStore copy and the SystemDefaults baseline of
-        # every inbox rule, so a full check reported all 408 as
-        # undeclared deviations. Genuine field deviations may exist on a
-        # machine; store metadata must never be among them.
+        # PolicyStoreSource/Type describe the store a rule was enumerated
+        # from, so they always differ between the PersistentStore copy and
+        # the SystemDefaults baseline. Genuine field deviations may exist
+        # on a machine; store metadata must never be among them.
         $baseline = @{}
         foreach ($raw in @($script:Inventory.systemDefaults)) {
             $baseline[$raw.name] = ConvertTo-NRRuleRecord -Raw $raw `
@@ -168,8 +167,8 @@ Describe 'real inventory shape contract' {
 }
 
 Describe 'recorded real-machine facts' {
-    # These record what this machine actually does for the open questions
-    # in spec section 15. They pass either way; the output is the result.
+    # Machine-dependent values with no fixed expected result. These pass
+    # either way; the output is the result.
     It 'records PolicyStoreSourceType values in ActiveStore' {
         $source = @(Get-NetFirewallRule -PolicyStore ActiveStore `
                 -ErrorAction Stop |

@@ -1,4 +1,4 @@
-# Inventory shape contract (spec section 15): the single definition of what
+# Inventory shape contract (spec section 13): the single definition of what
 # Get-NRInventory (src/Redesign/PSNetRules.Provider.psm1) must return.
 #
 # The same check runs against both sides of the mock boundary:

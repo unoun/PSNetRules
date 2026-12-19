@@ -1,8 +1,6 @@
 # PSNetRules 抜本見直し仕様（案）
 
-2026-12-19 の検討で決まった事項をまとめた仕様案。未決事項は末尾に分けてある。
-実装は `feat/diff-adopt-usability` を main にマージした後、新しいブランチを切って始める。
-旧形式との互換性は考えず、最初からやりなおす。
+未決事項は末尾に分けてある。旧形式との互換性は考えない。
 
 ## 1. 目的と原則
 
@@ -24,16 +22,15 @@
 ## 2. ルールの分類
 
 capture した Firewall ルールは、述語によって次のクラスに分類する。
-2026-12-16 の capture（593件）では、この述語で重なりなく全件が分類できた。
 
-| クラス | 述語 | 件数（参考） |
-|---|---|---|
-| inbox | SystemDefaults に同名ルールが存在する | 408 |
-| capability | Name が `-In-Allow-AllCapabilities` / `-Out-Allow-AllCapabilities` / `-In-Allow-ServerCapability` / `-Out-Allow-ServerCapability` で終わる | 110 |
-| GUID+Package | Name が GUID 形式で、Package SID がある | 35 |
-| GUID+Program | Name が GUID 形式で、Program が絶対パス | 35 |
-| HNS | Name が `HNS Container Networking` で始まる | 2 |
-| 残余 | 上記のいずれにも当たらない | 3（MSI Center） |
+| クラス | 述語 |
+|---|---|
+| inbox | SystemDefaults に同名ルールが存在する |
+| capability | Name が `-In-Allow-AllCapabilities` / `-Out-Allow-AllCapabilities` / `-In-Allow-ServerCapability` / `-Out-Allow-ServerCapability` で終わる |
+| GUID+Package | Name が GUID 形式で、Package SID がある |
+| GUID+Program | Name が GUID 形式で、Program が絶対パス |
+| HNS | Name が `HNS Container Networking` で始まる |
+| 残余 | 上記のいずれにも当たらない（例: MSI Center） |
 
 - これは生成元の証明ではなく、述語による切り分けである。将来 OS が新形式を出したら残余に落ちる。
 - 残余クラスは無視しない。GUID+Program 系もデフォルトでは無視しない。
@@ -55,7 +52,8 @@ capture した Firewall ルールは、述語によって次のクラスに分�
   "baseline": "systemDefaults" }
 ```
 
-- `deviation` 処分の意味論は「基準線の同名ルールと比較し、宣言された上書き以外の差を逸脱として報告する」ことであり、inbox 専用コードにはしない。基準線プロバイダは当面 systemDefaults のみ実装し、未対応の baseline 指定は検証エラーとする。
+- `deviation` 処分の意味論は「基準線の同名ルールと比較し、宣言された上書き以外の差を逸脱として報告する」ことであり、inbox 専用コードにはしない。基準線プロバイダは systemDefaults のみ実装し、未対応の baseline 指定は検証エラーとする。
+- 逸脱比較ではストアメタデータ（PolicyStoreSource / PolicyStoreSourceType 等のストア・CIM 由来プロパティ）を除外する。これらはルールの内容ではなく列挙元のストアを表すため、PersistentStore 側と SystemDefaults 基準線で必ず異なる。
 
 ### 3.1 ポリシーの安全性と説明可能性
 
@@ -102,14 +100,14 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 
 ## 6. プロファイル・NRPT・Dynamic Keyword
 
-- プロファイルは、SystemDefaults 側の基準値が取得できるなら差分管理（deviation 処分）にする。取得可否は実機確認が必要。
+- プロファイルは宣言集合管理とする。SystemDefaults 側の基準値は取得できない（`Get-NetFirewallProfile -PolicyStore SystemDefaults` は「この要求はサポートされていません」）ため、差分管理（deviation 処分）はできない。宣言集合管理の形は未決（15節）。
 - NRPT と Dynamic Keyword は宣言集合管理とする。宣言したものが宣言どおり存在することを確認し、未宣言のもの（VPN クライアントが作る NRPT など）は報告するかポリシーで無視する。未宣言のものを削除対象にはしない。
 - GPO / MDM / Dynamic 由来ルールは「見えていない」のではなく「見えているが管理しない」。capture 時に ActiveStore を軽く列挙し（Name・DisplayName・Group・Direction・Action・Enabled・PolicyStoreSourceType、フィルタは取らない）、由来が Local でないルールを snapshot と記録に残す。管理対象にも削除候補（garbage）にもしない。
-- report の要約に管理対象外ストア由来の件数を常に1行出す（0件なら「なし」）。前回 capture から増えた分、特に新規の Inbound Allow は要確認に上げ、減った分は要約表示とする。変化検出の単位は Name ではなく「由来（PolicyStoreSourceType）＋Group＋DisplayName＋Direction」とする。同じ DisplayName でも Group が違えば別の変化として要確認に上げる。Dynamic 由来の ICS ルールは GUID 名で再作成されるため、Name 単位では同じルールを新規と報告し続ける（2026-12-19 実機確認で Dynamic 3件はすべて ICS ルールだった）。GUID が変わっても同じ集合なら黙り、新しい DisplayName の Inbound Allow が現れたときだけ要確認に上げる。GPO/MDM 由来にも同じ単位を適用する。これはデフォルト挙動とし、ユーザー設定にはしない。前回記録にこの単位の情報がない場合（初回 capture、旧形式の記録のみ）は初回として扱い、何も要確認に上げない。
+- report の要約に管理対象外ストア由来の件数を常に1行出す（0件なら「なし」）。前回 capture から増えた分、特に新規の Inbound Allow は要確認に上げ、減った分は要約表示とする。変化検出の単位は Name ではなく「由来（PolicyStoreSourceType）＋Group＋DisplayName＋Direction」とする。同じ DisplayName でも Group が違えば別の変化として要確認に上げる。Dynamic 由来の ICS ルールは GUID 名で再作成されるため、Name 単位では同じルールを新規と報告し続ける。GUID が変わっても同じ集合なら黙り、新しい DisplayName の Inbound Allow が現れたときだけ要確認に上げる。GPO/MDM 由来にも同じ単位を適用する。これはデフォルト挙動とし、ユーザー設定にはしない。前回記録にこの単位の情報がない場合（初回 capture、旧形式の記録のみ）は初回として扱い、何も要確認に上げない。
 
 ## 7. capture とフルチェック
 
-- capture は管理者コンソールで実行する。
+- capture は管理者コンソールで実行する。管理者権限が要る列挙はフィルター（`Get-NetFirewallPortFilter` 等）と `Get-AppxPackage -AllUsers` で、ルール本体（PersistentStore / SystemDefaults / ActiveStore）、プロファイル、NRPT、Dynamic Keyword は一般ユーザーでも読める。
 - 通常チェックの範囲は、名前・Enabled・宣言済み逸脱の実現確認までとする。
 - フルチェックは、フィルター比較を含む全フィールド比較を行う。Enabled 以外の逸脱も検出できるようにする。
 - フルチェックは次の OR 条件で実施する。
@@ -120,7 +118,7 @@ capture した Firewall ルールは、述語によって次のクラスに分�
   - 通常チェックで未宣言の Enabled 逸脱を見つけた（即時格上げ）
 - 最終フルチェック日時・OS ビルド・基準線ハッシュは記録から導出する。
 - 列挙中の OS 側変更による混在は検出できない。完全性検証（フィルタ欠落・Name 集合不一致で例外）は行うが、混在はあり得る前提とし、次回 capture で自己修復する。
-- snapshot は最新 capture の内容で上書きする。比較用インベントリの全量保存（現行の155フィールド×全ルール）はやめ、分類結果と根拠、逸脱の詳細だけを残す。
+- snapshot は最新 capture の内容で上書きする。比較用インベントリの全量保存はせず、分類結果と根拠、逸脱の詳細だけを残す。
 
 ## 8. 記録（records）
 
@@ -151,7 +149,7 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - inbox 系: 未宣言の逸脱、対応サービスや機能が無い。削除推奨はせず報告のみとする
 - GUID+Program 系・残余: Program 実体が無い、同一テンプレートの旧バージョン、完全重複。Program=Any でポートだけ開いているものはゴミではなく要確認とする
 
-ファミリーの存在確認にはパッケージ一覧の capture が要る。全ユーザー分の取得に管理者権限が要るかは実機確認が必要。
+ファミリーの存在確認にはパッケージ一覧の capture が要る。全ユーザー分の取得（`Get-AppxPackage -AllUsers`）には管理者権限が要る。
 
 ## 11. 報告の重大度
 
@@ -171,7 +169,7 @@ first-seen / last-seen、出現・消失は記録から導出する。
 
 ## 13. 性能とミュータント
 
-現行の実測値（2026-11-15 の ListOnly ほか）:
+旧実装の実測値（予算の根拠）:
 
 - 製品コード 5,286行・269関数（モジュール）＋ CLI 295行
 - ミュータント総数（全13演算子）2,182件。内訳は ConditionForcing 868件、BinaryOperator 380件、ReturnValue 242件、ComparisonOperator 183件など
@@ -181,12 +179,12 @@ first-seen / last-seen、出現・消失は記録から導出する。
 予算:
 
 - ユニットテストもミュータントも CLI 全体を対象とし、全13演算子・break 100 を維持する。
-- 製品コード総量は2,300行以下を予算とする（入口スクリプト `PSNetRules.Next.ps1` を含む）。2026-12-19時点で入口込み2,032行。
+- 製品コード総量は2,300行以下を予算とする（入口スクリプト `PSNetRules.Next.ps1` を含む）。テストコードは予算に含めない。
 - ファイルを小さく分割し、1シャード150件以下で別プロセス実行する。全体として break 100 を満たせば合格とする。
 - テスト実行時間は、ユニット一式30秒以内、ファイル単位の対象テスト5秒以内を目安とする。
-- ミューテーションテストを含む検証全体の実行時間は Muse の環境（VM 上限6GB）で20分以内を予算とする（2026-12-19実測: 検証全体10分31秒、旧スイート込み）。Invoke-Verification.ps1 が全体時間を判定する。
+- ミューテーションテストを含む検証全体の実行時間は Muse の環境（VM 上限6GB）で20分以内を予算とする（実測は旧スイート込みで約11分）。Invoke-Verification.ps1 が全体時間を判定する。
 - 予算はゲート化する。ListOnly でシャードごとの件数を数えて上限超過で失敗し、テスト実行時間も上限で失敗する形とし、後から膨らまないようにする。
-- 性能側も capture の列挙後処理と report に目標秒数を置き、593件規模のフィクスチャで測る。Windows 実機の列挙コストは分けて測る。
+- 性能側も capture の列挙後処理と report に目標秒数を置き、数百件規模のフィクスチャで測る。Windows 実機の列挙コストは分けて測る。
 
 設計規則:
 
@@ -198,21 +196,13 @@ first-seen / last-seen、出現・消失は記録から導出する。
 
 既存の品質ゲートは今まで通り維持する。PSComplexity（Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（カスタムルール含む）、Pester カバレッジ99%を基準とする。ファイル分割に伴い、カバレッジ対象パスと複雑度測定対象は複数ファイル対応に広げる。pwsh 前提になるため、PSScriptAnalyzer の設定に PowerShell 5.1 前提のルールがあれば見直す。
 
-進め方:
+予算の根拠: 代表ロジック（分類述語・ポリシー評価・テンプレートキー正規化・重大度判定）145行のスパイクでは、全13演算子でミュータント96件（約0.66件/行）、全体63秒（約0.56秒/件）、ピーク RSS 約437MBだった。150件シャードでもメモリは十分収まり、600〜800件全体でも直列で約10分程度の見込みであることから、上記のシャード上限と全体20分を予算とする。
 
-1. 最初に小さなモジュール1つでスパイクを回し、この VM で「高速な対象テスト＋150件シャード」のメモリと時間を実測して予算を確定する。
-2. 予算をゲート化してから実装を広げる。
-
-スパイク実測（2026-12-19、この VM）: 分類述語・ポリシー評価・テンプレートキー正規化・重大度判定を代表ロジックとして145行のモジュールと29件のテストを書き、全13演算子で実行した。
-
-- ミュータント96件（約0.66件/行。現行コードの約0.41件/行より密度が高いのは、ロジック密度の高い部分だけを切り出したため）
-- ベースライン8.8秒、全体63秒（約0.56秒/件）、ピーク RSS 約437MB
-- 初回は生存3件で、テストを追加して100%（96/96）に到達。未カバーで除外されたミュータントが8件あり、カバレッジ99%ゲートと併せて潰す必要がある
-- 96件で約1分・437MBなら、150件シャードでもメモリは十分収まり、600〜800件全体でも直列で約10分程度の見込み。予算（1シャード150件以下、検証全体20分以内）は妥当
+mock の適切さの担保: mock が正しくないと実装も正しくならないため、mock 自体を検証する。Provider の `Get-NRInventory` が返す inventory の形の契約を `tests/Common/PSNetRules.InventoryShape.ps1` に一元化し、単体テストでは偽 cmdlet から作った inventory に、実機契約テスト（`contract-tests/PSNetRules.Redesign.Contract.Tests.ps1`、読み取り専用・管理者前提・pwsh）では実 cmdlet から列挙した inventory に、同一の検証を当てる。どちらかがずれれば対応するスイートが落ちる。検証コードはテスト側に置き、製品コード行数予算を圧迫しない。旧実装との突き合わせは移行時の一回限りの確認であり、常設ゲートにしない。実機確認スクリプト（`contract-tests/Invoke-RedesignRealMachineCheck.ps1`）の手順として置く。旧実装削除後は契約テストだけが残る。
 
 ## 14. コマンド体系
 
-- `init`: 設定ディレクトリ、デフォルトポリシー、空の宣言ファイルを作る。初回だけ使う。
+- `init`: 設定ディレクトリと空の宣言ファイルを作る。デフォルトポリシーはコピーせず参照する。初回だけ使う。
 - `capture [-Full]`: 管理者コンソールで実行する。snapshot 上書き、記録追記、compaction、バックアップ保持判定まで行い、最後に件数サマリを出す。
 - `report`: 旧 diff の後継。要確認と要約表示を出す。各項目には次の一手として、宣言用 JSON スニペットか実行用コマンド文字列を添える。
 - `garbage`: ゴミ候補の別レポート。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。
@@ -230,20 +220,8 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - report 系は `-Json` 出力を持ち、終了コードは 0=要確認なし、1=要確認あり、2=エラーとする。
 - `-WhatIf` は自分のファイルを変更する操作（compaction、バックアップ保持削除）にだけ付ける。
 
-## 15. 未決事項・実機確認事項
-
-実機確認済み（2026-12-19、Windows 11 build 26300、管理者・一般ユーザーの2回実行）:
-
-- プロファイルの SystemDefaults 基準値は取得できない（`Get-NetFirewallProfile -PolicyStore SystemDefaults` は「この要求はサポートされていません」）。基準値なしではプロファイルの逸脱管理はできないため、プロファイルは宣言集合管理に寄せる。寄せ方の詳細は未決。
-- 管理者権限が要る列挙はフィルター（`Get-NetFirewallPortFilter` 等）と `Get-AppxPackage -AllUsers` のみ。ルール本体（PersistentStore / SystemDefaults / ActiveStore）、プロファイル、NRPT、Dynamic Keyword は一般ユーザーでも読める。capture を管理者コンソール前提とする決定はこの結果と整合する。
-- PolicyStoreSourceType の実値は Local=593、Dynamic=3 で、GPO/MDM 由来はなかった。Dynamic 3件は ICS ルール（インターネット接続の共有、Group `@ipnathlp.dll,-140`）で、変化検出単位を由来＋Group＋DisplayName＋Direction とすることで対応済み。MDM 由来の実表示は未確認のまま。
-- 分類内訳は 2026-12-16 基準値と完全一致し、旧 capture とのルール名集合も一致した（移行時一回限りの突き合わせは完了）。
-- inbox 逸脱比較ではストアメタデータ（PolicyStoreSource / PolicyStoreSourceType 等、旧実装の excludedProperties 12件）を除外する。除外しないと inbox 全件が未宣言逸脱として報告される（実機で408件の誤検出を確認し修正済み）。
-
-未決事項:
+## 15. 未決事項
 
 - compaction の閾値
-- 性能・ミュータント予算の具体値と進め方
-- プロファイルの ActiveStore 上書き確認、プロファイル宣言集合管理の形
-
-mockの適切さの担保（2026-12-19決定）: mockが正しくないと実装も正しくならないため、mock自体を検証する。Providerの `Get-NRInventory` が返す inventory の形の契約を `tests/Common/PSNetRules.InventoryShape.ps1` に一元化し、単体テストでは偽cmdletから作った inventory に、実機契約テスト（`contract-tests/PSNetRules.Redesign.Contract.Tests.ps1`、読み取り専用・管理者前提・pwsh）では実cmdletから列挙した inventory に、同一の検証を当てる。どちらかがずれれば対応するスイートが落ちる。検証コードはテスト側に置き、製品コード行数予算を圧迫しない。旧実装との突き合わせは移行時の一回限りの確認であり、常設ゲートにしない。実機確認スクリプト（`contract-tests/Invoke-RedesignRealMachineCheck.ps1`）の手順として置き、管理者実行と一般ユーザー実行の2回分を比べることで権限切り分けも記録する。旧実装削除後は契約テストだけが残る。
+- プロファイル宣言集合管理の形、プロファイルの ActiveStore 上書き確認
+- MDM 由来ルールの PolicyStoreSourceType の実表示（MDM 配下でないマシンでは確認できない）

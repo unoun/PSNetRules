@@ -1,14 +1,10 @@
-# Enumeration provider boundary (spec sections 6, 7, 10, 15).
+# Enumeration provider boundary (spec sections 6, 7, 10).
 #
-# Real-machine facts (2026-12-19, Windows 11 build 26300): enumeration
-# needs an elevated console only for the filter cmdlets and
+# Enumeration needs an elevated console only for the filter cmdlets and
 # Get-AppxPackage -AllUsers; rule bodies in all three stores, profiles,
-# NRPT, and dynamic keywords are readable unelevated. Profile
-# SystemDefaults does not exist as a readable store
-# (Get-NetFirewallProfile -PolicyStore SystemDefaults fails with
-# "not supported"), so profiles have no baseline for deviation
-# management. PolicyStoreSourceType on that machine was Local=593,
-# Dynamic=3, with no GroupPolicy/MDM rules.
+# NRPT, and dynamic keywords are readable unelevated. Profiles have no
+# readable SystemDefaults store, so they have no baseline for deviation
+# management.
 #
 Set-StrictMode -Version Latest
 

@@ -215,14 +215,13 @@ if (Test-Path -LiteralPath $snapshotPath) {
         ConvertFrom-Json
 }
 
-Invoke-CheckStep 'Classification counts (2026-12-16 baseline in brackets)' {
+Invoke-CheckStep 'Classification counts (reference counts in brackets)' {
     if (-not $snapshot) {
         'No snapshot was captured; see the capture step above.'
         return
     }
-    # Baseline from the 593-rule capture analysed on 2026-12-19. The
-    # machine has moved on since, so this is a difference display, not
-    # a pass/fail check.
+    # Reference counts for difference display only, not a pass/fail check:
+    # the machine's rule set changes over time.
     $baseline = [ordered]@{
         inbox = 408; capability = 110; 'guid-package' = 35
         'guid-program' = 35; hns = 2; residual = 3

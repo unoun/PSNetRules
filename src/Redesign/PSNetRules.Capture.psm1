@@ -8,15 +8,9 @@ foreach ($moduleName in 'Config', 'Classify', 'Template', 'Policy', 'Records') {
 
 $script:NRSnapshotSchemaVersion = 1
 $script:NRCapabilitySuffix = '-(In|Out)-Allow-(AllCapabilities|ServerCapability)$'
-# Store metadata, not rule content: these properties describe which policy
-# store a rule was enumerated from, so the PersistentStore copy of an inbox
-# rule always differs from its SystemDefaults baseline in them. Comparing
-# them reported every inbox rule as an undeclared field deviation on the
-# real machine (2026-12-19, 408 of 408). The set is the legacy
-# implementation's excludedProperties; of these, only PolicyStoreSource and
-# PolicyStoreSourceType actually differed in the 2026-12-16 real data, the
-# rest were absent or equal, and they stay excluded because they are
-# store/CIM bookkeeping rather than anything a declaration could mean.
+# Store/CIM bookkeeping, not rule content. The PersistentStore copy of an
+# inbox rule always differs from its SystemDefaults baseline in these, so
+# they are excluded from deviation comparison.
 $script:NRStoreMetadataField = @(
     'Name', 'InstanceID', 'PolicyStore', 'PolicyStoreSource',
     'PolicyStoreSourceType', 'PrimaryStatus', 'Status', 'EnforcementStatus',
