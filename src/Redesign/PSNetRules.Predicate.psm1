@@ -35,10 +35,6 @@ function Get-NRCompiledRegex {
     [regex]::new($Pattern, $options, $script:NRRegexTimeout)
 }
 
-<#
-.SYNOPSIS
-    Validates a predicate and returns error strings.
-#>
 function Test-NRPredicateSpec {
     # Returns a list of validation error strings; empty means valid.
     [CmdletBinding()]
@@ -61,10 +57,6 @@ function Test-NRPredicateSpec {
     $errors.ToArray()
 }
 
-<#
-.SYNOPSIS
-    Evaluates each predicate condition and returns per-condition verdicts.
-#>
 function Get-NRConditionResult {
     # Per-condition verdicts, used by explain and by Test-NRPredicate.
     # The predicate is assumed validated by Test-NRPredicateSpec.
@@ -104,10 +96,6 @@ function Test-NRCondition {
     }
 }
 
-<#
-.SYNOPSIS
-    Tests whether a rule record matches every predicate condition.
-#>
 function Test-NRPredicate {
     [CmdletBinding()]
     [OutputType([bool])]

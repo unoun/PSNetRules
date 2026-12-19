@@ -7,10 +7,6 @@ Set-StrictMode -Version Latest
 $script:NRRecordSchemaVersion = 1
 $script:NRKnownRecordTypes = @('capture')
 
-<#
-.SYNOPSIS
-    Appends one record to the JSONL record file.
-#>
 function Add-NRRecord {
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -25,10 +21,6 @@ function Add-NRRecord {
     }
 }
 
-<#
-.SYNOPSIS
-    Reads known records from the JSONL record file.
-#>
 function Read-NRRecord {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $Path)
@@ -41,10 +33,6 @@ function Read-NRRecord {
     }
 }
 
-<#
-.SYNOPSIS
-    Derives first-seen/last-seen state from capture records.
-#>
 function Get-NRRecordSummary {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)

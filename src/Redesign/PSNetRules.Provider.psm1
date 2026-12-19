@@ -25,10 +25,6 @@ function ConvertTo-NRStringArray {
     @($Value | ForEach-Object { [string]$_ })
 }
 
-<#
-.SYNOPSIS
-    Converts one enumerated rule plus its filters to a raw record.
-#>
 function ConvertTo-NRRawRule {
     # Boundary conversion: CIM-ish objects in, invariant hashtable out.
     # Enabled arrives as bool or as the strings 'True'/'False' depending on
@@ -90,10 +86,6 @@ function Get-NRStoreRule {
     }
 }
 
-<#
-.SYNOPSIS
-    Returns the default (real Windows) enumeration command table.
-#>
 function Get-NRDefaultCommandTable {
     # UNVERIFIED on a real machine for the redesign; see module header.
     [CmdletBinding()]
@@ -113,10 +105,6 @@ function Get-NRDefaultCommandTable {
     }
 }
 
-<#
-.SYNOPSIS
-    Enumerates the full inventory through a command table.
-#>
 function Get-NRInventory {
     [CmdletBinding()]
     [OutputType([hashtable])]

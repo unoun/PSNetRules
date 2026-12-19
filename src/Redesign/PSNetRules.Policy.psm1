@@ -31,10 +31,6 @@ function ConvertTo-NRPolicy {
     $policy
 }
 
-<#
-.SYNOPSIS
-    Reads a policy JSON file into internal policy records.
-#>
 function Read-NRPolicyFile {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $Path)
@@ -52,10 +48,6 @@ function Read-NRPolicyFile {
     }
 }
 
-<#
-.SYNOPSIS
-    Returns the bundled default policies.
-#>
 function Get-NRDefaultPolicy {
     [CmdletBinding()]
     param()
@@ -63,10 +55,6 @@ function Get-NRDefaultPolicy {
     (Read-NRPolicyFile -Path $path).Policies
 }
 
-<#
-.SYNOPSIS
-    Merges user policies over the bundled defaults.
-#>
 function Merge-NRPolicy {
     [CmdletBinding()]
     param(
@@ -83,10 +71,6 @@ function Merge-NRPolicy {
     @($UserPolicy) + @($keptDefaults)
 }
 
-<#
-.SYNOPSIS
-    Validates a policy set and returns error strings.
-#>
 function Test-NRPolicySet {
     # Returns validation error strings; empty means valid. Covers unknown
     # predicate fields, invalid regexes, duplicate ids, unknown dispositions
@@ -122,10 +106,6 @@ function Test-NRPolicySet {
     $errors.ToArray()
 }
 
-<#
-.SYNOPSIS
-    Returns ids of policies shadowed by an earlier policy.
-#>
 function Get-NRUnreachablePolicy {
     # A policy is unreachable when an earlier policy's conditions are a
     # subset of its own: whenever the later one matches, the earlier wins.
@@ -147,10 +127,6 @@ function Get-NRUnreachablePolicy {
     @($unreachable | Select-Object -Unique)
 }
 
-<#
-.SYNOPSIS
-    Returns the disposition of the first matching policy.
-#>
 function Get-NRDisposition {
     # First matching policy wins; no match means report. The result carries
     # per-policy verdicts up to the match so explain can show its work.

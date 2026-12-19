@@ -53,36 +53,48 @@ function Get-NRExactKey {
     $parts -join "`n"
 }
 
-function Get-NRDuplicateGarbage {
+function Get-NRGroupByKey {
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules)
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
+        [Parameter(Mandatory)] [scriptblock] $KeyOf
+    )
     $Rules = @($Rules)
-    $byExact = @{}
-    $byTemplate = @{}
+    $groups = @{}
     for ($index = 0; $index -lt $Rules.Count; $index++) {
-        $rule = $Rules[$index]
-        foreach ($pair in @(@($byExact, (Get-NRExactKey -Rule $rule)),
-                @($byTemplate, $rule.templateKey))) {
-            if (-not $pair[0].ContainsKey($pair[1])) {
-                $pair[0][$pair[1]] = [System.Collections.Generic.List[object]]::new()
-            }
-            $pair[0][$pair[1]].Add($rule)
+        $key = & $KeyOf $Rules[$index]
+        if (-not $groups.ContainsKey($key)) {
+            $groups[$key] = [System.Collections.Generic.List[object]]::new()
         }
+        $groups[$key].Add($Rules[$index])
     }
-    $exactNames = @{}
-    foreach ($key in $byExact.Keys) {
-        $group = $byExact[$key]
+    $groups
+}
+
+function Get-NRExactDuplicate {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [hashtable] $Groups)
+    foreach ($key in $Groups.Keys) {
+        $group = $Groups[$key]
         if ($group.Count -gt 1 -and $group[0].class -ne 'inbox') {
             for ($index = 1; $index -lt $group.Count; $index++) {
-                $exactNames[$group[$index].name] = $true
                 Get-NRGarbageItem -Rule $group[$index] -Signal 'exact-duplicate' `
                     -Confidence 'high' `
                     -Reason "Identical to '$($group[0].name)' in every field except the name"
             }
         }
     }
-    foreach ($key in $byTemplate.Keys) {
-        $group = @($byTemplate[$key] | Where-Object { -not $exactNames[$_.name] })
+}
+
+function Get-NRSuperseded {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [hashtable] $Groups,
+        [Parameter(Mandatory)] [hashtable] $ExactNames
+    )
+    foreach ($key in $Groups.Keys) {
+        $group = @($Groups[$key] | Where-Object { -not $ExactNames[$_.name] })
         if ($group.Count -gt 1 -and $group[0].class -ne 'inbox') {
             $newest = $group | Sort-Object { Get-NRProgramVersion -Rule $_ } -Descending |
                 Select-Object -First 1
@@ -95,6 +107,18 @@ function Get-NRDuplicateGarbage {
             }
         }
     }
+}
+
+function Get-NRDuplicateGarbage {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules)
+    $exact = @(Get-NRExactDuplicate -Groups (Get-NRGroupByKey -Rules $Rules `
+            -KeyOf { param($Rule) Get-NRExactKey -Rule $Rule }))
+    $exactNames = @{}
+    foreach ($item in $exact) { $exactNames[$item.Name] = $true }
+    $exact
+    Get-NRSuperseded -ExactNames $exactNames -Groups (Get-NRGroupByKey -Rules $Rules `
+            -KeyOf { param($Rule) $Rule.templateKey })
 }
 
 function Get-NRPackageGarbage {
@@ -171,10 +195,6 @@ function Get-NRProgramGarbage {
     }
 }
 
-<#
-.SYNOPSIS
-    Returns garbage candidates with reasons and removal commands.
-#>
 function Get-NRGarbage {
     [CmdletBinding()]
     param(
@@ -202,10 +222,6 @@ function Get-NRGarbage {
     )
 }
 
-<#
-.SYNOPSIS
-    Formats garbage candidates as text.
-#>
 function Format-NRGarbage {
     [CmdletBinding()]
     [OutputType([string])]

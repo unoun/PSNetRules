@@ -9,7 +9,7 @@ foreach ($moduleName in 'Config', 'Policy', 'Records', 'Provider', 'Capture',
 }
 
 function Get-NRState {
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)] [object] $Path)
     $userPolicies = @(); $disabledIds = @()
     if (Test-Path -LiteralPath $Path.Policies) {
@@ -31,14 +31,14 @@ function Get-NRState {
 }
 
 function Assert-NRSnapshot {
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)] [object] $State)
     if (-not $State.Snapshot) { throw 'No snapshot yet: run capture first.' }
     $State.Snapshot
 }
 
 function New-NRResult {
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)] [int] $ExitCode, [AllowEmptyString()] [string] $Output)
     [pscustomobject]@{ ExitCode = $ExitCode; Output = $Output }
 }
@@ -58,6 +58,126 @@ function Initialize-NRConfig {
     "Initialized $($Path.ConfigDir)"
 }
 
+function Invoke-NRCaptureCommand {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [hashtable] $Ctx)
+    $state = $Ctx.State; $path = $Ctx.Path; $opt = $Ctx.Options
+    $inventory = if ($opt.InventoryCommand.Count -gt 0) {
+        Get-NRInventory -Command $opt.InventoryCommand } else { Get-NRInventory }
+    $declarationHash = ''
+    if (Test-Path -LiteralPath $path.Declarations) {
+        $declarationHash = Get-NRHash -Text (Get-Content -LiteralPath $path.Declarations -Raw -ErrorAction Stop)
+    }
+    $captured = Invoke-NRCapture -Inventory $inventory -Policy $state.Policy `
+        -ConfigPath $path -DeclarationHash $declarationHash -ManualFullCheck:$opt.Full `
+        -DeclaredDeviation $state.Declaration.Deviations -WhatIf:$WhatIfPreference
+    $removed = @(Invoke-NRBackupRetention -BackupDir $path.BackupDir `
+            -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference)
+    $counts = $captured.Snapshot.classCounts
+    $summary = foreach ($key in $counts.Keys) { "$key=$($counts[$key])" }
+    New-NRResult 0 ("Captured $(@($captured.Snapshot['rules']).Count) rules " +
+        "($($summary -join ' ')); fullCheck=$($captured.FullCheck.Due); " +
+        "expiredBackupsRemoved=$($removed.Count)")
+}
+
+function Invoke-NRReportCommand {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [hashtable] $Ctx)
+    $state = $Ctx.State
+    if ($Ctx.Command -eq 'garbage') {
+        $items = @(Get-NRGarbage -Snapshot (Assert-NRSnapshot $state))
+        New-NRResult $(if ($items.Count -gt 0) { 1 } else { 0 }) $(if ($Ctx.Options.Json) {
+                $items | ConvertTo-Json -Depth $script:NRJsonDepth }
+            else { Format-NRGarbage -Item $items -Commands:$Ctx.Options.Commands })
+        return
+    }
+    $report = Get-NRReport -Snapshot (Assert-NRSnapshot $state) `
+        -Declaration $state.Declaration -RecordSummary $state.RecordSummary
+    New-NRResult $report.ExitCode $(if ($Ctx.Options.Json) {
+            $report | ConvertTo-Json -Depth $script:NRJsonDepth }
+        else { Format-NRReport $report })
+}
+
+function Invoke-NRExplainCommand {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [hashtable] $Ctx)
+    $state = $Ctx.State; $opt = $Ctx.Options
+    if (-not $opt.Name) { throw 'explain requires a rule Name.' }
+    $explain = Get-NRExplain -Snapshot (Assert-NRSnapshot $state) `
+        -Policy $state.Policy -Declaration $state.Declaration `
+        -RecordSummary $state.RecordSummary -Name $opt.Name
+    New-NRResult $(if ($explain.Found) { 0 } else { 1 }) `
+        ($explain | ConvertTo-Json -Depth $script:NRJsonDepth)
+}
+
+function Invoke-NRValidateCommand {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [hashtable] $Ctx)
+    $state = $Ctx.State
+    $validation = Test-NRConfiguration -Policy $state.Policy `
+        -DefaultPolicy $state.DefaultPolicy -DisabledDefaultId $state.DisabledIds `
+        -Declaration $state.Declaration
+    $lines = @($validation.Errors | ForEach-Object { "ERROR: $_" }) +
+        @($validation.Warnings | ForEach-Object { "WARNING: $_" })
+    if ($lines.Count -eq 0) { $lines = @('Configuration is valid.') }
+    New-NRResult $(if ($validation.Valid) { 0 } else { 1 }) $(if ($Ctx.Options.Json) {
+            $validation | ConvertTo-Json -Depth $script:NRJsonDepth }
+        else { $lines -join "`n" })
+}
+
+function Invoke-NRPolicyCommand {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [hashtable] $Ctx)
+    if (-not $Ctx.Options.DryRun) { throw 'policy requires -DryRun.' }
+    $changed = @(Get-NRPolicyDryRun -Snapshot (Assert-NRSnapshot $Ctx.State) `
+            -Policy $Ctx.State.Policy)
+    $lines = foreach ($item in $changed) {
+        "$($item.Name): $($item.FromDisposition) ($($item.FromPolicy)) -> " +
+            "$($item.ToDisposition) ($($item.ToPolicy))" }
+    New-NRResult 0 $(if ($Ctx.Options.Json) {
+            $changed | ConvertTo-Json -Depth $script:NRJsonDepth }
+        elseif ($lines) { $lines -join "`n" } else { 'No disposition changes.' })
+}
+
+function Invoke-NRSearchCommand {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [hashtable] $Ctx)
+    $found = @(Search-NRRule -Snapshot (Assert-NRSnapshot $Ctx.State) `
+            -Match $Ctx.Options.Match)
+    $lines = foreach ($rule in $found) {
+        "$($rule.name) [$($rule.class)/$($rule.disposition)] " +
+            "$($rule.direction) $($rule.protocol) $($rule.localPort) $($rule.program)" }
+    New-NRResult 0 $(if ($Ctx.Options.Json) {
+            $found | ConvertTo-Json -Depth $script:NRJsonDepth }
+        elseif ($lines) { $lines -join "`n" } else { 'No matching rules.' })
+}
+
+function Invoke-NRBackupCommand {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [hashtable] $Ctx)
+    $state = $Ctx.State; $path = $Ctx.Path; $opt = $Ctx.Options
+    $snapshot = Assert-NRSnapshot $state
+    $garbageNames = if ($opt.Garbage) {
+        @(Get-NRGarbage -Snapshot $snapshot | Where-Object { $_.Command } |
+            ForEach-Object { $_.Name }) } else { @() }
+    $rules = @(Select-NRBackupRule -Snapshot $snapshot `
+            -Name @($opt.Name | Where-Object { $_ }) -TemplateKey $opt.TemplateKey `
+            -GarbageName $garbageNames)
+    $written = Export-NRBackup -BackupDir $path.BackupDir -Rule $rules `
+        -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference
+    $removed = @(Invoke-NRBackupRetention -BackupDir $path.BackupDir `
+            -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference)
+    New-NRResult 0 ("Backed up $($rules.Count) rules to $written; " +
+        "expiredBackupsRemoved=$($removed.Count)")
+}
+
+$script:NRCommandHandlers = @{
+    capture = 'Invoke-NRCaptureCommand'; report = 'Invoke-NRReportCommand'
+    garbage = 'Invoke-NRReportCommand'; explain = 'Invoke-NRExplainCommand'
+    validate = 'Invoke-NRValidateCommand'; policy = 'Invoke-NRPolicyCommand'
+    search = 'Invoke-NRSearchCommand'; backup = 'Invoke-NRBackupCommand'
+}
+
 function Invoke-NRCommand {
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -75,91 +195,19 @@ function Invoke-NRCommand {
         New-NRResult 0 (Initialize-NRConfig -Path $path -WhatIf:$WhatIfPreference)
         return
     }
-    $state = Get-NRState -Path $path
-    switch ($Command) {
-        'capture' {
-            $inventory = if ($InventoryCommand.Count -gt 0) {
-                Get-NRInventory -Command $InventoryCommand } else { Get-NRInventory }
-            $declarationHash = ''
-            if (Test-Path -LiteralPath $path.Declarations) {
-                $declarationHash = Get-NRHash -Text (Get-Content -LiteralPath $path.Declarations -Raw -ErrorAction Stop)
-            }
-            $captured = Invoke-NRCapture -Inventory $inventory -Policy $state.Policy `
-                -ConfigPath $path -DeclarationHash $declarationHash -ManualFullCheck:$Full `
-                -DeclaredDeviation $state.Declaration.Deviations -WhatIf:$WhatIfPreference
-            $removed = @(Invoke-NRBackupRetention -BackupDir $path.BackupDir `
-                    -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference)
-            $counts = $captured.Snapshot.classCounts
-            $summary = foreach ($key in $counts.Keys) { "$key=$($counts[$key])" }
-            New-NRResult 0 ("Captured $(@($captured.Snapshot['rules']).Count) rules " +
-                "($($summary -join ' ')); fullCheck=$($captured.FullCheck.Due); " +
-                "expiredBackupsRemoved=$($removed.Count)")
-        }
-        'report' {
-            $report = Get-NRReport -Snapshot (Assert-NRSnapshot $state) `
-                -Declaration $state.Declaration -RecordSummary $state.RecordSummary
-            New-NRResult $report.ExitCode $(if ($Json) {
-                    $report | ConvertTo-Json -Depth $script:NRJsonDepth } else { Format-NRReport $report })
-        }
-        'garbage' {
-            $items = @(Get-NRGarbage -Snapshot (Assert-NRSnapshot $state))
-            New-NRResult $(if ($items.Count -gt 0) { 1 } else { 0 }) $(if ($Json) {
-                    $items | ConvertTo-Json -Depth $script:NRJsonDepth }
-                else { Format-NRGarbage -Item $items -Commands:$Commands })
-        }
-        'explain' {
-            if (-not $Name) { throw 'explain requires a rule Name.' }
-            $explain = Get-NRExplain -Snapshot (Assert-NRSnapshot $state) `
-                -Policy $state.Policy -Declaration $state.Declaration `
-                -RecordSummary $state.RecordSummary -Name $Name
-            New-NRResult $(if ($explain.Found) { 0 } else { 1 }) `
-                ($explain | ConvertTo-Json -Depth $script:NRJsonDepth)
-        }
-        'validate' {
-            $validation = Test-NRConfiguration -Policy $state.Policy `
-                -DefaultPolicy $state.DefaultPolicy -DisabledDefaultId $state.DisabledIds `
-                -Declaration $state.Declaration
-            $lines = @($validation.Errors | ForEach-Object { "ERROR: $_" }) +
-                @($validation.Warnings | ForEach-Object { "WARNING: $_" })
-            if ($lines.Count -eq 0) { $lines = @('Configuration is valid.') }
-            New-NRResult $(if ($validation.Valid) { 0 } else { 1 }) $(if ($Json) {
-                    $validation | ConvertTo-Json -Depth $script:NRJsonDepth } else { $lines -join "`n" })
-        }
-        'policy' {
-            if (-not $DryRun) { throw 'policy requires -DryRun.' }
-            $changed = @(Get-NRPolicyDryRun -Snapshot (Assert-NRSnapshot $state) `
-                    -Policy $state.Policy)
-            $lines = foreach ($item in $changed) {
-                "$($item.Name): $($item.FromDisposition) ($($item.FromPolicy)) -> " +
-                    "$($item.ToDisposition) ($($item.ToPolicy))" }
-            New-NRResult 0 $(if ($Json) { $changed | ConvertTo-Json -Depth $script:NRJsonDepth }
-                elseif ($lines) { $lines -join "`n" } else { 'No disposition changes.' })
-        }
-        'backup' {
-            $snapshot = Assert-NRSnapshot $state
-            $garbageNames = if ($Garbage) {
-                @(Get-NRGarbage -Snapshot $snapshot | Where-Object { $_.Command } |
-                    ForEach-Object { $_.Name }) } else { @() }
-            $rules = @(Select-NRBackupRule -Snapshot $snapshot `
-                    -Name @($Name | Where-Object { $_ }) -TemplateKey $TemplateKey `
-                    -GarbageName $garbageNames)
-            $written = Export-NRBackup -BackupDir $path.BackupDir -Rule $rules `
-                -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference
-            $removed = @(Invoke-NRBackupRetention -BackupDir $path.BackupDir `
-                    -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference)
-            New-NRResult 0 ("Backed up $($rules.Count) rules to $written; " +
-                "expiredBackupsRemoved=$($removed.Count)")
-        }
-        'search' {
-            $found = @(Search-NRRule -Snapshot (Assert-NRSnapshot $state) -Match $Match)
-            $lines = foreach ($rule in $found) {
-                "$($rule.name) [$($rule.class)/$($rule.disposition)] " +
-                    "$($rule.direction) $($rule.protocol) $($rule.localPort) $($rule.program)" }
-            New-NRResult 0 $(if ($Json) { $found | ConvertTo-Json -Depth $script:NRJsonDepth }
-                elseif ($lines) { $lines -join "`n" } else { 'No matching rules.' })
-        }
-        default { throw "Unknown command '$Command'." }
+    if (-not $script:NRCommandHandlers.ContainsKey($Command)) {
+        throw "Unknown command '$Command'."
     }
+    $ctx = @{
+        Command = $Command; Path = $path; State = Get-NRState -Path $path
+        Options = @{
+            Name = $Name; Match = $Match; TemplateKey = $TemplateKey
+            Json = [bool]$Json; Full = [bool]$Full; Commands = [bool]$Commands
+            DryRun = [bool]$DryRun; Garbage = [bool]$Garbage
+            InventoryCommand = $InventoryCommand
+        }
+    }
+    & $script:NRCommandHandlers[$Command] -Ctx $ctx -WhatIf:$WhatIfPreference
 }
 
 Export-ModuleMember -Function Initialize-NRConfig, Invoke-NRCommand

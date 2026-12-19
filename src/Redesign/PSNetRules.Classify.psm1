@@ -8,10 +8,6 @@ $script:NRGuidPattern = '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-F
 $script:NRCapabilityPattern = '-(In|Out)-Allow-(AllCapabilities|ServerCapability)$'
 $script:NRAbsolutePathPattern = '^[A-Za-z]:\\'
 
-<#
-.SYNOPSIS
-    Classifies a firewall rule by predicate.
-#>
 function Get-NRRuleClass {
     [CmdletBinding()]
     [OutputType([string])]
@@ -31,10 +27,6 @@ function Get-NRRuleClass {
     'residual'
 }
 
-<#
-.SYNOPSIS
-    Returns attributes that do not fit the claimed rule class.
-#>
 function Get-NRClassAnomaly {
     # Attributes that do not fit the class the name claims. Ignored classes
     # are still scanned: anyone can claim a capability-style name.
@@ -63,10 +55,6 @@ function Get-NRClassAnomaly {
     $anomalies.ToArray()
 }
 
-<#
-.SYNOPSIS
-    Returns the report severity tier for a rule.
-#>
 function Get-NRSeverity {
     # Report tiers: attention (individual), summary (counts), none (silent).
     [CmdletBinding()]

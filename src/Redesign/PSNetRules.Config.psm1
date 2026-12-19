@@ -12,10 +12,6 @@ $script:NRConfigFileNames = [ordered]@{
     BackupDir    = 'backups'
 }
 
-<#
-.SYNOPSIS
-    Resolves the configuration directory.
-#>
 function Resolve-NRConfigDir {
     [CmdletBinding()]
     [OutputType([string])]
@@ -42,10 +38,6 @@ function Resolve-NRConfigDir {
     throw 'Cannot resolve the configuration directory: pass -ConfigDir or set XDG_CONFIG_HOME or APPDATA to an absolute path.'
 }
 
-<#
-.SYNOPSIS
-    Returns the fixed file layout under the configuration directory.
-#>
 function Get-NRConfigPath {
     [CmdletBinding()]
     param(

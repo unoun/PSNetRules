@@ -36,6 +36,6 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/Redesign/PSNetRules.Policy.psm1:136:1 -> 0": "Starting the later-policy scan at 0 adds one iteration whose inner loop is empty; the result is identical."
+    "src/Redesign/PSNetRules.Policy.psm1:116:1 -> 0": "Starting the later-policy scan at 0 adds one iteration whose inner loop is empty; the result is identical."
   }
 }

@@ -8,10 +8,6 @@ Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Classify.psm1') -DisableNameChecking
 
-<#
-.SYNOPSIS
-    Reads declarations.json into deviations and accepted keys.
-#>
 function Read-NRDeclarationFile {
     # Missing file means no declarations yet, not an error: init creates
     # the file, but report must still work before that.
@@ -162,10 +158,6 @@ function Get-NRRuleItem {
     Get-NRDuplicateItem -Rules $Rules
 }
 
-<#
-.SYNOPSIS
-    Builds the report from a snapshot, declarations, and records.
-#>
 function Get-NRReport {
     [CmdletBinding()]
     param(
@@ -200,10 +192,6 @@ function Get-NRReport {
     }
 }
 
-<#
-.SYNOPSIS
-    Formats a report as text.
-#>
 function Format-NRReport {
     [CmdletBinding()]
     [OutputType([string])]

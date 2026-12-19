@@ -6,10 +6,6 @@ Set-StrictMode -Version Latest
 
 $script:NRBackupNamePattern = '^backup-\d{8}-\d{6}\.json$'
 
-<#
-.SYNOPSIS
-    Selects backup target rules by name, template, or garbage set.
-#>
 function Select-NRBackupRule {
     [CmdletBinding()]
     param(
@@ -26,10 +22,6 @@ function Select-NRBackupRule {
     }
 }
 
-<#
-.SYNOPSIS
-    Writes selected rules as a timestamped backup JSON file.
-#>
 function Export-NRBackup {
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -52,10 +44,6 @@ function Export-NRBackup {
     $path
 }
 
-<#
-.SYNOPSIS
-    Decides which backup files retention removes.
-#>
 function Get-NRBackupRetention {
     # minKeep wins over both age and count limits. Files not matching
     # the naming pattern are never candidates.
@@ -78,10 +66,6 @@ function Get-NRBackupRetention {
     }
 }
 
-<#
-.SYNOPSIS
-    Applies backup retention and reports removed files.
-#>
 function Invoke-NRBackupRetention {
     [CmdletBinding(SupportsShouldProcess)]
     param(

@@ -13,10 +13,6 @@ $script:NRSnapshotSchemaVersion = 1
 $script:NRCapabilitySuffix = '-(In|Out)-Allow-(AllCapabilities|ServerCapability)$'
 $script:NRResourceRefPattern = '^@\{(?<full>[^_]+)_[^?]+\?'
 
-<#
-.SYNOPSIS
-    Returns the SHA-256 hex digest of a string.
-#>
 function Get-NRHash {
     [CmdletBinding()]
     [OutputType([string])]
@@ -25,10 +21,6 @@ function Get-NRHash {
     [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 }
 
-<#
-.SYNOPSIS
-    Derives the package family name for a raw rule.
-#>
 function Get-NRPackageFamily {
     # Capability names embed the family; GUID+Package rules carry it in the
     # resource-reference group. Anything else has no family (empty string).
@@ -46,10 +38,6 @@ function Get-NRPackageFamily {
     ''
 }
 
-<#
-.SYNOPSIS
-    Normalizes a raw rule into a classified rule record.
-#>
 function ConvertTo-NRRuleRecord {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -88,10 +76,6 @@ function ConvertTo-NRRuleRecord {
     $record
 }
 
-<#
-.SYNOPSIS
-    Compares a rule record with its baseline record.
-#>
 function Get-NRDeviation {
     # Quick check compares Enabled only; a full check also lists fields
     # whose values differ from the baseline (spec section 7).
@@ -116,10 +100,6 @@ function Get-NRDeviation {
     }
 }
 
-<#
-.SYNOPSIS
-    Decides whether this capture must run a full check.
-#>
 function Test-NRFullCheckDue {
     # OR conditions from spec section 7. Reasons are returned so capture
     # and report can explain why a full check ran.
@@ -175,10 +155,6 @@ function Get-NRTemplateSummary {
     }
 }
 
-<#
-.SYNOPSIS
-    Builds a snapshot object from an inventory and policies.
-#>
 function Get-NRSnapshot {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -233,10 +209,6 @@ function Get-NRSnapshot {
     }
 }
 
-<#
-.SYNOPSIS
-    Writes the snapshot and appends a capture record.
-#>
 function Invoke-NRCapture {
     # Writes only PSNetRules' own files (snapshot overwrite, record
     # append). Compaction and backup retention are not decided yet and

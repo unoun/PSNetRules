@@ -6,10 +6,6 @@ Set-StrictMode -Version Latest
 $script:NRVersionSegmentPattern = '^\d+(\.\d+){2,}$'
 $script:NRWindowsAppsPattern = '^(?<prefix>.*\\WindowsApps\\)[^\\]+_(?:\d+(?:\.\d+){2,})_[^\\]+(?<rest>\\.*)$'
 
-<#
-.SYNOPSIS
-    Normalizes a program path into its template form.
-#>
 function ConvertTo-NRProgramTemplate {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $Program)
@@ -24,10 +20,6 @@ function ConvertTo-NRProgramTemplate {
     ($normalized -join '\').ToLowerInvariant()
 }
 
-<#
-.SYNOPSIS
-    Maps a rule owner to its identity category.
-#>
 function Get-NROwnerKind {
     # Owner enters identity as a category, never as a raw SID.
     [CmdletBinding()]
@@ -38,10 +30,6 @@ function Get-NROwnerKind {
     'user'
 }
 
-<#
-.SYNOPSIS
-    Builds the template key that identifies a rule.
-#>
 function Get-NRTemplateKey {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [hashtable] $Rule)

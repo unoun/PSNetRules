@@ -107,6 +107,33 @@ function Get-NRExplain {
     }
 }
 
+function Get-NRDeclarationError {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [object] $Declaration,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $PolicyId
+    )
+    foreach ($deviation in @($Declaration.Deviations)) {
+        if (-not $deviation.PSObject.Properties['name'] -or -not $deviation.name) {
+            'declaration deviation without a name'
+            continue
+        }
+        if ($deviation.PSObject.Properties['policy'] -and
+            $deviation.policy -notin $PolicyId) {
+            "declaration for '$($deviation.name)' names unknown policy '$($deviation.policy)'"
+        }
+        if (-not $deviation.PSObject.Properties['enabled']) {
+            "declaration for '$($deviation.name)' has no enabled value"
+        }
+    }
+    foreach ($accepted in @($Declaration.Accepted)) {
+        if (-not $accepted.PSObject.Properties['templateKey'] -or
+            -not $accepted.templateKey) {
+            'accepted declaration without a templateKey'
+        }
+    }
+}
+
 function Test-NRConfiguration {
     [CmdletBinding()]
     param(
@@ -115,37 +142,16 @@ function Test-NRConfiguration {
         [AllowEmptyCollection()] [array] $DisabledDefaultId = @(),
         [Parameter(Mandatory)] [object] $Declaration
     )
-    $errors = [System.Collections.Generic.List[string]]::new()
-    foreach ($item in Test-NRPolicySet -Policy $Policy -DefaultPolicy $DefaultPolicy `
-            -DisabledDefaultId $DisabledDefaultId) {
-        $errors.Add($item)
-    }
-    $policyIds = @($Policy | ForEach-Object { $_.id })
-    foreach ($deviation in @($Declaration.Deviations)) {
-        if (-not $deviation.PSObject.Properties['name'] -or -not $deviation.name) {
-            $errors.Add('declaration deviation without a name')
-            continue
-        }
-        if ($deviation.PSObject.Properties['policy'] -and
-            $deviation.policy -notin $policyIds) {
-            $errors.Add("declaration for '$($deviation.name)' names unknown policy '$($deviation.policy)'")
-        }
-        if (-not $deviation.PSObject.Properties['enabled']) {
-            $errors.Add("declaration for '$($deviation.name)' has no enabled value")
-        }
-    }
-    foreach ($accepted in @($Declaration.Accepted)) {
-        if (-not $accepted.PSObject.Properties['templateKey'] -or
-            -not $accepted.templateKey) {
-            $errors.Add('accepted declaration without a templateKey')
-        }
-    }
+    $errors = @(
+        Test-NRPolicySet -Policy $Policy -DefaultPolicy $DefaultPolicy `
+            -DisabledDefaultId $DisabledDefaultId
+        Get-NRDeclarationError -Declaration $Declaration `
+            -PolicyId @($Policy | ForEach-Object { $_.id })
+    )
     $warnings = @(Get-NRUnreachablePolicy -Policy $Policy |
         ForEach-Object { "policy '$_' is unreachable (shadowed by an earlier policy)" })
     [pscustomobject]@{
-        Errors   = $errors.ToArray()
-        Warnings = $warnings
-        Valid    = $errors.Count -eq 0
+        Errors = $errors; Warnings = $warnings; Valid = $errors.Count -eq 0
     }
 }
 
