@@ -59,6 +59,10 @@ Describe 'Get-NRHash and Get-NRPackageFamily' {
                 owner = '' }) |
             Should-Be 'Contoso.App_abc'
         Get-NRPackageFamily -Raw (New-RawRule @{
+                name = 'Contoso.App_abc-Out-Allow-AllCapabilities'
+                owner = 'abc' }) |
+            Should-Be 'Contoso.App_'
+        Get-NRPackageFamily -Raw (New-RawRule @{
                 name = 'windows_ie_ac_001-Out-Allow-AllCapabilities'
                 owner = 'S-1-5-21-1-2-3-1001' }) |
             Should-Be 'windows_ie_ac_001'
@@ -178,6 +182,10 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         (Test-NRPackageFamilyShape -Record @($snapshot.rules)).Count | Should-Be 0
         $capability.deviation | Should-BeNull
         $snapshot.baselineHash.Length | Should-Be 64
+        $withoutActive = $script:inventory.Clone()
+        $withoutActive.Remove('activeProfiles')
+        (Get-NRSnapshot -Inventory $withoutActive -Policy $script:policies `
+                -FullCheck $false).activeProfiles.Count | Should-Be 0
     }
     It 'writes snapshot and appends a record, escalating to full check' {
         $dir = Join-Path $TestDrive 'config'

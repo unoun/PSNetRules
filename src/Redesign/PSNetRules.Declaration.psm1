@@ -188,8 +188,8 @@ function Get-NRDeclarationSnippet {
 function Format-NRCommandPart {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [string] $Field, [AllowNull()] [object] $Value)
     $parameter = (Get-NRFieldTable -Kind $Kind)[$Field][0]
-    if ($Kind -eq 'nrpt' -and $Field -in 'namespace', 'nameServers', 'displayName', 'comment') { $parameter = $Field.Substring(0, 1).ToUpperInvariant() + $Field.Substring(1) }
-    $rendered = if ($Value -is [array]) { "@($(@($Value) | ForEach-Object { "'$_'" }) -join ',')" }
+    $rendered = if ($Value -is [array]) {
+        '@(' + ((@($Value) | ForEach-Object { "'$_'" }) -join ', ') + ')' }
     elseif ($Value -is [bool]) { "`$$Value" } else { "'$Value'" }
     "-$parameter $rendered"
 }
@@ -333,4 +333,4 @@ function Invoke-NRDeclare {
 Export-ModuleMember -Function Get-NRFieldTable, ConvertTo-NRDeclaredSetEntry,
     Get-NRDeclarationIdentity, ConvertTo-NRDeclarationEntry, Read-NRDeclarationFile,
     Get-NRDeclarationSection, Get-NRDeclarationError, Get-NRDeclarationDiff,
-    Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare
+    Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField

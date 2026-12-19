@@ -187,3 +187,200 @@ Describe 'declare merge' {
             Should-MatchString 'duplicate nrpt'
     }
 }
+
+Describe 'declaration primitives' {
+    It 'lists allowed fields per kind' {
+        @(Get-NRAllowedField -Kind deviation) |
+            Should-BeCollection @('kind', 'policy', 'name', 'enabled')
+        @(Get-NRAllowedField -Kind accepted) |
+            Should-BeCollection @('kind', 'templateKey')
+        @(Get-NRAllowedField -Kind profile) -contains 'logFileName' |
+            Should-BeTrue
+        @(Get-NRAllowedField -Kind nrpt) -contains 'namespace' | Should-BeTrue
+        @(Get-NRAllowedField -Kind dynamicKeyword) -contains 'autoResolve' |
+            Should-BeTrue
+    }
+    It 'normalizes field values by kind' {
+        $profile = ConvertTo-NRDeclaredSetEntry -Kind profile -Source (
+            [pscustomobject]@{ Name = 'Domain'; Enabled = $true })
+        $profile.enabled | Should-BeTrue
+        $profile.logMaxSizeKilobytes | Should-Be 0
+        $profile.logFileName | Should-Be ''
+        $nrpt = ConvertTo-NRDeclaredSetEntry -Kind nrpt -Source (
+            [pscustomobject]@{ Name = '{G}'; Namespace = '.a'
+                DirectAccessEnabled = 'True' })
+        $nrpt.daEnable | Should-BeTrue
+        $nrpt.namespace | Should-BeCollection @('.a')
+    }
+    It 'identifies every kind and missing identity fields' {
+        Get-NRDeclarationIdentity -Kind deviation `
+            -Entry ([ordered]@{ name = 'Rule-A' }) | Should-Be 'rule-a'
+        Get-NRDeclarationIdentity -Kind accepted `
+            -Entry ([ordered]@{ templateKey = 'K' }) | Should-Be 'k'
+        Get-NRDeclarationIdentity -Kind nrpt -Entry ([ordered]@{}) |
+            Should-Be ''
+        Get-NRDeclarationIdentity -Kind profile -Entry ([ordered]@{}) |
+            Should-Be ''
+    }
+    It 'converts declaration entries with kind and typed fields' {
+        $entry = ConvertTo-NRDeclarationEntry -InputObject (
+            '{"kind":"deviation","policy":"inbox","name":"R","enabled":"True"}' |
+                ConvertFrom-Json)
+        $entry.enabled | Should-BeTrue
+        $entry.kind | Should-Be 'deviation'
+        { ConvertTo-NRDeclarationEntry -InputObject (
+                '{"name":"R"}' | ConvertFrom-Json) } | Should-Throw
+        $nrpt = ConvertTo-NRDeclarationEntry -InputObject (
+            '{"kind":"nrpt","namespace":[".a"],"daEnable":true}' |
+                ConvertFrom-Json)
+        $nrpt.daEnable | Should-BeTrue
+    }
+    It 'reads sections with and without kind, and missing sections' {
+        $path = Join-Path $TestDrive 'decl2.json'
+        '{"profiles":[{"name":"Public","enabled":true}],"nrpt":[{"kind":"nrpt","namespace":[".a"]}]}' |
+            Set-Content $path
+        $read = Read-NRDeclarationFile -Path $path
+        $read.Profiles[0]['name'] | Should-Be 'Public'
+        $read.Nrpt[0]['namespace'] | Should-BeCollection @('.a')
+        $read.Accepted.Count | Should-Be 0
+        @(Get-NRDeclarationSection -Declaration ([pscustomobject]@{}) `
+                -Kind profile).Count | Should-Be 0
+        $plain = [pscustomobject]@{
+            Accepted = @([pscustomobject]@{ templateKey = 'k' }) }
+        @(Get-NRDeclarationSection -Declaration $plain -Kind accepted)[0]['templateKey'] |
+            Should-Be 'k'
+    }
+    It 'reports unknown fields, bad profiles, and deviation errors' {
+        $declaration = [pscustomobject]@{
+            Deviations = @(
+                [ordered]@{ kind = 'deviation'; name = 'A'; policy = 'nope' }
+                [ordered]@{ kind = 'deviation'; name = 'B'; bogus = 1 }
+            )
+            Accepted = @(); Nrpt = @(); DynamicKeywords = @()
+            Profiles = @([ordered]@{ kind = 'profile'; name = 'Sideways' })
+        }
+        $errors = @(Get-NRDeclarationError -Declaration $declaration `
+                -PolicyId @('inbox'))
+        $errors -join "`n" | Should-MatchString 'unknown policy'
+        $errors -join "`n" | Should-MatchString 'unknown field'
+        $errors -join "`n" | Should-MatchString 'unknown profile'
+        $errors -join "`n" | Should-MatchString 'no enabled value'
+    }
+    It 'diffs declared fields including arrays and missing actual fields' {
+        $diff = @(Get-NRDeclarationDiff `
+                -Declared ([ordered]@{ kind = 'nrpt'; namespace = @('.b', '.a')
+                    comment = 'x'; displayName = 'd' }) `
+                -Actual ([ordered]@{ namespace = @('.a', '.b'); comment = $null }))
+        $diff | Should-BeCollection @(
+            'comment: declared=x actual=', 'displayName: declared=d actual=')
+    }
+    It 'renders realize commands for every kind' {
+        $nrpt = [ordered]@{ kind = 'nrpt'; namespace = @('.a', '.b')
+            nameServers = @('0.0.0.0'); displayName = 'Block'
+            comment = 'c'; daEnable = $true }
+        Get-NRRealizeCommand -Kind nrpt -Declared $nrpt -Actual $null |
+            Should-Be ("Add-DnsClientNrptRule -Namespace @('.a', '.b') " +
+                "-NameServers @('0.0.0.0') -DisplayName 'Block' " +
+                "-Comment 'c' -DirectAccessEnabled `$True")
+        $dynamic = [ordered]@{ kind = 'dynamicKeyword'; keyword = 'kw'
+            addresses = @('192.0.2.1'); autoResolve = $false }
+        Get-NRRealizeCommand -Kind dynamicKeyword -Declared $dynamic `
+            -Actual ([ordered]@{ id = '{DK}'; keyword = 'kw'
+                addresses = @('192.0.2.2'); autoResolve = $false }) |
+            Should-MatchString 'Set-NetFirewallDynamicKeywordAddress'
+        Get-NRRealizeCommand -Kind dynamicKeyword -Declared $dynamic `
+            -Actual $null | Should-MatchString 'New-NetFirewallDynamicKeywordAddress'
+        $profile = [ordered]@{ kind = 'profile'; name = 'Public'
+            enabled = $false }
+        Get-NRRealizeCommand -Kind profile -Declared $profile `
+            -Actual ([ordered]@{ name = 'Public'; enabled = $true }) |
+            Should-Be 'Set-NetFirewallProfile -Name Public -Enabled $False'
+    }
+    It 'rejects identity-less declare input and reports multiple errors' {
+        $path = Join-Path $TestDrive 'decl3.json'
+        '{"deviations":[],"accepted":[]}' | Set-Content $path
+        { Invoke-NRDeclare -Path $path -InputText '{"kind":"nrpt"}' `
+                -PolicyId @('inbox') } | Should-Throw '*nrpt declaration without identity'
+        { Invoke-NRDeclare -Path $path `
+                -InputText '[{"kind":"profile","name":"Sideways"},{"kind":"nrpt","bogus":1,"namespace":[".a"]}]' `
+                -PolicyId @('inbox') } | Should-Throw '*;*'
+    }
+}
+
+Describe 'report declared-set sections in isolation' {
+    It 'handles snapshots with only one declared-set section' {
+        $dynamic = ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source (
+            [pscustomobject]@{ Id = '{DK}'; Keyword = 'kw'
+                Addresses = @('192.0.2.1') })
+        $snapshot = New-Snapshot @{ dynamicKeywords = @($dynamic) }
+        $snapshot.Remove('profiles'); $snapshot.Remove('activeProfiles')
+        $snapshot.Remove('nrpt')
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:emptyDeclaration -RecordSummary $null
+        $report.Summary.dynamicUndeclared[0].Keyword | Should-Be 'kw'
+        $report.Summary.profileActiveDiff.Count | Should-Be 0
+        $onlyNrpt = New-Snapshot @{ nrpt = @(New-NrptEntry) }
+        $onlyNrpt.Remove('profiles'); $onlyNrpt.Remove('dynamicKeywords')
+        (Get-NRReport -Snapshot $onlyNrpt `
+                -Declaration $script:emptyDeclaration `
+                -RecordSummary $null).Attention[0].Kind |
+            Should-Be 'undeclared-nrpt'
+    }
+}
+
+Describe 'declaration mutant killers' {
+    It 'handles numeric booleans, missing identities, and empty input' {
+        $entry = ConvertTo-NRDeclarationEntry -InputObject (
+            '{"kind":"deviation","name":"R","enabled":1}' | ConvertFrom-Json)
+        $entry.enabled | Should-BeTrue
+        @($entry.Keys).Count | Should-Be 3
+        { ConvertTo-NRDeclarationEntry -InputObject (
+                '{"name":"R"}' | ConvertFrom-Json) } |
+            Should-Throw '*needs a kind*'
+        Get-NRDeclarationIdentity -Kind deviation -Entry ([ordered]@{}) |
+            Should-Be ''
+        $path = Join-Path $TestDrive 'decl4.json'
+        '{"deviations":[],"accepted":[]}' | Set-Content $path
+        { Invoke-NRDeclare -Path $path -InputText '  ' `
+                -PolicyId @('inbox') } | Should-Throw '*needs declaration JSON*'
+        (Read-NRDeclarationFile -Path (Join-Path $TestDrive 'none.json')).Nrpt.Count |
+            Should-Be 0
+    }
+    It 'reports missing and duplicate identities directly' {
+        $declaration = [pscustomobject]@{
+            Deviations = @(); Accepted = @(
+                [ordered]@{ kind = 'accepted'; templateKey = 'k' }
+                [ordered]@{ kind = 'accepted'; templateKey = 'K' }
+                [ordered]@{ kind = 'accepted' }
+            )
+            Profiles = @(); Nrpt = @(); DynamicKeywords = @()
+        }
+        $errors = @(Get-NRDeclarationError -Declaration $declaration `
+                -PolicyId @('inbox'))
+        $errors -join "`n" | Should-MatchString 'duplicate accepted'
+        $errors -join "`n" | Should-MatchString 'without identity'
+    }
+    It 'skips unknown fields and uses actual identity in commands' {
+        $declared = [ordered]@{ kind = 'nrpt'; namespace = @('.a')
+            bogus = 'x'; comment = 'c' }
+        Get-NRRealizeCommand -Kind nrpt -Declared $declared `
+            -Actual ([ordered]@{ id = '{N}'; namespace = @('.a')
+                comment = 'old' }) |
+            Should-Be "Set-DnsClientNrptRule -Name '{N}' -Comment 'c'"
+        $profile = ConvertTo-NRDeclaredSetEntry -Kind profile -Source (
+            [pscustomobject]@{ Name = 'Public' })
+        ($profile.logMaxSizeKilobytes -is [string]) | Should-BeFalse
+    }
+}
+
+Describe 'deviation enabled presence' {
+    It 'does not report missing enabled when present' {
+        $declaration = [pscustomobject]@{
+            Deviations = @([ordered]@{ kind = 'deviation'; name = 'A'
+                    policy = 'inbox'; enabled = $true })
+            Accepted = @(); Profiles = @(); Nrpt = @(); DynamicKeywords = @()
+        }
+        @(Get-NRDeclarationError -Declaration $declaration `
+                -PolicyId @('inbox')).Count | Should-Be 0
+    }
+}

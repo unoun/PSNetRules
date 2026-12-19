@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
+  "_comment": "Redesign shard for PSNetRules.Declaration.psm1 (b): operator subset, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "coveredLinesOnly": true,
+  "mutate": [
+    "src/Redesign/PSNetRules.Declaration.psm1"
+  ],
+  "reportPath": "reports/ps-mutation-redesign-declaration-b.json",
+  "sandboxSubtrees": [
+    "src",
+    "tests"
+  ],
+  "tests": {
+    "src/Redesign/PSNetRules.Declaration.psm1": [
+      "tests/Redesign/Declaration.Tests.ps1"
+    ]
+  },
+  "thresholds": {
+    "high": 85,
+    "low": 70,
+    "break": 100
+  },
+  "operators": [
+    "ConditionForcing",
+    "ConditionalBoundary",
+    "ComparisonOperator",
+    "CaseSensitivity",
+    "BitwiseOperator",
+    "StringOperatorRemoval",
+    "ArithmeticOperator"
+  ],
+  "equivalents": {
+    "src/Redesign/PSNetRules.Declaration.psm1:40:$null -eq $Value -> $false": "A missing number and an explicit null both normalize to 0, and [long]$null is also 0, so the branch is unobservable.",
+    "src/Redesign/PSNetRules.Declaration.psm1:45:$null -eq $Value -> $false": "A missing string and an explicit null both normalize to the empty string, and [string]$null is also empty, so the branch is unobservable.",
+    "src/Redesign/PSNetRules.Declaration.psm1:99:-not $item.PSObject.Properties['kind'] -> $true": "Setting kind to the section kind overwrites an identical value when kind is already present, so always setting it is unobservable.",
+    "src/Redesign/PSNetRules.Declaration.psm1:133:-not $entry.PSObject.Properties['kind'] -> $true": "Setting kind to the section kind overwrites an identical value when kind is already present, so always setting it is unobservable.",
+    "src/Redesign/PSNetRules.Declaration.psm1:167:$null -eq $Value -> $false": "Formatting null as the empty string matches [string]$null, so the branch is unobservable.",
+    "src/Redesign/PSNetRules.Declaration.psm1:168:$Value -is [array] -> $true": "Joining a scalar as a one-element array yields the scalar text, so forcing the array branch is unobservable.",
+    "src/Redesign/PSNetRules.Declaration.psm1:176:$Actual.Contains($field) -> $true": "A missing actual field reads as null and formats as empty, the same as the explicit missing branch.",
+    "src/Redesign/PSNetRules.Declaration.psm1:75:-not $Entry.Contains($field) -> $false": "A missing identity field reads as null and normalizes to the empty string, the same as the explicit missing branch.",
+    "src/Redesign/PSNetRules.Declaration.psm1:88:$property.Name -eq 'kind' -> $false": "Copying kind over the identical kind value is unobservable."
+  }
+}

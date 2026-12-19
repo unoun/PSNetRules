@@ -202,12 +202,12 @@ function ConvertTo-NREntryHashtable {
 function Get-NRProfileActiveDiff {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [hashtable] $Snapshot)
-    if (-not $Snapshot.ContainsKey('activeProfiles')) { return }
+    if (-not $Snapshot.ContainsKey('activeProfiles') -or -not $Snapshot.ContainsKey('profiles')) { return }
     $active = @{}
-    foreach ($entry in @(ConvertTo-NREntryHashtable -Entry @($Snapshot.activeProfiles))) {
+    foreach ($entry in @(ConvertTo-NREntryHashtable -Entry @($Snapshot['activeProfiles']))) {
         $active[$entry.name] = $entry
     }
-    foreach ($entry in @(ConvertTo-NREntryHashtable -Entry @($Snapshot.profiles))) {
+    foreach ($entry in @(ConvertTo-NREntryHashtable -Entry @($Snapshot['profiles']))) {
         if (-not $active.ContainsKey($entry.name)) { continue }
         $diff = @(Get-NRDeclarationDiff -Declared $entry -Actual $active[$entry.name])
         if ($diff.Count -gt 0) { "$($entry.name): $($diff -join '; ')" }
@@ -221,7 +221,7 @@ function Get-NRDynamicUndeclared {
             -Kind dynamicKeyword | ForEach-Object {
             Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $_ })
     $actual = @(if ($Snapshot.ContainsKey('dynamicKeywords')) {
-            ConvertTo-NREntryHashtable -Entry @($Snapshot.dynamicKeywords) })
+            ConvertTo-NREntryHashtable -Entry @($Snapshot['dynamicKeywords']) })
     foreach ($entry in $actual) {
         $identity = Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $entry
         if ($identity -notin $declared) {
@@ -284,8 +284,8 @@ function Get-NRReport {
         fullCheck    = $Snapshot.fullCheck
         classCounts  = $Snapshot.classCounts
         ruleCount    = @($Snapshot['rules']).Count
-        nrptCount    = @($Snapshot.nrpt).Count
-        packageCount = @($Snapshot.packages).Count
+        nrptCount    = @($Snapshot['nrpt']).Count
+        packageCount = @($Snapshot['packages']).Count
         externalCounts = $externalCounts
         externalRemoved = Get-NRExternalRemovedCount -External $external `
             -PreviousKey $previousExternal

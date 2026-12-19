@@ -330,3 +330,96 @@ Describe 'external identity group distinction' {
             Should-Be 1
     }
 }
+
+Describe 'declared-set sections in isolation' {
+    It 'reports each section independently of the others' {
+        $nrpt = [ordered]@{ id = '{N}'; namespace = @('.a'); nameServers = @()
+            displayName = ''; comment = '' }
+        $snapshot = New-Snapshot @(); $snapshot.nrpt = @($nrpt)
+        (Get-NRReport -Snapshot $snapshot -Declaration $script:noDeclarations `
+                -RecordSummary $null).Attention[0].Kind |
+            Should-Be 'undeclared-nrpt'
+        $dynamic = [ordered]@{ id = '{D}'; keyword = 'kw'
+            addresses = @('192.0.2.1'); autoResolve = $false }
+        $snapshot2 = New-Snapshot @()
+        $snapshot2.Remove('nrpt'); $snapshot2.dynamicKeywords = @($dynamic)
+        $report2 = Get-NRReport -Snapshot $snapshot2 `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        $report2.Summary.dynamicUndeclared[0].Keyword | Should-Be 'kw'
+        $report2.Summary.profileActiveDiff.Count | Should-Be 0
+        $profile = [ordered]@{ name = 'Public'; enabled = $true }
+        $snapshot3 = New-Snapshot @(); $snapshot3.profiles = @($profile)
+        (Get-NRReport -Snapshot $snapshot3 `
+                -Declaration $script:noDeclarations `
+                -RecordSummary $null).Attention[0].Kind |
+            Should-Be 'undeclared-profile'
+    }
+}
+
+Describe 'declared-set report details' {
+    It 'converts JSON-shaped entries and compares active profiles' {
+        $snapshot = New-Snapshot @()
+        $snapshot.nrpt = @([pscustomobject]@{ id = '{N}'
+                namespace = @('.a'); nameServers = @(); displayName = ''
+                comment = '' })
+        $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true })
+        $snapshot.activeProfiles = @([ordered]@{ name = 'Public'
+                enabled = $false })
+        $declaration = [pscustomobject]@{
+            Deviations = @(); Accepted = @()
+            Profiles = @([ordered]@{ kind = 'profile'; name = 'Public'
+                    enabled = $true })
+            Nrpt = @([ordered]@{ kind = 'nrpt'; namespace = @('.a') })
+            DynamicKeywords = @()
+        }
+        $report = Get-NRReport -Snapshot $snapshot -Declaration $declaration `
+            -RecordSummary $null
+        $report.Attention.Count | Should-Be 0
+        $report.Summary.profileActiveDiff[0] |
+            Should-MatchString 'Public: enabled'
+        $noProfiles = New-Snapshot @()
+        $noProfiles.activeProfiles = $snapshot.activeProfiles
+        (Get-NRReport -Snapshot $noProfiles -Declaration $declaration `
+                -RecordSummary $null).Summary.profileActiveDiff.Count |
+            Should-Be 0
+    }
+    It 'silences declared dynamic keywords in the summary' {
+        $snapshot = New-Snapshot @()
+        $snapshot.dynamicKeywords = @([ordered]@{ id = '{D}'; keyword = 'kw'
+                addresses = @('192.0.2.1'); autoResolve = $false })
+        $declaration = [pscustomobject]@{
+            Deviations = @(); Accepted = @(); Profiles = @(); Nrpt = @()
+            DynamicKeywords = @([ordered]@{ kind = 'dynamicKeyword'
+                    keyword = 'KW'; addresses = @('192.0.2.1')
+                    autoResolve = $false })
+        }
+        (Get-NRReport -Snapshot $snapshot -Declaration $declaration `
+                -RecordSummary $null).Summary.dynamicUndeclared.Count |
+            Should-Be 0
+    }
+}
+
+Describe 'active profile diff absence' {
+    It 'is empty when active matches or has no same-name profile' {
+        $snapshot = New-Snapshot @()
+        $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true })
+        $snapshot.activeProfiles = @(
+            [ordered]@{ name = 'Public'; enabled = $true }
+            [ordered]@{ name = 'Private'; enabled = $false })
+        (Get-NRReport -Snapshot $snapshot -Declaration $script:noDeclarations `
+                -RecordSummary $null).Summary.profileActiveDiff.Count |
+            Should-Be 0
+    }
+}
+
+Describe 'active profile without same name' {
+    It 'produces no diff line' {
+        $snapshot = New-Snapshot @()
+        $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true })
+        $snapshot.activeProfiles = @(
+            [ordered]@{ name = 'Private'; enabled = $false })
+        (Get-NRReport -Snapshot $snapshot -Declaration $script:noDeclarations `
+                -RecordSummary $null).Summary.profileActiveDiff.Count |
+            Should-Be 0
+    }
+}

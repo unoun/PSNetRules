@@ -325,10 +325,16 @@ Describe 'declare stdin' {
     It 'reads declaration JSON from stdin' {
         $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
-        $cli = Join-Path $PSScriptRoot '../../PSNetRules.Next.ps1'
+        $runner = Join-Path $TestDrive 'declare-stdin.ps1'
+        $module = Join-Path $PSScriptRoot '../../src/Redesign/PSNetRules.Cli.psm1'
+        @"
+Import-Module '$module' -Force -DisableNameChecking
+`$result = Invoke-NRCommand -Command 'declare' -ConfigDir '$configDir'
+Write-Output `$result.Output
+exit `$result.ExitCode
+"@ | Set-Content $runner
         $output = '{"kind":"accepted","templateKey":"stdin-key"}' |
-            & (Get-Process -Id $PID).Path -NoProfile -File $cli declare `
-                -ConfigDir $configDir
+            & (Get-Process -Id $PID).Path -NoProfile -File $runner
         $LASTEXITCODE | Should-Be 0
         $output | Should-MatchString 'Added accepted'
     }

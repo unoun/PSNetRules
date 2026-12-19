@@ -257,6 +257,8 @@ Describe 'inventory shape contract' {
         $inventory.rules[0].localPort -is [array] | Should-BeTrue
         $inventory.rules[0].localPort.Count | Should-Be 1
         $inventory.nrpt[0].namespace -is [array] | Should-BeTrue
+        $inventory.activeProfiles[0].name | Should-Be 'Private'
+        $inventory.activeProfiles[0].defaultInboundAction | Should-Be 'Allow'
     }
     It 'reports drift instead of throwing' {
         $inventory = Get-NRInventory -Command $script:ShapeCommand
