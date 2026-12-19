@@ -88,7 +88,7 @@ Describe 'Get-NRInventory' {
     }
     It 'exposes a default command table with every enumeration' {
         $table = Get-NRDefaultCommandTable
-        foreach ($key in 'Rules', 'Filters', 'Profiles', 'Nrpt', 'DynamicKeywords', 'Packages', 'OsBuild') {
+        foreach ($key in 'Rules', 'Filters', 'Profiles', 'ActiveProfiles', 'Nrpt', 'DynamicKeywords', 'Packages', 'OsBuild') {
             $table[$key] | Should-HaveType [scriptblock]
         }
     }
@@ -163,6 +163,7 @@ Describe 'Get-NRDefaultCommandTable invocation' {
             $null = & $table.Rules 'PersistentStore'
             $null = & $table.Filters 'port' 'SystemDefaults'
             $null = & $table.Profiles
+            $null = & $table.ActiveProfiles
             $null = & $table.Nrpt
             $null = & $table.DynamicKeywords
             $null = & $table.Packages
@@ -172,6 +173,7 @@ Describe 'Get-NRDefaultCommandTable invocation' {
                 'Get-NetFirewallRule store=PersistentStore all=True allUsers=False class='
                 'Get-NetFirewallPortFilter store=SystemDefaults all=True allUsers=False class='
                 'Get-NetFirewallProfile store=PersistentStore all=False allUsers=False class='
+                'Get-NetFirewallProfile store=ActiveStore all=False allUsers=False class='
                 'Get-DnsClientNrptRule store= all=False allUsers=False class='
                 'Get-NetFirewallDynamicKeywordAddress store=PersistentStore all=True allUsers=False class='
                 'Get-AppxPackage store= all=False allUsers=True class='
@@ -205,6 +207,13 @@ Describe 'inventory shape contract' {
                 @([pscustomobject]@{
                         Name = 'Private'; Enabled = 'True'
                         DefaultInboundAction = 'Block'
+                        DefaultOutboundAction = 'Allow'
+                    })
+            }
+            ActiveProfiles  = {
+                @([pscustomobject]@{
+                        Name = 'Private'; Enabled = 'True'
+                        DefaultInboundAction = 'Allow'
                         DefaultOutboundAction = 'Allow'
                     })
             }

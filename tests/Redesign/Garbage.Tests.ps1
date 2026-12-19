@@ -1,5 +1,6 @@
 BeforeAll {
     Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Garbage.psm1" -Force
+    Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Capture.psm1" -Force
 
     function New-Rule {
         param([hashtable] $Override = @{})

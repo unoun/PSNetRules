@@ -4,19 +4,7 @@ Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Classify.psm1') -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Template.psm1') -DisableNameChecking
-
-function Read-NRDeclarationFile {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Path)
-    $deviations = @()
-    $accepted = @()
-    if (Test-Path -LiteralPath $Path) {
-        $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json
-        if ($parsed.PSObject.Properties['deviations']) { $deviations = @($parsed.deviations) }
-        if ($parsed.PSObject.Properties['accepted']) { $accepted = @($parsed.accepted) }
-    }
-    [pscustomobject]@{ Deviations = $deviations; Accepted = $accepted }
-}
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking
 
 function Get-NRAttentionItem {
     [CmdletBinding()]
@@ -25,14 +13,16 @@ function Get-NRAttentionItem {
         [Parameter(Mandatory)] [string] $Name,
         [Parameter(Mandatory)] [string] $Detail,
         [string] $Snippet = '',
-        [string] $Command = ''
+        [string] $Command = '',
+        [AllowNull()] [object] $Declaration = $null
     )
     [pscustomobject]@{
-        Kind    = $Kind
-        Name    = $Name
-        Detail  = $Detail
-        Snippet = $Snippet
-        Command = $Command
+        Kind        = $Kind
+        Name        = $Name
+        Detail      = $Detail
+        Snippet     = $Snippet
+        Command     = $Command
+        Declaration = $Declaration
     }
 }
 
@@ -43,17 +33,19 @@ function Get-NRDeviationItemForRule {
         [AllowNull()] [object] $Declared
     )
     if ($Rule.deviation.EnabledDiffers -and -not $Declared) {
-        $snippet = @{ policy = $Rule.policyId; name = $Rule.name; enabled = $Rule.enabled } |
-            ConvertTo-Json -Compress
+        $declaration = [ordered]@{
+            kind = 'deviation'; policy = $Rule.policyId
+            name = $Rule.name; enabled = $Rule.enabled }
         Get-NRAttentionItem -Kind 'undeclared-deviation' -Name $Rule.name `
             -Detail "Enabled is $($Rule.enabled), baseline is $($Rule.deviation.BaselineEnabled)" `
-            -Snippet $snippet `
+            -Snippet ($declaration | ConvertTo-Json -Compress) `
+            -Declaration ([pscustomobject]$declaration) `
             -Command "Set-NetFirewallRule -Name '$($Rule.name)' -Enabled $($Rule.deviation.BaselineEnabled)"
     }
-    if ($Declared -and $Rule.enabled -ne $Declared.enabled) {
+    if ($Declared -and $Rule.enabled -ne $Declared['enabled']) {
         Get-NRAttentionItem -Kind 'declared-deviation-not-realized' -Name $Rule.name `
-            -Detail "Declared Enabled=$($Declared.enabled) but actual is $($Rule.enabled)" `
-            -Command "Set-NetFirewallRule -Name '$($Rule.name)' -Enabled $($Declared.enabled)"
+            -Detail "Declared Enabled=$($Declared['enabled']) but actual is $($Rule.enabled)" `
+            -Command "Set-NetFirewallRule -Name '$($Rule.name)' -Enabled $($Declared['enabled'])"
     }
     $otherFields = @($Rule.deviation.ChangedFields | Where-Object { $_ -ne 'Enabled' })
     if ($otherFields.Count -gt 0) {
@@ -69,7 +61,7 @@ function Get-NRDeviationItem {
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Deviation
     )
     $declaredByName = @{}
-    foreach ($item in $Deviation) { $declaredByName[$item.name] = $item }
+    foreach ($item in $Deviation) { $declaredByName[$item['name']] = $item }
     foreach ($rule in $Rules) {
         if ($rule.deviation) {
             Get-NRDeviationItemForRule -Rule $rule -Declared $declaredByName[$rule.name]
@@ -77,8 +69,8 @@ function Get-NRDeviationItem {
     }
     $presentNames = @($Rules | ForEach-Object { $_.name })
     foreach ($item in $Deviation) {
-        if ($item.name -notin $presentNames) {
-            Get-NRAttentionItem -Kind 'orphan-declaration' -Name $item.name `
+        if ($item['name'] -notin $presentNames) {
+            Get-NRAttentionItem -Kind 'orphan-declaration' -Name $item['name'] `
                 -Detail 'Declared deviation target no longer exists; remove the declaration manually'
         }
     }
@@ -126,10 +118,12 @@ function Get-NRRuleAttentionItem {
         -Declared $declared -IsNew $isNew
     if ($severity -eq 'attention') {
         $kind = if ($isNew) { 'new-inbound-allow' } else { 'any-program-port' }
-        $snippet = @{ templateKey = $Rule.templateKey } | ConvertTo-Json -Compress
+        $declaration = [ordered]@{
+            kind = 'accepted'; templateKey = $Rule.templateKey }
         Get-NRAttentionItem -Kind $kind -Name $Rule.name `
             -Detail "$($Rule.class) $($Rule.direction) $($Rule.protocol) port $($Rule.localPort) program $($Rule.program)" `
-            -Snippet $snippet `
+            -Snippet ($declaration | ConvertTo-Json -Compress) `
+            -Declaration ([pscustomobject]$declaration) `
             -Command "Disable-NetFirewallRule -Name '$($Rule.name)'"
     }
 }
@@ -191,6 +185,57 @@ function Get-NRExternalRemovedCount {
     @($PreviousKey | Where-Object { $_ -notin $currentKey }).Count
 }
 
+
+function ConvertTo-NREntryHashtable {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Entry)
+    foreach ($item in $Entry) {
+        if ($item -is [System.Collections.IDictionary]) { $item; continue }
+        $converted = [ordered]@{}
+        foreach ($property in $item.PSObject.Properties) {
+            $converted[$property.Name] = $property.Value
+        }
+        $converted
+    }
+}
+
+function Get-NRProfileActiveDiff {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [hashtable] $Snapshot)
+    if (-not $Snapshot.ContainsKey('activeProfiles')) { return }
+    $active = @{}
+    foreach ($entry in @(ConvertTo-NREntryHashtable -Entry @($Snapshot.activeProfiles))) {
+        $active[$entry.name] = $entry
+    }
+    foreach ($entry in @(ConvertTo-NREntryHashtable -Entry @($Snapshot.profiles))) {
+        if (-not $active.ContainsKey($entry.name)) { continue }
+        $diff = @(Get-NRDeclarationDiff -Declared $entry -Actual $active[$entry.name])
+        if ($diff.Count -gt 0) { "$($entry.name): $($diff -join '; ')" }
+    }
+}
+
+function Get-NRDynamicUndeclared {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [hashtable] $Snapshot, [Parameter(Mandatory)] [object] $Declaration)
+    $declared = @(Get-NRDeclarationSection -Declaration $Declaration `
+            -Kind dynamicKeyword | ForEach-Object {
+            Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $_ })
+    $actual = @(if ($Snapshot.ContainsKey('dynamicKeywords')) {
+            ConvertTo-NREntryHashtable -Entry @($Snapshot.dynamicKeywords) })
+    foreach ($entry in $actual) {
+        $identity = Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $entry
+        if ($identity -notin $declared) {
+            $snippet = Get-NRDeclarationSnippet -Kind dynamicKeyword -Entry $entry
+            [pscustomobject]@{
+                Keyword = $entry.keyword
+                Snippet = $snippet | ConvertTo-Json -Compress -Depth 4
+                Declaration = [pscustomobject]$snippet
+            }
+        }
+    }
+}
+
+
 function Get-NRReport {
     [CmdletBinding()]
     param(
@@ -204,7 +249,8 @@ function Get-NRReport {
             $firstSeen[$key] = $RecordSummary.Templates[$key].FirstSeen
         }
     }
-    $acceptedKeys = @($Declaration.Accepted | ForEach-Object { $_.templateKey })
+    $acceptedKeys = @(Get-NRDeclarationSection -Declaration $Declaration -Kind accepted |
+        ForEach-Object { $_['templateKey'] })
     $external = @(if ($Snapshot.ContainsKey('externalRules')) { $Snapshot.externalRules })
     $previousExternal = if ($Snapshot.ContainsKey('previousExternalKeys')) {
         $Snapshot.previousExternalKeys
@@ -215,8 +261,20 @@ function Get-NRReport {
     foreach ($group in $external | Group-Object source) {
         $externalCounts[$group.Name] = $group.Count
     }
+    $declaredSet = @(
+        foreach ($kind in 'profile', 'nrpt', 'dynamicKeyword') {
+            $section = switch ($kind) {
+                'profile' { 'profiles' } 'nrpt' { 'nrpt' }
+                'dynamicKeyword' { 'dynamicKeywords' } }
+            $actual = @(if ($Snapshot.ContainsKey($section)) {
+                    ConvertTo-NREntryHashtable -Entry @($Snapshot[$section]) })
+            Get-NRDeclaredSetItem -Kind $kind -Actual $actual `
+                -Declared @(Get-NRDeclarationSection -Declaration $Declaration -Kind $kind)
+        }
+    )
     $attention = @(
-        Get-NRDeviationItem -Rules @($Snapshot['rules']) -Deviation $Declaration.Deviations
+        $declaredSet
+        Get-NRDeviationItem -Rules @($Snapshot['rules']) -Deviation @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation)
         Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey $acceptedKeys `
             -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
         $externalAttention
@@ -231,6 +289,9 @@ function Get-NRReport {
         externalCounts = $externalCounts
         externalRemoved = Get-NRExternalRemovedCount -External $external `
             -PreviousKey $previousExternal
+        profileActiveDiff = @(Get-NRProfileActiveDiff -Snapshot $Snapshot)
+        dynamicUndeclared = @(Get-NRDynamicUndeclared -Snapshot $Snapshot `
+                -Declaration $Declaration)
     }
     [pscustomobject]@{
         Attention = $attention
@@ -261,6 +322,13 @@ function Format-NRReport {
     if ($Report.Summary.externalRemoved -gt 0) {
         $lines.Add("管理対象外ストア由来の減少: $($Report.Summary.externalRemoved)件")
     }
+    foreach ($diff in @($Report.Summary.profileActiveDiff)) {
+        $lines.Add("プロファイル実効値の差（ActiveStore）: $diff")
+    }
+    foreach ($item in @($Report.Summary.dynamicUndeclared)) {
+        $lines.Add("未宣言のDynamic Keyword: $($item.Keyword)")
+        $lines.Add("  Declare: $($item.Snippet)")
+    }
     if ($Report.Attention.Count -eq 0) {
         $lines.Add('Nothing needs attention.')
     }
@@ -273,4 +341,4 @@ function Format-NRReport {
     $lines -join "`n"
 }
 
-Export-ModuleMember -Function Read-NRDeclarationFile, Get-NRReport, Format-NRReport
+Export-ModuleMember -Function Get-NRReport, Format-NRReport

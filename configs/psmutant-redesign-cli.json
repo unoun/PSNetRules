@@ -38,9 +38,9 @@
   "equivalents": {
     "src/Redesign/PSNetRules.Cli.psm1:4:8 -> 7": "Depth 7 and 8 emit identical JSON for CLI outputs nested at most 7 deep by construction.",
     "src/Redesign/PSNetRules.Cli.psm1:4:8 -> 9": "Depth 8 and 9 emit identical JSON for CLI outputs nested at most 8 deep by construction.",
-    "src/Redesign/PSNetRules.Cli.psm1:66:$opt.InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/Redesign/PSNetRules.Cli.psm1:66:-gt -> -ge": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/Redesign/PSNetRules.Cli.psm1:66:0 -> (-1)": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/Redesign/PSNetRules.Cli.psm1:66:0 -> 1": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default."
+    "src/Redesign/PSNetRules.Cli.psm1:67:$opt.InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/Redesign/PSNetRules.Cli.psm1:67:-gt -> -ge": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/Redesign/PSNetRules.Cli.psm1:67:0 -> (-1)": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/Redesign/PSNetRules.Cli.psm1:67:0 -> 1": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default."
   }
 }

@@ -85,27 +85,34 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 
 ## 5. 宣言（desired）
 
-ユーザーが書く宣言は意図だけを表し、ルールのコピーは置かない。
+ユーザーが書く宣言は意図だけを表し、ルールのコピーは置かない。宣言は種別付きの形とし、宣言ファイルの節（`deviations` / `accepted` / `profiles` / `nrpt` / `dynamicKeywords`）に置く。
 
 - inbox 系の逸脱宣言は、ポリシー ID・名前・上書き値だけを持つ。
 
 ```json
-"deviations": [
-  { "policy": "inbox", "name": "RemoteDesktop-UserMode-In-TCP", "enabled": true }
-]
+{ "kind": "deviation", "policy": "inbox", "name": "RemoteDesktop-UserMode-In-TCP", "enabled": true }
 ```
 
-- Program=Any で特定ポートの Inbound が開いているもの（MSI Center など）はデフォルトで要確認とし、宣言すれば黙る。受容宣言は `accepted` にテンプレートキーだけを持つ。
+- Program=Any で特定ポートの Inbound が開いているもの（MSI Center など）はデフォルトで要確認とし、宣言すれば黙る。受容宣言はテンプレートキーだけを持つ。
 
 ```json
-"accepted": [ { "templateKey": "residual|Inbound|Allow|TCP|32683|Any|Any|msi center bridge" } ]
+{ "kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|32683|Any|Any|msi center bridge" }
 ```
+
+- プロファイル・NRPT・Dynamic Keyword の宣言は全項目を持つ（6節）。宣言に書かれた項目だけを照合するので、一部だけ書くこともできる。
 - 宣言先が消えた宣言は報告するが、除去は実装しない。宣言の削除はユーザー自身が行う。
+- 未知の項目を含む宣言、identity のない宣言、同じ identity の重複宣言は検証エラーとする。
 
 ## 6. プロファイル・NRPT・Dynamic Keyword
 
-- プロファイルは宣言集合管理とする。SystemDefaults 側の基準値は取得できない（`Get-NetFirewallProfile -PolicyStore SystemDefaults` は「この要求はサポートされていません」）ため、差分管理（deviation 処分）はできない。宣言集合管理の形は未決（15節）。
-- NRPT と Dynamic Keyword は宣言集合管理とする。宣言したものが宣言どおり存在することを確認し、未宣言のもの（VPN クライアントが作る NRPT など）は報告するかポリシーで無視する。未宣言のものを削除対象にはしない。現在は capture 時に snapshot へ記録するだけで、宣言との照合・報告は未実装である。プロファイルも同様に snapshot への記録のみで、宣言集合管理は未実装である。
+いずれも宣言集合管理とする。宣言したものが宣言どおり存在することを確認し、未宣言のものは報告する。未宣言のものを削除対象にはしない。
+
+- プロファイル: 全17項目（Enabled、DefaultInboundAction、DefaultOutboundAction、AllowInboundRules、AllowLocalFirewallRules、AllowLocalIPsecRules、AllowUserApps、AllowUserPorts、AllowUnicastResponseToMulticast、NotifyOnListen、EnableStealthModeForIPsec、LogFileName、LogMaxSizeKilobytes、LogAllowed、LogBlocked、LogIgnored、DisabledInterfaceAliases）を capture する。SystemDefaults 側の基準値は取得できない（`Get-NetFirewallProfile -PolicyStore SystemDefaults` は「この要求はサポートされていません」）ため、差分管理（deviation 処分）はできない。宣言照合は PersistentStore に対して行う。ActiveStore のプロファイルも capture し、PersistentStore との差（GPO 等による上書き）は report の要約表示に出す。要確認にはしない。identity はプロファイル名（Domain / Private / Public）。未宣言・宣言との不一致・宣言先の不在は要確認とする。
+- NRPT: 全16項目（Namespace、IPsecTrustAuthority、DANameServers、DAEnable、DAIPsecEncryptionType、DAIPsecRequired、DAProxyServerName、DAProxyType、NameServers、NameEncoding、DnsSecEnable、DnsSecIPsecEncryptionType、DnsSecIPsecRequired、DnsSecValidationRequired、DisplayName、Comment）を capture する。identity は正規化した namespace 集合（前後空白除去・小文字化・ソート）で、GUID の id は identity に入れない。同じ集合のルールが複数あれば重複として報告する。未宣言は要確認とし、宣言ファイルへそのまま貼れる全項目の JSON スニペットを添える。
+- Dynamic Keyword: 全項目（Keyword、Addresses、AutoResolve）を capture する。identity は keyword（小文字化）。未宣言は要約表示とし、スニペットを添える。宣言との不一致と宣言先の不在は要確認とする。
+- 宣言と実態が違う場合は、実態を宣言に合わせるコマンド文字列（`Set-NetFirewallProfile`、`Set-DnsClientNrptRule`、`Add-DnsClientNrptRule`、`New-NetFirewallDynamicKeywordAddress` 等）を添える。実行はユーザーが手動で行う。
+- 項目の比較では、配列の順序と大文字小文字を区別しない。null は項目の型に応じた空の値（空文字列・空配列・false・0）に寄せる。
+
 - GPO / MDM / Dynamic 由来ルールは「見えていない」のではなく「見えているが管理しない」。capture 時に ActiveStore を軽く列挙し（Name・DisplayName・Group・Direction・Action・Enabled・PolicyStoreSourceType、フィルタは取らない）、由来が Local でないルールを snapshot と記録に残す。管理対象にも削除候補（garbage）にもしない。
 - report の要約に管理対象外ストア由来の件数を常に1行出す（0件なら「なし」）。前回 capture から増えた分、特に新規の Inbound Allow は要確認に上げ、減った分は要約表示とする。変化検出の単位は Name ではなく「由来（PolicyStoreSourceType）＋Group＋DisplayName＋Direction」とする。同じ DisplayName でも Group が違えば別の変化として要確認に上げる。Dynamic 由来の ICS ルールは GUID 名で再作成されるため、Name 単位では同じルールを新規と報告し続ける。GUID が変わっても同じ集合なら黙り、新しい DisplayName の Inbound Allow が現れたときだけ要確認に上げる。GPO/MDM 由来にも同じ単位を適用する。これはデフォルト挙動とし、ユーザー設定にはしない。前回記録にこの単位の情報がない場合（初回 capture、旧形式の記録のみ）は初回として扱い、何も要確認に上げない。
 
@@ -215,17 +222,17 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 - `validate`: 設定・ポリシー・宣言の検証。到達不能ポリシーの警告もここで行う。
 - `policy -DryRun`: ポリシー変更時に、最新 capture へ適用したら処分が変わるルールの一覧を出す。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
 - `backup`: 対象ルールの全情報を JSON 出力する。対象指定は名前、テンプレート、ゴミ候補一括など。
+- `declare [-InputFile <path>]`: 種別付き宣言 JSON（1件または配列）を標準入力かファイルから受け取り、宣言ファイルにマージする。同じ identity の宣言が既にある場合、内容が同じなら無変更、違うなら差分を表示して置き換える。マージ結果は検証を通してから、ロック下で原子的に書き込む。壊れた入力は受け付けない。これは自分の宣言ファイルの書き換えであり、OS への副作用ではない。report の `-Json` 出力の要確認項目は構造化された宣言オブジェクト（`Declaration`）を持ち、そのまま declare に渡せる。テキスト表示では同じ内容をスニペットとして添える。
 - `search`: ポリシーのマッチ条件と同じ述語エンジンを使う。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・enabled）は `true`／`false` を取る。空文字列は全件一致。正規表現値にカンマは含められない。
 
-旧コマンドとの対応: capture→capture、diff→report、validate→validate、adopt / unmanage→廃止（宣言の手編集＋スニペット提示）、generate→廃止（コマンド文字列の提示に置換）、search→述語共用形で存続。
+旧コマンドとの対応: capture→capture、diff→report、validate→validate、adopt / unmanage→廃止（宣言の手編集＋スニペット提示＋declare による取り込み）、generate→廃止（コマンド文字列の提示に置換）、search→述語共用形で存続。
 
 共通事項:
 
 - 全コマンド共通で `-ConfigDir` を受ける。
 - report 系は `-Json` 出力を持ち、終了コードは 0=要確認なし、1=要確認あり、2=エラーとする。
-- `-WhatIf` は自分のファイルを変更する操作（init、capture、backup、compaction、バックアップ保持削除）にだけ付ける。
+- `-WhatIf` は自分のファイルを変更する操作（init、capture、backup、declare、compaction、バックアップ保持削除）にだけ付ける。
 
 ## 15. 未決事項
 
-- プロファイル宣言集合管理の形、プロファイルの ActiveStore 上書き確認
 - MDM 由来ルールの PolicyStoreSourceType の実表示（MDM 配下でないマシンでは確認できない）

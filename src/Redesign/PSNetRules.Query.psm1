@@ -2,7 +2,7 @@
 # explain, validate, policy dry-run, and search.
 Set-StrictMode -Version Latest
 
-foreach ($moduleName in 'Predicate', 'Policy', 'Classify') {
+foreach ($moduleName in 'Predicate', 'Policy', 'Classify', 'Declaration') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
 
@@ -72,7 +72,8 @@ function Get-NRExplain {
     )
     $rule = @($Snapshot['rules'] | Where-Object { $_.name -eq $Name }) |
         Select-Object -First 1
-    $declared = @($Declaration.Deviations | Where-Object { $_.name -eq $Name })
+    $declared = @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation |
+        Where-Object { $_['name'] -eq $Name })
     if (-not $rule) {
         $seen = @()
         if ($RecordSummary) {
@@ -104,33 +105,6 @@ function Get-NRExplain {
         FirstSeen         = $firstSeen
         LastSeen          = $lastSeen
         RecordTemplates   = @()
-    }
-}
-
-function Get-NRDeclarationError {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)] [object] $Declaration,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $PolicyId
-    )
-    foreach ($deviation in @($Declaration.Deviations)) {
-        if (-not $deviation.PSObject.Properties['name'] -or -not $deviation.name) {
-            'declaration deviation without a name'
-            continue
-        }
-        if ($deviation.PSObject.Properties['policy'] -and
-            $deviation.policy -notin $PolicyId) {
-            "declaration for '$($deviation.name)' names unknown policy '$($deviation.policy)'"
-        }
-        if (-not $deviation.PSObject.Properties['enabled']) {
-            "declaration for '$($deviation.name)' has no enabled value"
-        }
-    }
-    foreach ($accepted in @($Declaration.Accepted)) {
-        if (-not $accepted.PSObject.Properties['templateKey'] -or
-            -not $accepted.templateKey) {
-            'accepted declaration without a templateKey'
-        }
     }
 }
 

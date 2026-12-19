@@ -10,12 +10,13 @@
     ./PSNetRules.Next.ps1 capture
     ./PSNetRules.Next.ps1 report
     ./PSNetRules.Next.ps1 search -Match 'direction=Inbound,program~Dropbox'
+    ./PSNetRules.Next.ps1 declare -InputFile declaration.json
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory, Position = 0)]
     [ValidateSet('init', 'capture', 'report', 'garbage', 'explain',
-        'validate', 'policy', 'backup', 'search')]
+        'validate', 'policy', 'backup', 'search', 'declare')]
     [string] $Command,
     [string] $ConfigDir = '',
     [string] $Name = '',
@@ -25,7 +26,8 @@ param(
     [switch] $Full,
     [switch] $Commands,
     [switch] $DryRun,
-    [switch] $Garbage
+    [switch] $Garbage,
+    [string] $InputFile = ''
 )
 
 Import-Module (Join-Path $PSScriptRoot 'src/Redesign/PSNetRules.Cli.psm1') `
@@ -35,6 +37,7 @@ try {
     $result = Invoke-NRCommand -Command $Command -ConfigDir $ConfigDir `
         -Name $Name -Match $Match -TemplateKey $TemplateKey -Json:$Json `
         -Full:$Full -Commands:$Commands -DryRun:$DryRun -Garbage:$Garbage `
+        -InputFile $InputFile `
         -WhatIf:$WhatIfPreference
     Write-Output $result.Output
     exit $result.ExitCode

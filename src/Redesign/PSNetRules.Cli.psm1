@@ -4,7 +4,7 @@ Set-StrictMode -Version Latest
 $script:NRJsonDepth = 8
 
 foreach ($moduleName in 'Config', 'Policy', 'Records', 'Provider', 'Capture',
-    'Report', 'Garbage', 'Query', 'Backup') {
+    'Report', 'Garbage', 'Query', 'Backup', 'Declaration') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
 
@@ -53,7 +53,8 @@ function Initialize-NRConfig {
         $null = New-Item -ItemType Directory -Path $Path.ConfigDir -Force
         if (-not (Test-Path -LiteralPath $Path.Declarations)) {
             Write-NRAtomicFile -Path $Path.Declarations -Content (
-                [ordered]@{ deviations = @(); accepted = @() } | ConvertTo-Json)
+                [ordered]@{ deviations = @(); accepted = @(); profiles = @()
+                    nrpt = @(); dynamicKeywords = @() } | ConvertTo-Json)
         }
     }
     "Initialized $($Path.ConfigDir)"
@@ -71,7 +72,7 @@ function Invoke-NRCaptureCommand {
     }
     $captured = Invoke-NRCapture -Inventory $inventory -Policy $state.Policy `
         -ConfigPath $path -DeclarationHash $declarationHash -ManualFullCheck:$opt.Full `
-        -DeclaredDeviation $state.Declaration.Deviations -WhatIf:$WhatIfPreference
+        -DeclaredDeviation @(Get-NRDeclarationSection -Declaration $state.Declaration -Kind deviation) -WhatIf:$WhatIfPreference
     $removed = @(Invoke-NRBackupRetention -BackupDir $path.BackupDir `
             -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference)
     $compaction = Invoke-NRRecordCompaction -Path $path.Records `
@@ -178,11 +179,29 @@ function Invoke-NRBackupCommand {
         "expiredBackupsRemoved=$($removed.Count)")
 }
 
+
+function Invoke-NRDeclareCommand {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [hashtable] $Ctx)
+    $opt = $Ctx.Options
+    $inputText = $opt.DeclarationInput
+    if ($opt.InputFile) {
+        $inputText = Get-Content -LiteralPath $opt.InputFile -Raw -ErrorAction Stop
+    }
+    if (-not $inputText) { $inputText = [Console]::In.ReadToEnd() }
+    $output = Invoke-NRDeclare -Path $Ctx.Path.Declarations `
+        -InputText $inputText `
+        -PolicyId @($Ctx.State.Policy | ForEach-Object { $_.id }) `
+        -WhatIf:$WhatIfPreference
+    New-NRResult 0 $output
+}
+
 $script:NRCommandHandlers = @{
     capture = 'Invoke-NRCaptureCommand'; report = 'Invoke-NRReportCommand'
     garbage = 'Invoke-NRReportCommand'; explain = 'Invoke-NRExplainCommand'
     validate = 'Invoke-NRValidateCommand'; policy = 'Invoke-NRPolicyCommand'
     search = 'Invoke-NRSearchCommand'; backup = 'Invoke-NRBackupCommand'
+    declare = 'Invoke-NRDeclareCommand'
 }
 
 function Invoke-NRCommand {
@@ -195,10 +214,12 @@ function Invoke-NRCommand {
         [AllowEmptyString()] [string] $TemplateKey = '',
         [switch] $Json, [switch] $Full, [switch] $Commands,
         [switch] $DryRun, [switch] $Garbage,
+        [AllowEmptyString()] [string] $InputFile = '',
+        [AllowEmptyString()] [string] $DeclarationInput = '',
         [hashtable] $InventoryCommand = @{}
     )
     $path = Get-NRConfigPath -ConfigDir (Resolve-NRConfigDir -ConfigDir $ConfigDir)
-    $mutating = $Command -in 'init', 'capture', 'backup'
+    $mutating = $Command -in 'init', 'capture', 'backup', 'declare'
     $lock = $null
     if ($mutating -and -not $WhatIfPreference) {
         $lock = Enter-NRConfigLock -Path $path.Lock
@@ -218,6 +239,7 @@ function Invoke-NRCommand {
             Json = [bool]$Json; Full = [bool]$Full; Commands = [bool]$Commands
             DryRun = [bool]$DryRun; Garbage = [bool]$Garbage
             InventoryCommand = $InventoryCommand
+            InputFile = $InputFile; DeclarationInput = $DeclarationInput
         }
     }
     & $script:NRCommandHandlers[$Command] -Ctx $ctx -WhatIf:$WhatIfPreference

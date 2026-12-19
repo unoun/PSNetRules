@@ -34,10 +34,16 @@
 #     enumerated from; Capture excludes those from deviation comparison.
 #     Names are unique within rules and within
 #     systemDefaults.
-#   profile: name (Domain/Private/Public), enabled [bool],
-#     defaultInboundAction / defaultOutboundAction (Allow/Block).
-#   nrpt: id, displayName strings; namespace, nameServers string arrays.
-#   dynamicKeyword: id, keyword strings; addresses string array.
+#   profile / activeProfile: name (Domain/Private/Public) plus every
+#     profile field: enabled [bool], logMaxSizeKilobytes [number],
+#     disabledInterfaceAliases string array, the rest strings.
+#     profiles is PersistentStore (declarations are checked against it),
+#     activeProfiles is the effective ActiveStore view.
+#   nrpt: id plus every NRPT field: namespace / daNameServers /
+#     nameServers string arrays, daEnable / dnsSecEnable [bool], the
+#     rest strings. Null source values normalize to empty values.
+#   dynamicKeyword: id, keyword strings; addresses string array;
+#     autoResolve [bool].
 #   externalRule: name, displayName, group, direction, action, source
 #     strings (source is the PolicyStoreSourceType and never 'Local');
 #     enabled [bool]. displayName/group identify the rule across GUID
@@ -86,6 +92,11 @@ function Get-NRShapeViolation {
             'bool' {
                 if ($item -isnot [bool]) {
                     $violation.Add("$Path.$name is not a bool.")
+                }
+            }
+            'number' {
+                if ($item -isnot [int] -and $item -isnot [long]) {
+                    $violation.Add("$Path.$name is not a number.")
                 }
             }
             'stringArray' {
@@ -173,10 +184,12 @@ function Test-NRInventoryShape {
     [OutputType([System.Array])]
     param([Parameter(Mandatory)] [AllowNull()] [object] $Inventory)
     $key = 'capturedAt', 'osBuild', 'rules', 'systemDefaults', 'profiles',
-        'nrpt', 'dynamicKeywords', 'externalRules', 'packages'
+        'activeProfiles', 'nrpt', 'dynamicKeywords', 'externalRules',
+        'packages'
     $kind = @{
         capturedAt = 'nonEmptyString'; osBuild = 'nonEmptyString'
         rules = 'array'; systemDefaults = 'array'; profiles = 'array'
+        activeProfiles = 'array'
         nrpt = 'array'; dynamicKeywords = 'array'; externalRules = 'array'
         packages = 'array'
     }
@@ -212,30 +225,56 @@ function Test-NRInventoryShape {
             $index++
         }
     }
+    $profileKey = 'name', 'enabled', 'defaultInboundAction',
+        'defaultOutboundAction', 'allowInboundRules',
+        'allowLocalFirewallRules', 'allowLocalIPsecRules', 'allowUserApps',
+        'allowUserPorts', 'allowUnicastResponseToMulticast',
+        'notifyOnListen', 'enableStealthModeForIPsec', 'logFileName',
+        'logMaxSizeKilobytes', 'logAllowed', 'logBlocked', 'logIgnored',
+        'disabledInterfaceAliases'
+    $profileKind = @{
+        name = 'string'; enabled = 'bool'
+        defaultInboundAction = 'string'; defaultOutboundAction = 'string'
+        allowInboundRules = 'string'; allowLocalFirewallRules = 'string'
+        allowLocalIPsecRules = 'string'; allowUserApps = 'string'
+        allowUserPorts = 'string'
+        allowUnicastResponseToMulticast = 'string'
+        notifyOnListen = 'string'; enableStealthModeForIPsec = 'string'
+        logFileName = 'string'; logMaxSizeKilobytes = 'number'
+        logAllowed = 'string'; logBlocked = 'string'; logIgnored = 'string'
+        disabledInterfaceAliases = 'stringArray'
+    }
     $section = @(
-        @{
-            Name = 'profiles'
-            Key  = 'name', 'enabled', 'defaultInboundAction',
-                'defaultOutboundAction'
-            Kind = @{
-                name = 'string'; enabled = 'bool'
-                defaultInboundAction = 'string'
-                defaultOutboundAction = 'string'
-            }
-        }
+        @{ Name = 'profiles'; Key = $profileKey; Kind = $profileKind }
+        @{ Name = 'activeProfiles'; Key = $profileKey; Kind = $profileKind }
         @{
             Name = 'nrpt'
-            Key  = 'id', 'namespace', 'nameServers', 'displayName'
+            Key  = 'id', 'namespace', 'ipsecTrustAuthority',
+                'daNameServers', 'daEnable', 'daIPsecEncryptionType',
+                'daIPsecRequired', 'daProxyServerName', 'daProxyType',
+                'nameServers', 'nameEncoding', 'dnsSecEnable',
+                'dnsSecIPsecEncryptionType', 'dnsSecIPsecRequired',
+                'dnsSecValidationRequired', 'displayName', 'comment'
             Kind = @{
                 id = 'string'; namespace = 'stringArray'
-                nameServers = 'stringArray'; displayName = 'string'
+                ipsecTrustAuthority = 'string'
+                daNameServers = 'stringArray'; daEnable = 'bool'
+                daIPsecEncryptionType = 'string'
+                daIPsecRequired = 'string'; daProxyServerName = 'string'
+                daProxyType = 'string'; nameServers = 'stringArray'
+                nameEncoding = 'string'; dnsSecEnable = 'bool'
+                dnsSecIPsecEncryptionType = 'string'
+                dnsSecIPsecRequired = 'string'
+                dnsSecValidationRequired = 'string'
+                displayName = 'string'; comment = 'string'
             }
         }
         @{
             Name = 'dynamicKeywords'
-            Key  = 'id', 'keyword', 'addresses'
+            Key  = 'id', 'keyword', 'addresses', 'autoResolve'
             Kind = @{
-                id = 'string'; keyword = 'string'; addresses = 'stringArray'
+                id = 'string'; keyword = 'string'
+                addresses = 'stringArray'; autoResolve = 'bool'
             }
         }
         @{

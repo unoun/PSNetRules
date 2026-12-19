@@ -1,5 +1,6 @@
 BeforeAll {
     Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Report.psm1" -Force
+    Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Declaration.psm1" -Force
 
     function New-Record {
         param([hashtable] $Override = @{})

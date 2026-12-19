@@ -303,3 +303,33 @@ Describe 'Invoke-NRCommand locking' {
             Should-Be 0
     }
 }
+
+Describe 'declare command' {
+    It 'merges declaration JSON and report -Json declarations round-trip' {
+        $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
+        $result = Invoke-NRCommand -Command 'declare' -ConfigDir $configDir `
+            -DeclarationInput '{"kind":"nrpt","namespace":[".web.nhk"],"nameServers":["0.0.0.0"]}'
+        $result.ExitCode | Should-Be 0
+        $result.Output | Should-MatchString 'Added nrpt'
+        $file = Join-Path $TestDrive 'declaration.json'
+        '{"kind":"accepted","templateKey":"k1"}' | Set-Content $file
+        (Invoke-NRCommand -Command 'declare' -ConfigDir $configDir `
+                -InputFile $file).Output | Should-MatchString 'Added accepted'
+        (Invoke-NRCommand -Command 'validate' -ConfigDir $configDir).ExitCode |
+            Should-Be 0
+    }
+}
+
+Describe 'declare stdin' {
+    It 'reads declaration JSON from stdin' {
+        $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
+        $cli = Join-Path $PSScriptRoot '../../PSNetRules.Next.ps1'
+        $output = '{"kind":"accepted","templateKey":"stdin-key"}' |
+            & (Get-Process -Id $PID).Path -NoProfile -File $cli declare `
+                -ConfigDir $configDir
+        $LASTEXITCODE | Should-Be 0
+        $output | Should-MatchString 'Added accepted'
+    }
+}

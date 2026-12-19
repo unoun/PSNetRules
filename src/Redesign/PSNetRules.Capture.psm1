@@ -210,6 +210,7 @@ function Get-NRSnapshot {
         baselineHash    = Get-NRHash -Text ($baselineText -join "`n")
         rules           = @($records)
         profiles        = @($Inventory.profiles)
+        activeProfiles  = @(if ($Inventory.ContainsKey('activeProfiles')) { $Inventory.activeProfiles })
         nrpt            = @($Inventory.nrpt)
         dynamicKeywords = @($Inventory.dynamicKeywords)
         packages        = @($Inventory.packages)

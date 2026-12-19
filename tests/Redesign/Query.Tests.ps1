@@ -109,7 +109,7 @@ Describe 'Test-NRConfiguration' {
         $result = Test-NRConfiguration -Policy $script:policies `
             -Declaration $declaration
         $result.Valid | Should-BeFalse
-        $result.Errors.Count | Should-Be 4
+        $result.Errors.Count | Should-Be 5
     }
     It 'warns about unreachable policies' {
         $policies = @(

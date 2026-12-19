@@ -8,6 +8,8 @@
 #
 Set-StrictMode -Version Latest
 
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking
+
 $script:NRFilterSpecs = [ordered]@{
     address     = 'Get-NetFirewallAddressFilter'
     port        = 'Get-NetFirewallPortFilter'
@@ -96,6 +98,7 @@ function Get-NRDefaultCommandTable {
             & $script:NRFilterSpecs[$Kind] -All -PolicyStore $Store -ErrorAction Stop
         }
         Profiles        = { Get-NetFirewallProfile -PolicyStore PersistentStore -ErrorAction Stop }
+        ActiveProfiles  = { Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop }
         Nrpt            = { Get-DnsClientNrptRule -ErrorAction Stop }
         DynamicKeywords = { Get-NetFirewallDynamicKeywordAddress -All -PolicyStore PersistentStore -ErrorAction Stop }
         Packages        = { Get-AppxPackage -AllUsers -ErrorAction Stop }
@@ -136,28 +139,14 @@ function Get-NRInventory {
         rules           = @(Get-NRStoreRule -Command $Command -PolicyStore 'PersistentStore')
         systemDefaults  = @(Get-NRStoreRule -Command $Command -PolicyStore 'SystemDefaults')
         profiles        = @(& $Command.Profiles | ForEach-Object {
-                @{
-                    name                   = [string]$_.Name
-                    enabled                = [string]$_.Enabled -eq 'True'
-                    defaultInboundAction   = [string]$_.DefaultInboundAction
-                    defaultOutboundAction  = [string]$_.DefaultOutboundAction
-                }
-            })
+                ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ })
+        activeProfiles  = @(if ($Command.ContainsKey('ActiveProfiles')) {
+                & $Command.ActiveProfiles | ForEach-Object {
+                    ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ } })
         nrpt            = @(& $Command.Nrpt | ForEach-Object {
-                @{
-                    id          = [string]$_.Name
-                    namespace   = ConvertTo-NRStringArray $_.Namespace
-                    nameServers = ConvertTo-NRStringArray $_.NameServers
-                    displayName = [string]$_.DisplayName
-                }
-            })
+                ConvertTo-NRDeclaredSetEntry -Kind nrpt -Source $_ })
         dynamicKeywords = @(& $Command.DynamicKeywords | ForEach-Object {
-                @{
-                    id        = [string]$_.Id
-                    keyword   = [string]$_.Keyword
-                    addresses = ConvertTo-NRStringArray $_.Addresses
-                }
-            })
+                ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source $_ })
         externalRules   = @(Get-NRExternalRule -Command $Command)
         packages        = @(& $Command.Packages | ForEach-Object {
                 @{

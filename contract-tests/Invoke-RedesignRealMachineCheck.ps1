@@ -284,6 +284,11 @@ Invoke-CheckStep 'CLI report, garbage, explain, search, validate, policy, backup
         '-ConfigDir', $configDir, '-DryRun')
     Invoke-CheckProcess -Argument @('-File', $cliPath, 'backup',
         '-ConfigDir', $configDir, '-Garbage')
+    $declareInput = Join-Path $workDir 'declare-input.json'
+    '{"kind":"accepted","templateKey":"real-machine-check"}' |
+        Set-Content -LiteralPath $declareInput
+    Invoke-CheckProcess -Argument @('-File', $cliPath, 'declare',
+        '-ConfigDir', $configDir, '-InputFile', $declareInput, '-WhatIf')
 }
 
 Invoke-CheckStep 'Legacy cross-check (one-time migration comparison)' {

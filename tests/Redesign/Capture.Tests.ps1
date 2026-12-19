@@ -2,6 +2,7 @@ BeforeAll {
     Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Config.psm1" -Force
     Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Policy.psm1" -Force
     Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Capture.psm1" -Force
+    . "$PSScriptRoot/../Common/PSNetRules.InventoryShape.ps1"
 
     function New-RawRule {
         param([hashtable] $Override = @{})
@@ -21,7 +22,8 @@ BeforeAll {
         @{
             capturedAt = '2026-12-19T12:00:00+09:00'; osBuild = '26100'
             rules = $Rules; systemDefaults = $Defaults
-            profiles = @(); nrpt = @(); dynamicKeywords = @(); packages = @()
+            profiles = @(); activeProfiles = @(@{ name = 'Public' })
+            nrpt = @(); dynamicKeywords = @(); packages = @()
         }
     }
     $script:policies = Merge-NRPolicy -UserPolicy @() -DefaultPolicy @(Get-NRDefaultPolicy)
