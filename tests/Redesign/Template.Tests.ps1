@@ -66,6 +66,24 @@ Describe 'Get-NRTemplateKey' {
         Get-NRTemplateKey -Rule $rule |
             Should-Be 'capability|Outbound|Allow|Any|Any|Any|Any|user|microsoft.foo_abc'
     }
+    It 'collapses concrete remote addresses to a range category' {
+        $rule = @{
+            class = 'guid-program'; direction = 'Inbound'; action = 'Allow'
+            protocol = 'TCP'; localPort = 'Any'; profile = @('Any')
+            program = 'C:\Foo\bar.exe'; name = '{X}'; packageFamily = ''
+            ownerKind = 'none'; remoteAddress = '192.0.2.1'
+        }
+        $specific = Get-NRTemplateKey -Rule $rule
+        $specific | Should-Be 'guid-program|Inbound|Allow|TCP|Any|specific|Any|none|c:\foo\bar.exe'
+        $rule.remoteAddress = '198.51.100.0/24,203.0.113.1-203.0.113.9'
+        Get-NRTemplateKey -Rule $rule | Should-Be $specific
+        $rule.remoteAddress = 'localsubnet,192.0.2.1,198.51.100.1'
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'guid-program|Inbound|Allow|TCP|Any|LocalSubnet,specific|Any|none|c:\foo\bar.exe'
+        $rule.remoteAddress = 'PlayToDevice'
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'guid-program|Inbound|Allow|TCP|Any|PlayToDevice|Any|none|c:\foo\bar.exe'
+    }
     It 'uses the display name for the residual class' {
         $rule = @{
             class = 'residual'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'

@@ -114,16 +114,22 @@ Describe 'external rule enumeration' {
                         DisplayName = 'MDM Rule'; Group = ''
                         Action = 'Block'; Enabled = 'False'
                         PolicyStoreSourceType = 'MDM' }
+                    [pscustomobject]@{ Name = 'Future-Rule'; Direction = 'Inbound'
+                        DisplayName = 'Future Rule'; Group = ''
+                        Action = 'Allow'; Enabled = 'True'
+                        PolicyStoreSourceType = 'FutureStore' }
                 )
             }
         }
         $inventory = Get-NRInventory -Command $command
         @($inventory.externalRules.name) |
-            Should-BeCollection @('Gpo-Rule', 'Mdm-Rule')
+            Should-BeCollection @('Gpo-Rule', 'Mdm-Rule', 'Future-Rule')
         $inventory.externalRules[0].source | Should-Be 'GroupPolicy'
         $inventory.externalRules[0].displayName | Should-Be 'GPO Rule'
         $inventory.externalRules[0].group | Should-Be 'GpoGroup'
         $inventory.externalRules[1].enabled | Should-BeFalse
+        $inventory.externalRules[1].source | Should-Be 'MDM'
+        $inventory.externalRules[2].source | Should-Be 'FutureStore'
     }
     It 'tolerates a command table without ActiveRules' {
         $command = @{

@@ -80,6 +80,7 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 - 大文字小文字は同一視する。環境変数は展開形に寄せる。
 - DisplayName・Group・Description は identity に入れない。ラベルとゴミ信号（バージョンの古さ）にだけ使う。例外は残余クラスで、Program も Package もなく他に安定した識別子がないため、対象部分に DisplayName の正規化形（前後空白除去・小文字化）を使う。DisplayName が空の場合は Name に落とす。
 - Owner は SID 値ではなく区分（SYSTEM／ユーザー／null）でテンプレートキーに入れる。同じ対象でも Owner 区分が違えば別テンプレートとする。
+- RemoteAddress は範囲区分でテンプレートキーに入れる。キーワード（Any、LocalSubnet、DNS、DHCP、WINS、DefaultGateway、PlayToDevice）はその名前を区分とし、それ以外の具体的なアドレス・範囲はすべて「特定アドレス」として一括する。複数値では各値の区分を重複なく並べる。具体的なアドレスは属性として記録に残す。
 - Enabled は identity ではなく属性とする。無効化は同一ルールの状態変化として扱う。
 - 同一テンプレートに複数インスタンスがあれば、それ自体を重複として報告する。例: EdgeWebView の mDNS ルール8件は「テンプレート1件、インスタンス8件、うち旧バージョン7件」と表現する。
 
@@ -113,7 +114,7 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 - 宣言と実態が違う場合は、実態を宣言に合わせるコマンド文字列（`Set-NetFirewallProfile`、`Set-DnsClientNrptRule`、`Add-DnsClientNrptRule`、`New-NetFirewallDynamicKeywordAddress` 等）を添える。実行はユーザーが手動で行う。
 - 項目の比較では、配列の順序と大文字小文字を区別しない。null は項目の型に応じた空の値（空文字列・空配列・false・0）に寄せる。
 
-- GPO / MDM / Dynamic 由来ルールは「見えていない」のではなく「見えているが管理しない」。capture 時に ActiveStore を軽く列挙し（Name・DisplayName・Group・Direction・Action・Enabled・PolicyStoreSourceType、フィルタは取らない）、由来が Local でないルールを snapshot と記録に残す。管理対象にも削除候補（garbage）にもしない。
+- GPO / MDM / Dynamic 由来ルールは「見えていない」のではなく「見えているが管理しない」。capture 時に ActiveStore を軽く列挙し（Name・DisplayName・Group・Direction・Action・Enabled・PolicyStoreSourceType、フィルタは取らない）、由来が Local でないルールを snapshot と記録に残す。由来表示は PolicyStoreSourceType の値をそのまま出し、MDM 由来は「MDM」と表示する。未知の値もそのまま表示し、エラーにはしない。管理対象にも削除候補（garbage）にもしない。
 - report の要約に管理対象外ストア由来の件数を常に1行出す（0件なら「なし」）。前回 capture から増えた分、特に新規の Inbound Allow は要確認に上げ、減った分は要約表示とする。変化検出の単位は Name ではなく「由来（PolicyStoreSourceType）＋Group＋DisplayName＋Direction」とする。同じ DisplayName でも Group が違えば別の変化として要確認に上げる。Dynamic 由来の ICS ルールは GUID 名で再作成されるため、Name 単位では同じルールを新規と報告し続ける。GUID が変わっても同じ集合なら黙り、新しい DisplayName の Inbound Allow が現れたときだけ要確認に上げる。GPO/MDM 由来にも同じ単位を適用する。これはデフォルト挙動とし、ユーザー設定にはしない。前回記録にこの単位の情報がない場合（初回 capture、旧形式の記録のみ）は初回として扱い、何も要確認に上げない。
 
 ## 7. capture とフルチェック
@@ -237,5 +238,4 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 
 ## 15. 未決事項
 
-- MDM 由来ルールの PolicyStoreSourceType の実表示（MDM 配下でないマシンでは確認できない）
-- RemoteAddress が範囲区分ではなく生の値の連結でテンプレートキーに入っている。4節の「範囲区分」の定義と、区分化した場合の重複判定への影響を決める必要がある
+- なし

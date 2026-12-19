@@ -39,13 +39,23 @@ function Get-NRTemplateKey {
         }
         default { ([string]$Rule['name']).ToLowerInvariant() }
     }
+    # RemoteAddress enters identity as a range category: keywords keep
+    # their name, every concrete address collapses to 'specific'. The
+    # concrete values stay on the record as an attribute.
+    $keywords = @{ any = 'Any'; localsubnet = 'LocalSubnet'; dns = 'DNS'
+        dhcp = 'DHCP'; wins = 'WINS'; defaultgateway = 'DefaultGateway'
+        playtodevice = 'PlayToDevice' }
+    $remoteKind = (@(([string]$Rule['remoteAddress']) -split ',' |
+        ForEach-Object { $token = $_.Trim().ToLowerInvariant()
+            if ($keywords.ContainsKey($token)) { $keywords[$token] }
+            else { 'specific' } }) | Select-Object -Unique) -join ','
     $parts = @(
         $Rule['class']
         $Rule['direction']
         $Rule['action']
         $Rule['protocol']
         $Rule['localPort']
-        $Rule['remoteAddress']
+        $remoteKind
         (@($Rule['profile']) -join ',')
         $Rule['ownerKind']
         $target

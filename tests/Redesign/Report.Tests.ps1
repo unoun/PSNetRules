@@ -213,10 +213,13 @@ Describe 'external store rules in report' {
             @{ name = 'Mdm-In'; displayName = 'MDM In'; group = ''
                 direction = 'Inbound'; action = 'Block'
                 enabled = $true; source = 'MDM' }
+            @{ name = 'Future-In'; displayName = 'Future In'; group = ''
+                direction = 'Inbound'; action = 'Block'
+                enabled = $true; source = 'FutureStore' }
         )
         $snapshot.previousExternalKeys = @(
             'GroupPolicy||GPO Out|Outbound', 'MDM||MDM In|Inbound',
-            'GroupPolicy||Gone|Inbound')
+            'FutureStore||Future In|Inbound', 'GroupPolicy||Gone|Inbound')
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $null
         $report.ExitCode | Should-Be 1
@@ -225,6 +228,7 @@ Describe 'external store rules in report' {
         $text = Format-NRReport -Report $report
         $text | Should-MatchString 'GroupPolicy 2件'
         $text | Should-MatchString 'MDM 1件'
+        $text | Should-MatchString 'FutureStore 1件'
         $text | Should-MatchString '管理対象外ストア由来の減少: 1件'
     }
     It 'does not flag known or disabled external rules' {
