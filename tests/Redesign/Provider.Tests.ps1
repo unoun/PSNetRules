@@ -144,7 +144,7 @@ Describe 'Get-NRDefaultCommandTable invocation' {
             'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter',
             'Get-NetFirewallProfile', 'Get-DnsClientNrptRule',
             'Get-NetFirewallDynamicKeywordAddress', 'Get-AppxPackage',
-            'Get-CimInstance'
+            'Get-CimInstance', 'Get-NetAdapter', 'Get-Service', 'Get-HnsNetwork'
         try {
             foreach ($stubName in $stubNames) {
                 $body = {
@@ -155,6 +155,12 @@ Describe 'Get-NRDefaultCommandTable invocation' {
                         "$($MyInvocation.MyCommand.Name) store=$PolicyStore all=$All allUsers=$AllUsers class=$ClassName")
                     if ($MyInvocation.MyCommand.Name -eq 'Get-CimInstance') {
                         [pscustomobject]@{ BuildNumber = '26100' }
+                    }
+                    if ($MyInvocation.MyCommand.Name -in 'Get-NetAdapter', 'Get-Service') {
+                        [pscustomobject]@{ Name = 'StubName' }
+                    }
+                    if ($MyInvocation.MyCommand.Name -eq 'Get-HnsNetwork') {
+                        [pscustomobject]@{ Id = 'stub-network' }
                     }
                 }
                 Set-Item -Path "Function:\global:$stubName" -Value $body
@@ -169,6 +175,9 @@ Describe 'Get-NRDefaultCommandTable invocation' {
             $null = & $table.Packages
             $null = & $table.ActiveRules
             & $table.OsBuild | Should-Be '26100'
+            @(& $table.Interfaces) | Should-BeCollection @('StubName')
+            @(& $table.Services) | Should-BeCollection @('StubName')
+            @(& $table.HnsNetworks) | Should-BeCollection @('stub-network')
             @($global:NRStubCalls) | Should-BeCollection @(
                 'Get-NetFirewallRule store=PersistentStore all=True allUsers=False class='
                 'Get-NetFirewallPortFilter store=SystemDefaults all=True allUsers=False class='
@@ -178,7 +187,10 @@ Describe 'Get-NRDefaultCommandTable invocation' {
                 'Get-NetFirewallDynamicKeywordAddress store=PersistentStore all=True allUsers=False class='
                 'Get-AppxPackage store= all=False allUsers=True class='
                 'Get-NetFirewallRule store=ActiveStore all=False allUsers=False class='
-                'Get-CimInstance store= all=False allUsers=False class=Win32_OperatingSystem')
+                'Get-CimInstance store= all=False allUsers=False class=Win32_OperatingSystem'
+                'Get-NetAdapter store= all=False allUsers=False class='
+                'Get-Service store= all=False allUsers=False class='
+                'Get-HnsNetwork store= all=False allUsers=False class=')
         }
         finally {
             foreach ($stubName in $stubNames) {
@@ -269,5 +281,69 @@ Describe 'inventory shape contract' {
         $violation -join "`n" | Should-MatchString 'localPort is not a string array'
         $violation -join "`n" | Should-MatchString "missing key 'packages'"
         $violation -join "`n" | Should-MatchString 'duplicate name'
+    }
+}
+
+Describe 'capture completeness' {
+    It 'throws when a filter is missing or counts differ' {
+        $command = @{
+            Rules = { param($Store) @(New-FakeRule -Name 'Rule-A') }
+            Filters = { param($Kind, $Store)
+                if ($Kind -eq 'port') { @() }
+                else { @((New-FakeFilterSet -Name 'Rule-A')[$Kind]) } }
+            Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
+            Packages = { @() }; OsBuild = { '26100' }
+        }
+        { Get-NRInventory -Command $command } |
+            Should-Throw 'Capture incomplete*'
+    }
+    It 'throws on duplicate rule names' {
+        $command = @{
+            Rules = { param($Store) @(New-FakeRule -Name 'Rule-A'; New-FakeRule -Name 'Rule-A') }
+            Filters = { param($Kind, $Store) @((New-FakeFilterSet -Name 'Rule-A')[$Kind]) }
+            Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
+            Packages = { @() }; OsBuild = { '26100' }
+        }
+        { Get-NRInventory -Command $command } |
+            Should-Throw '*duplicate rule names*'
+    }
+    It 'enumerates existence inventories when the command table has them' {
+        $command = @{
+            Rules = { param($Store) @() }; Filters = { param($Kind, $Store) @() }
+            Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
+            Packages = { @() }; OsBuild = { '26100' }
+            Interfaces = { @('Wi-Fi') }; Services = { @('Svc') }
+            HnsNetworks = { @('11111111-2222-3333-4444-555555555555') }
+        }
+        $inventory = Get-NRInventory -Command $command
+        $inventory.interfaces | Should-BeCollection @('Wi-Fi')
+        $inventory.services | Should-BeCollection @('Svc')
+        $inventory.hnsNetworks.Count | Should-Be 1
+        $violation = Test-NRInventoryShape -Inventory $inventory
+        $violation.Count | Should-Be 0
+    }
+}
+
+Describe 'capture completeness name sets' {
+    It 'throws when filters outnumber rules or name a different rule' {
+        $base = @{
+            Rules = { param($Store) @(New-FakeRule -Name 'Rule-A') }
+            Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
+            Packages = { @() }; OsBuild = { '26100' }
+        }
+        $extra = $base + @{ Filters = { param($Kind, $Store)
+                @((New-FakeFilterSet -Name 'Rule-A')[$Kind]
+                    (New-FakeFilterSet -Name 'Rule-B')[$Kind]) } }
+        { Get-NRInventory -Command $extra } |
+            Should-Throw '*filter count differs*'
+        $wrong = $base + @{ Filters = { param($Kind, $Store)
+                @((New-FakeFilterSet -Name 'Rule-B')[$Kind]) } }
+        { Get-NRInventory -Command $wrong } |
+            Should-Throw '*missing*filter for rule*'
+    }
+    It 'returns no HNS networks when the cmdlet is absent' {
+        if (-not (Get-Command Get-HnsNetwork -ErrorAction Ignore)) {
+            @(& (Get-NRDefaultCommandTable).HnsNetworks).Count | Should-Be 0
+        }
     }
 }

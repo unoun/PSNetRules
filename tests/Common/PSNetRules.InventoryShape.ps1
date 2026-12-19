@@ -18,8 +18,10 @@
 # Shape summary:
 #   inventory: hashtable with exactly the keys capturedAt (ISO 8601 string),
 #     osBuild (non-empty string), rules / systemDefaults (raw rule arrays),
-#     profiles, activeProfiles, nrpt, dynamicKeywords, externalRules,
-#     packages (arrays).
+#     profiles, activeProfiles, nrpt, dynamicKeywords, externalRules
+#     (arrays), interfaces / services / hnsNetworks (string arrays of
+#     existing names garbage signals check against; empty = unknown),
+#     packages (array).
 #   raw rule: hashtable with exactly the keys name, displayName, group,
 #     enabled, direction, action, profile, owner, program, package,
 #     protocol, localPort, remotePort, remoteAddress, interfaceAlias,
@@ -185,13 +187,14 @@ function Test-NRInventoryShape {
     param([Parameter(Mandatory)] [AllowNull()] [object] $Inventory)
     $key = 'capturedAt', 'osBuild', 'rules', 'systemDefaults', 'profiles',
         'activeProfiles', 'nrpt', 'dynamicKeywords', 'externalRules',
-        'packages'
+        'interfaces', 'services', 'hnsNetworks', 'packages'
     $kind = @{
         capturedAt = 'nonEmptyString'; osBuild = 'nonEmptyString'
         rules = 'array'; systemDefaults = 'array'; profiles = 'array'
         activeProfiles = 'array'
         nrpt = 'array'; dynamicKeywords = 'array'; externalRules = 'array'
-        packages = 'array'
+        interfaces = 'stringArray'; services = 'stringArray'
+        hnsNetworks = 'stringArray'; packages = 'array'
     }
     $violation = [System.Collections.Generic.List[string]]::new()
     $shapeViolation = Get-NRShapeViolation -Value $Inventory -Path 'inventory' `

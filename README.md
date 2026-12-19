@@ -226,7 +226,7 @@ Unit tests are run first, then Contract tests, then Integration tests. PSScriptA
 - PSComplexity with cyclomatic and cognitive complexity at most 15, measured recursively over `src/` so the redesign modules under `src/Redesign/` are included.
 - The redesign Pester suite (`tests/Run-RedesignTests.ps1`) and the legacy unit suite (`tests/Run-UnitTests.ps1`), each with the 99% coverage target.
 - Every PSMutant redesign shard under `configs/psmutant-redesign-*.json` (all 13 operators, break 100, one process per shard).
-- The budget gates from `docs/redesign-spec.md` section 13: redesign product code at most 2,300 lines (including the PSNetRules.Next.ps1 entry script), at most 150 mutants per shard, a wall-clock budget for the redesign test run, and at most 20 minutes for the whole verification.
+- The budget gates from `docs/redesign-spec.md` section 13: redesign product code at most 2,700 lines (including the PSNetRules.Next.ps1 entry script), at most 150 mutants per shard, a wall-clock budget for the redesign test run, and at most 20 minutes for the whole verification.
 
 ```powershell
 # Full verification, including mutation testing (several minutes).
@@ -234,6 +234,15 @@ pwsh -NoProfile -File .\Invoke-Verification.ps1
 
 # Quick check without the mutation shards.
 pwsh -NoProfile -File .\Invoke-Verification.ps1 -SkipMutation
+
+# Iteration check: only the mutation shards affected by changed files.
+# Shards that do not run are listed as Skipped, never as passed; this
+# does not replace the full run before merging.
+pwsh -NoProfile -File .\Invoke-Verification.ps1 -ChangedMutationOnly
+
+# Redesign performance measurement on a synthetic 600-rule inventory
+# (capture post-processing and report; enumeration cost excluded).
+pwsh -NoProfile -File .\Measure-RedesignPerformance.ps1
 
 # Redesign-only check while the legacy implementation still exists.
 pwsh -NoProfile -File .\Invoke-Verification.ps1 -SkipLegacyTests

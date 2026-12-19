@@ -82,7 +82,8 @@ Describe 'Get-NRGarbage package signals' {
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($cap, $gone, $old) $packages) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
         @($items.Signal | Sort-Object) |
-            Should-BeCollection @('package-family-missing', 'package-missing', 'package-version-old')
+            Should-BeCollection @('generation-duplicate', 'package-family-missing',
+                'package-missing', 'package-version-old')
     }
     It 'does not flag installed capability rules with SID-suffixed names' {
         $user = 'S-1-5-21-3060133473-1990824124-3245160750-1001'
@@ -329,5 +330,80 @@ Describe 'Get-NRGarbage version fallback and default checks' {
                 -OwnerExists $script:missing)
         @($items.Signal | Sort-Object) |
             Should-BeCollection @('owner-missing', 'program-missing')
+    }
+}
+
+Describe 'Get-NRGarbage package generation signals' {
+    It 'flags group version mismatch and generation duplicates' {
+        $cap = New-Rule @{ name = 'Contoso.App_abcS-1-5-18-Out-Allow-AllCapabilities'
+            class = 'capability'; templateKey = 't1'; direction = 'Outbound'
+            packageFamily = 'Contoso.App_abc'
+            group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
+            fields = [ordered]@{ Name = 'cap'; Protocol = 'TCP' } }
+        $guid = New-Rule @{ name = '{A}'; class = 'guid-package'; templateKey = 't2'
+            direction = 'Outbound'; packageFamily = 'Contoso.App'
+            group = '@{Contoso.App_2.0.0.0_x64__abc?ms-resource://x}'
+            fields = [ordered]@{ Name = '{A}'; Protocol = 'UDP' } }
+        $package = @([pscustomobject]@{ name = 'Contoso.App'
+                familyName = 'Contoso.App_abc'; version = '2.0.0.0' })
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($cap, $guid) $package) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        @($items.Signal | Sort-Object) |
+            Should-BeCollection @('generation-duplicate', 'group-version-mismatch')
+    }
+    It 'does not flag matching group version or other-direction generations' {
+        $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
+            direction = 'Inbound'; packageFamily = 'Contoso.App_abc'
+            group = '@{Contoso.App_2.0.0.0_x64__abc?ms-resource://x}'
+            fields = [ordered]@{ Name = 'cap'; Protocol = 'TCP' } }
+        $guid = New-Rule @{ name = '{A}'; class = 'guid-package'; templateKey = 't2'
+            direction = 'Outbound'; packageFamily = 'Contoso.App'
+            group = '@{Contoso.App_2.0.0.0_x64__abc?ms-resource://x}'
+            fields = [ordered]@{ Name = '{A}'; Protocol = 'UDP' } }
+        $package = @([pscustomobject]@{ name = 'Contoso.App'
+                familyName = 'Contoso.App_abc'; version = '2.0.0.0' })
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($cap, $guid) $package) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+}
+Describe 'Get-NRGarbage existence inventories' {
+    It 'flags missing HNS network and inbox service from the snapshot' {
+        $hns = New-Rule @{ name = 'HNS Container Networking - DNS - {11111111-2222-3333-4444-555555555555} - 0'
+            class = 'hns'; templateKey = 't1'; interfaceAlias = 'vEthernet (WSL)'
+            fields = [ordered]@{ Name = 'hns'; Protocol = 'UDP' } }
+        $inbox = New-Rule @{ name = 'Inbox1'; class = 'inbox'; templateKey = 't2'
+            service = 'GoneService'
+            fields = [ordered]@{ Name = 'Inbox1'; Protocol = 'TCP' } }
+        $snapshot = New-Snapshot @($hns, $inbox)
+        $snapshot.interfaces = @('vEthernet (WSL)')
+        $snapshot.services = @('OtherService')
+        $snapshot.hnsNetworks = @('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
+        $items = @(Get-NRGarbage -Snapshot $snapshot `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        @($items.Signal | Sort-Object) |
+            Should-BeCollection @('hns-network-missing', 'service-missing')
+        @($items | Where-Object Signal -eq 'service-missing')[0].Command |
+            Should-Be ''
+        @($items | Where-Object Signal -eq 'hns-network-missing')[0].Confidence |
+            Should-Be 'medium'
+        @($items | Where-Object Signal -eq 'service-missing')[0].Confidence |
+            Should-Be 'low'
+    }
+    It 'stays silent when inventories are unknown or contain the names' {
+        $hns = New-Rule @{ name = 'HNS Container Networking - DNS - {11111111-2222-3333-4444-555555555555} - 0'
+            class = 'hns'; templateKey = 't1'
+            fields = [ordered]@{ Name = 'hns'; Protocol = 'UDP' } }
+        $inbox = New-Rule @{ name = 'Inbox1'; class = 'inbox'; templateKey = 't2'
+            service = 'Svc'; fields = [ordered]@{ Name = 'Inbox1'; Protocol = 'TCP' } }
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($hns, $inbox)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+        $snapshot = New-Snapshot @($hns, $inbox)
+        $snapshot.services = @('Svc')
+        $snapshot.hnsNetworks = @('11111111-2222-3333-4444-555555555555')
+        @(Get-NRGarbage -Snapshot $snapshot `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
     }
 }

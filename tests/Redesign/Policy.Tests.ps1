@@ -155,3 +155,49 @@ Describe 'Get-NRDisposition' {
         $result.Evaluated.Count | Should-Be 4
     }
 }
+
+Describe 'Get-NRUnreachablePolicy implication' {
+    It 'flags policies shadowed by a universal or literal regex' {
+        $policy = @(
+            @{ id = 'all'; match = @{ nameRegex = '.*' }; disposition = 'ignore' }
+            @{ id = 'later'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('later')
+        $policy = @(
+            @{ id = 'prefix'; match = @{ nameRegex = '^Contoso' }; disposition = 'ignore' }
+            @{ id = 'later'; match = @{ nameRegex = '^Contoso\.App' }; disposition = 'report' }
+            @{ id = 'other'; match = @{ nameRegex = '^Other' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('later')
+    }
+    It 'flags policies covered by both boolean values' {
+        $policy = @(
+            @{ id = 'on'; match = @{ enabled = $true; direction = 'Inbound' }; disposition = 'ignore' }
+            @{ id = 'off'; match = @{ enabled = $false; direction = 'Inbound' }; disposition = 'ignore' }
+            @{ id = 'later'; match = @{ direction = 'Inbound' }; disposition = 'report' }
+            @{ id = 'out'; match = @{ direction = 'Outbound' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('later')
+    }
+    It 'does not claim unreachability it cannot prove' {
+        $policy = @(
+            @{ id = 'a'; match = @{ nameRegex = 'Foo|Bar' }; disposition = 'ignore' }
+            @{ id = 'b'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
+            @{ id = 'c'; match = @{ direction = 'Inbound' }; disposition = 'ignore' }
+            @{ id = 'd'; match = @{ direction = 'Outbound' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
+        $policy = @(
+            @{ id = 'a'; match = @{ direction = 'bound' }; disposition = 'ignore' }
+            @{ id = 'b'; match = @{ direction = 'Inbound' }; disposition = 'report' }
+            @{ id = 'c'; match = @{ enabled = $true }; disposition = 'ignore' }
+            @{ id = 'd'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
+        $policy = @(
+            @{ id = 'a'; match = @{ nameRegex = 'Contoso$' }; disposition = 'ignore' }
+            @{ id = 'b'; match = @{ nameRegex = 'Contoso' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('b')
+    }
+}

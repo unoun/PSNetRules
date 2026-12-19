@@ -1,17 +1,13 @@
 # Classification policy: ordered match/disposition data (spec section 3).
 # The bundled defaults are referenced, never copied into the config
 Set-StrictMode -Version Latest
-
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Predicate.psm1') -DisableNameChecking
-
 $script:NRDispositions = @('ignore', 'deviation', 'manage', 'report')
 $script:NRBaselines = @('systemDefaults')
-
 function ConvertTo-NRPolicy {
     # Boundary conversion from parsed JSON to the internal invariant shape:
     # hashtable with id/match/disposition and optional baseline.
-    [CmdletBinding()]
-    [OutputType([hashtable])]
+    [CmdletBinding()] [OutputType([hashtable])]
     param([Parameter(Mandatory)] [object] $InputObject)
     $match = @{}
     foreach ($property in $InputObject.match.PSObject.Properties) {
@@ -28,10 +24,8 @@ function ConvertTo-NRPolicy {
     }
     $policy
 }
-
 function Read-NRPolicyFile {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Path)
+    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
     $parsed = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
     $policies = foreach ($item in @($parsed.policies)) {
         ConvertTo-NRPolicy -InputObject $item
@@ -45,17 +39,13 @@ function Read-NRPolicyFile {
         DisabledDefaultIds = $disabled
     }
 }
-
 function Get-NRDefaultPolicy {
-    [CmdletBinding()]
-    param()
+    [CmdletBinding()] param()
     $path = Join-Path $PSScriptRoot 'default-policies.json'
     (Read-NRPolicyFile -Path $path).Policies
 }
-
 function Merge-NRPolicy {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $UserPolicy,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $DefaultPolicy,
         [AllowEmptyCollection()] [array] $DisabledDefaultId = @()
@@ -68,13 +58,11 @@ function Merge-NRPolicy {
     }
     @($UserPolicy) + @($keptDefaults)
 }
-
 function Test-NRPolicySet {
     # Returns validation error strings; empty means valid. Covers unknown
     # predicate fields, invalid regexes, duplicate ids, unknown dispositions
     # and baselines, and disabled ids that name no default.
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
         [AllowEmptyCollection()] [array] $DefaultPolicy = @(),
         [AllowEmptyCollection()] [array] $DisabledDefaultId = @()
@@ -103,33 +91,70 @@ function Test-NRPolicySet {
     }
     $errors.ToArray()
 }
-
+function Test-NRConditionImplied {
+    # Whether matching the later condition guarantees matching the
+    # earlier one, for the cases decidable without a regex solver:
+    # identical values, a universal earlier regex, an earlier literal
+    # regex contained in the later pattern, and anchored literal
+    # prefixes. Anything else is treated as not implied, so the
+    # warning never claims unreachability it cannot prove.
+    [CmdletBinding()] [OutputType([bool])]
+    param([Parameter(Mandatory)] [string] $Field,
+        [AllowNull()] [object] $Earlier, [AllowNull()] [object] $Later)
+    if ($Earlier -eq $Later) { $true; return }
+    if ($Field -notlike '*Regex') { $false; return }
+    $earlierText = [string]$Earlier; $laterText = [string]$Later
+    if ($earlierText -in '.*', '^.*$', '^', '') { $true; return }
+    $literal = $earlierText -replace '^\^', '' -replace '\$$', ''
+    if ($literal -match '^[A-Za-z0-9 _./\\:-]+$' -and
+        $laterText.Contains($literal)) { $true; return }
+    $false
+}
+function Get-NRPolicyShadow {
+    # How an earlier policy relates to a later one: 'shadow' when it
+    # always wins, the boolean field name when it covers one side of a
+    # split the later policy leaves open, or $null.
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Earlier,
+        [Parameter(Mandatory)] [hashtable] $Later)
+    $splitField = $null
+    foreach ($field in $Earlier.match.Keys) {
+        $laterValue = $Later.match[$field]
+        if (Test-NRConditionImplied -Field $field `
+                -Earlier $Earlier.match[$field] -Later $laterValue) { continue }
+        if ($null -eq $laterValue -and $Earlier.match[$field] -is [bool] -and
+            -not $splitField) { $splitField = $field; continue }
+        return $null
+    }
+    if ($splitField) { $splitField } else { 'shadow' }
+}
 function Get-NRUnreachablePolicy {
-    # A policy is unreachable when an earlier policy's conditions are a
-    # subset of its own: whenever the later one matches, the earlier wins.
+    # A policy is unreachable when an earlier policy always wins over
+    # it, or when two earlier policies split a boolean field both ways
+    # with otherwise-implied conditions, covering every later match.
     [CmdletBinding()]
     [OutputType([array])]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy)
     $unreachable = [System.Collections.Generic.List[string]]::new()
     for ($later = 1; $later -lt $Policy.Count; $later++) {
+        $coveredBoolean = @{}
         for ($earlier = 0; $earlier -lt $later; $earlier++) {
-            $shadowed = $true
-            foreach ($field in $Policy[$earlier].match.Keys) {
-                if ($Policy[$later].match[$field] -ne $Policy[$earlier].match[$field]) {
-                    $shadowed = $false
+            $shadow = Get-NRPolicyShadow -Earlier $Policy[$earlier] -Later $Policy[$later]
+            if ($shadow -eq 'shadow') { $unreachable.Add($Policy[$later].id) }
+            elseif ($shadow) {
+                $coveredBoolean["$shadow=$($Policy[$earlier].match[$shadow])"] = $true
+                if ($coveredBoolean["$shadow=True"] -and
+                    $coveredBoolean["$shadow=False"]) {
+                    $unreachable.Add($Policy[$later].id)
                 }
             }
-            if ($shadowed) { $unreachable.Add($Policy[$later].id) }
         }
     }
     @($unreachable | Select-Object -Unique)
 }
-
 function Get-NRDisposition {
     # First matching policy wins; no match means report. The result carries
     # per-policy verdicts up to the match so explain can show its work.
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
         [switch] $Explain
@@ -161,6 +186,5 @@ function Get-NRDisposition {
         Evaluated   = $evaluated.ToArray()
     }
 }
-
 Export-ModuleMember -Function Read-NRPolicyFile, Get-NRDefaultPolicy, Merge-NRPolicy,
     Test-NRPolicySet, Get-NRUnreachablePolicy, Get-NRDisposition

@@ -7,9 +7,7 @@
 # management.
 #
 Set-StrictMode -Version Latest
-
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking
-
 $script:NRFilterSpecs = [ordered]@{
     address     = 'Get-NetFirewallAddressFilter'
     port        = 'Get-NetFirewallPortFilter'
@@ -17,10 +15,8 @@ $script:NRFilterSpecs = [ordered]@{
     service     = 'Get-NetFirewallServiceFilter'
     interface   = 'Get-NetFirewallInterfaceFilter'
 }
-
 function ConvertTo-NRStringArray {
-    [CmdletBinding()]
-    [OutputType([System.Array])]
+    [CmdletBinding()] [OutputType([System.Array])]
     param([AllowNull()] [object] $Value)
     # The comma keeps the result an array even for zero or one element, so
     # the inventory shape (tests/Common/PSNetRules.InventoryShape.ps1) does
@@ -28,10 +24,8 @@ function ConvertTo-NRStringArray {
     if ($null -eq $Value) { , @(); return }
     , @($Value | ForEach-Object { [string]$_ })
 }
-
 function ConvertTo-NRRawRule {
-    [CmdletBinding()]
-    [OutputType([hashtable])]
+    [CmdletBinding()] [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)] [object] $Rule,
         [Parameter(Mandatory)] [hashtable] $Filter
@@ -62,19 +56,28 @@ function ConvertTo-NRRawRule {
         fields         = $fields
     }
 }
-
 function Get-NRStoreRule {
-    [CmdletBinding()]
-    param(
+    # Completeness: enumeration during an OS-side change can return a
+    # rule without its filters, or filters without their rule. Either
+    # way the capture would silently mix two states, so it fails here
+    # instead of writing a snapshot; the next capture self-heals.
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Command,
         [Parameter(Mandatory)] [string] $PolicyStore
     )
     $rules = @(& $Command.Rules $PolicyStore)
+    $names = @($rules | ForEach-Object { [string]$_.Name })
+    if (@($names | Select-Object -Unique).Count -ne $names.Count) {
+        throw "Capture incomplete: duplicate rule names in $PolicyStore."
+    }
     $filters = @{}
     foreach ($kind in $script:NRFilterSpecs.Keys) {
         $index = @{}
         foreach ($item in @(& $Command.Filters $kind $PolicyStore)) {
             $index[[string]$item.InstanceID] = $item
+        }
+        if ($index.Count -ne $rules.Count) {
+            throw "Capture incomplete: $kind filter count differs from rule count in $PolicyStore."
         }
         $filters[$kind] = $index
     }
@@ -82,14 +85,15 @@ function Get-NRStoreRule {
         $filter = @{}
         foreach ($kind in $script:NRFilterSpecs.Keys) {
             $filter[$kind] = $filters[$kind][[string]$rule.Name]
+            if (-not $filter[$kind]) {
+                throw "Capture incomplete: missing $kind filter for rule '$($rule.Name)' in $PolicyStore."
+            }
         }
         ConvertTo-NRRawRule -Rule $rule -Filter $filter
     }
 }
-
 function Get-NRDefaultCommandTable {
-    [CmdletBinding()]
-    [OutputType([hashtable])]
+    [CmdletBinding()] [OutputType([hashtable])]
     param()
     @{
         Rules           = { param($Store) Get-NetFirewallRule -PolicyStore $Store -All -ErrorAction Stop }
@@ -104,13 +108,18 @@ function Get-NRDefaultCommandTable {
         Packages        = { Get-AppxPackage -AllUsers -ErrorAction Stop }
         ActiveRules     = { Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop }
         OsBuild         = { [string](Get-CimInstance Win32_OperatingSystem).BuildNumber }
+        Interfaces      = { Get-NetAdapter -ErrorAction Stop | ForEach-Object { $_.Name } }
+        Services        = { Get-Service -ErrorAction Stop | ForEach-Object { $_.Name } }
+        HnsNetworks     = {
+            if (Get-Command Get-HnsNetwork -ErrorAction Ignore) {
+                Get-HnsNetwork -ErrorAction Stop | ForEach-Object { [string]$_.Id }
+            }
+        }
     }
 }
-
 function Get-NRExternalRule {
     # enumeration only: no filters. Managed nowhere, reported always.
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [hashtable] $Command)
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Command)
     if (-not $Command.ContainsKey('ActiveRules')) { return }
     foreach ($rule in @(& $Command.ActiveRules)) {
         $source = [string]$rule.PolicyStoreSourceType
@@ -125,10 +134,18 @@ function Get-NRExternalRule {
         }
     }
 }
-
+function Get-NRInventoryName {
+    # Optional name inventories (interfaces, services, HNS networks)
+    # that garbage signals check existence against. A command table
+    # without the key means unknown, represented as an empty list.
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Command,
+        [Parameter(Mandatory)] [string] $Key)
+    if ($Command.ContainsKey($Key)) {
+        & $Command.$Key | ForEach-Object { [string]$_ }
+    }
+}
 function Get-NRInventory {
-    [CmdletBinding()]
-    [OutputType([hashtable])]
+    [CmdletBinding()] [OutputType([hashtable])]
     param(
         [hashtable] $Command = (Get-NRDefaultCommandTable),
         [string] $CapturedAt = [DateTimeOffset]::Now.ToString('o')
@@ -148,6 +165,9 @@ function Get-NRInventory {
         dynamicKeywords = @(& $Command.DynamicKeywords | ForEach-Object {
                 ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source $_ })
         externalRules   = @(Get-NRExternalRule -Command $Command)
+        interfaces      = @(Get-NRInventoryName -Command $Command -Key Interfaces)
+        services        = @(Get-NRInventoryName -Command $Command -Key Services)
+        hnsNetworks     = @(Get-NRInventoryName -Command $Command -Key HnsNetworks)
         packages        = @(& $Command.Packages | ForEach-Object {
                 @{
                     name       = [string]$_.Name
@@ -158,5 +178,4 @@ function Get-NRInventory {
             })
     }
 }
-
 Export-ModuleMember -Function ConvertTo-NRRawRule, Get-NRDefaultCommandTable, Get-NRInventory

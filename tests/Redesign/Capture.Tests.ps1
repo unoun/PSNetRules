@@ -329,3 +329,16 @@ Describe 'external rules in snapshot' {
         @($record.externalKeys) | Should-BeCollection @('GroupPolicy||GPO|Inbound')
     }
 }
+
+Describe 'snapshot existence inventories' {
+    It 'carries interfaces, services, and HNS networks into the snapshot' {
+        $inventory = New-Inventory @(New-RawRule) @(New-RawRule)
+        $inventory.interfaces = @('Wi-Fi')
+        $inventory.services = @('Svc')
+        $inventory.hnsNetworks = @('11111111-2222-3333-4444-555555555555')
+        $snapshot = Get-NRSnapshot -Inventory $inventory -Policy $script:policies -FullCheck $false
+        $snapshot.interfaces | Should-BeCollection @('Wi-Fi')
+        $snapshot.services | Should-BeCollection @('Svc')
+        $snapshot.hnsNetworks.Count | Should-Be 1
+    }
+}

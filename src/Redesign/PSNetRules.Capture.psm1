@@ -1,11 +1,9 @@
 # Capture post-processing (spec sections 2, 4, 7, 8): normalize an
 # enumerated inventory into rule records, classify them, apply policy,
 Set-StrictMode -Version Latest
-
 foreach ($moduleName in 'Config', 'Classify', 'Template', 'Policy', 'Records') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
-
 $script:NRSnapshotSchemaVersion = 1
 $script:NRCapabilitySuffix = '-(In|Out)-Allow-(AllCapabilities|ServerCapability)$'
 # Store/CIM bookkeeping, not rule content. The PersistentStore copy of an
@@ -17,18 +15,14 @@ $script:NRStoreMetadataField = @(
     'PSComputerName', 'CimClass', 'CimInstanceProperties', 'CimSystemProperties'
 )
 $script:NRResourceRefPattern = '^@\{(?<full>[^_]+)_[^?]+\?'
-
 function Get-NRHash {
-    [CmdletBinding()]
-    [OutputType([string])]
+    [CmdletBinding()] [OutputType([string])]
     param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Text)
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
     [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 }
-
 function Get-NRPackageFamily {
-    [CmdletBinding()]
-    [OutputType([string])]
+    [CmdletBinding()] [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Raw)
     if ($Raw.name -match $script:NRCapabilitySuffix) {
         # Capability names are <family><owner SID>-In/Out-Allow-...;
@@ -47,10 +41,8 @@ function Get-NRPackageFamily {
     }
     ''
 }
-
 function ConvertTo-NRRuleRecord {
-    [CmdletBinding()]
-    [OutputType([hashtable])]
+    [CmdletBinding()] [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)] [hashtable] $Raw,
         [Parameter(Mandatory)] [bool] $InSystemDefaults
@@ -85,10 +77,8 @@ function ConvertTo-NRRuleRecord {
     $record.fieldsHash = Get-NRHash -Text ($fieldText -join "`n")
     $record
 }
-
 function Get-NRDeviation {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [hashtable] $Baseline,
         [Parameter(Mandatory)] [bool] $Full
@@ -108,10 +98,8 @@ function Get-NRDeviation {
         ChangedFields  = $changedFields
     }
 }
-
 function Test-NRFullCheckDue {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [AllowNull()] [object] $Summary,
         [Parameter(Mandatory)] [string] $OsBuild,
         [Parameter(Mandatory)] [string] $PolicyHash,
@@ -136,20 +124,10 @@ function Test-NRFullCheckDue {
     }
     [pscustomobject]@{ Due = $reasons.Count -gt 0; Reasons = $reasons.ToArray() }
 }
-
 function Get-NRTemplateSummary {
-    [CmdletBinding()]
-    [OutputType([hashtable])]
+    [CmdletBinding()] [OutputType([hashtable])]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] $Records)
-    $Records = @($Records)
-    $byTemplate = @{}
-    for ($index = 0; $index -lt $Records.Count; $index++) {
-        $record = $Records[$index]
-        if (-not $byTemplate.ContainsKey($record.templateKey)) {
-            $byTemplate[$record.templateKey] = [System.Collections.Generic.List[object]]::new()
-        }
-        $byTemplate[$record.templateKey].Add($record)
-    }
+    $byTemplate = Get-NRGroupByKey -Rules $Records -KeyOf { param($Rule) $Rule.templateKey }
     foreach ($key in $byTemplate.Keys) {
         $group = $byTemplate[$key]
         $hashes = @($group | ForEach-Object { $_.fieldsHash } | Sort-Object)
@@ -161,10 +139,8 @@ function Get-NRTemplateSummary {
         }
     }
 }
-
 function Get-NRSnapshot {
-    [CmdletBinding()]
-    [OutputType([hashtable])]
+    [CmdletBinding()] [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)] [hashtable] $Inventory,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
@@ -215,19 +191,21 @@ function Get-NRSnapshot {
         dynamicKeywords = @($Inventory.dynamicKeywords)
         packages        = @($Inventory.packages)
         externalRules   = @(if ($Inventory.ContainsKey('externalRules')) { $Inventory.externalRules })
+        interfaces      = @(if ($Inventory.ContainsKey('interfaces')) { $Inventory.interfaces })
+        services        = @(if ($Inventory.ContainsKey('services')) { $Inventory.services })
+        hnsNetworks     = @(if ($Inventory.ContainsKey('hnsNetworks')) { $Inventory.hnsNetworks })
     }
 }
-
 function Invoke-NRCapture {
     # are deliberately not done here.
-    [CmdletBinding(SupportsShouldProcess)]
-    param(
+    [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [hashtable] $Inventory,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
         [Parameter(Mandatory)] [object] $ConfigPath,
         [AllowEmptyString()] [string] $DeclarationHash = '',
         [bool] $ManualFullCheck = $false,
-        [AllowEmptyCollection()] [array] $DeclaredDeviation = @()
+        [AllowEmptyCollection()] [array] $DeclaredDeviation = @(),
+        [int] $FullCheckIntervalDays = 30
     )
     $policyHash = Get-NRHash -Text ($Policy | ConvertTo-Json -Compress -Depth 8)
     $summary = Get-NRRecordSummary -Record @(Read-NRRecord -Path $ConfigPath.Records)
@@ -239,12 +217,15 @@ function Invoke-NRCapture {
     $decision = Test-NRFullCheckDue -Summary $summary -OsBuild $Inventory.osBuild `
         -PolicyHash $policyHash -DeclarationHash $DeclarationHash `
         -Now ([DateTimeOffset]::Parse($Inventory.capturedAt)) `
-        -Manual $ManualFullCheck -UndeclaredEnabledDeviation $undeclared
+        -Manual $ManualFullCheck -UndeclaredEnabledDeviation $undeclared `
+        -IntervalDays $FullCheckIntervalDays
     $snapshot = $quick
     if ($decision.Due) {
         $snapshot = Get-NRSnapshot -Inventory $Inventory -Policy $Policy -FullCheck $true
     }
     $snapshot.previousExternalKeys = $summary.LastExternalKeys
+    $snapshot.previousClassCounts = $summary.LastClassCounts
+    $snapshot.previousBaselineHash = $summary.LastBaselineHash
     $snapshot.policyHash = $policyHash
     $snapshot.declarationHash = $DeclarationHash
     if ($PSCmdlet.ShouldProcess($ConfigPath.ConfigDir, 'Write snapshot and append record')) {
@@ -271,6 +252,5 @@ function Invoke-NRCapture {
         FullCheck = $decision
     }
 }
-
 Export-ModuleMember -Function Get-NRHash, Get-NRPackageFamily, ConvertTo-NRRuleRecord,
     Get-NRDeviation, Test-NRFullCheckDue, Get-NRSnapshot, Invoke-NRCapture

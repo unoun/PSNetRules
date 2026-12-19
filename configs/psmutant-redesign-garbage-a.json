@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
+  "_comment": "Redesign shard for PSNetRules.Garbage.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "coveredLinesOnly": true,
+  "mutate": [
+    "src/Redesign/PSNetRules.Garbage.psm1"
+  ],
+  "reportPath": "reports/ps-mutation-redesign-garbage-a.json",
+  "sandboxSubtrees": [
+    "src",
+    "tests"
+  ],
+  "tests": {
+    "src/Redesign/PSNetRules.Garbage.psm1": [
+      "tests/Redesign/Garbage.Tests.ps1"
+    ]
+  },
+  "thresholds": {
+    "high": 85,
+    "low": 70,
+    "break": 100
+  },
+  "operators": [
+    "BinaryOperator",
+    "BooleanLiteral",
+    "NumberLiteral",
+    "NegationRemoval",
+    "ReturnValue",
+    "NumberBoundary"
+  ],
+  "equivalents": {
+    "src/Redesign/PSNetRules.Garbage.psm1:75:1 -> 0": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way.",
+    "src/Redesign/PSNetRules.Garbage.psm1:91:1 -> 0": "A one-instance template group has itself as newest, so no superseded item is produced either way."
+  }
+}

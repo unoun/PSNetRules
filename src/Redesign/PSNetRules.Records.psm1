@@ -1,13 +1,11 @@
 # Append-only capture records (spec section 8). State such as first-seen /
 # last-seen and the last full check is derived by replaying records.
 Set-StrictMode -Version Latest
-
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking
 $script:NRRecordSchemaVersion = 1
 $script:NRKnownRecordTypes = @('capture', 'summary')
-
 function Add-NRRecord {
-    [CmdletBinding(SupportsShouldProcess)]
-    param(
+    [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [string] $Path,
         [Parameter(Mandatory)] [hashtable] $Record
     )
@@ -19,10 +17,8 @@ function Add-NRRecord {
             [System.Text.UTF8Encoding]::new($false))
     }
 }
-
 function Read-NRRecord {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Path)
+    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
     if (-not (Test-Path -LiteralPath $Path)) { return }
     foreach ($line in Get-Content -LiteralPath $Path -ErrorAction Stop) {
         if (-not $line.Trim()) { continue }
@@ -31,12 +27,10 @@ function Read-NRRecord {
         $parsed
     }
 }
-
 function Merge-NRTemplateRecord {
     # Records are chronological: first occurrence sets FirstSeen, each
     # later occurrence moves LastSeen/Count/Class forward.
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Templates,
         [Parameter(Mandatory)] [object] $Template,
         [Parameter(Mandatory)] [string] $Timestamp
@@ -54,10 +48,8 @@ function Merge-NRTemplateRecord {
     $Templates[$Template.key].Count = $Template.count
     $Templates[$Template.key].Class = $Template.class
 }
-
 function Update-NRLastValue {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Last,
         [Parameter(Mandatory)] [object] $Item
     )
@@ -75,17 +67,18 @@ function Update-NRLastValue {
     }
     if ($Item.PSObject.Properties['externalKeys'] -and
         $null -ne $Item.externalKeys) { $Last.ExternalKeys = @($Item.externalKeys) }
+    if ($Item.PSObject.Properties['classCounts'] -and $Item.classCounts) {
+        $Last.ClassCounts = $Item.classCounts
+    }
 }
-
 function Get-NRRecordSummary {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
+    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
     $templates = @{}
     $last = @{ FullCheck = $null; OsBuild = $null; PolicyHash = $null
         DeclarationHash = $null; BaselineHash = $null; Timestamp = $null
         # $null: no capture has recorded external keys yet; report
         # treats that as a first capture and flags nothing as new.
-        ExternalKeys = $null }
+        ExternalKeys = $null; ClassCounts = $null }
     foreach ($item in $Record) {
         Update-NRLastValue -Last $last -Item $item
         foreach ($template in @($item.templates)) {
@@ -98,13 +91,11 @@ function Get-NRRecordSummary {
         LastOsBuild = $last.OsBuild; LastPolicyHash = $last.PolicyHash
         LastDeclarationHash = $last.DeclarationHash
         LastBaselineHash = $last.BaselineHash; LastTimestamp = $last.Timestamp
-        LastExternalKeys = $last.ExternalKeys
+        LastExternalKeys = $last.ExternalKeys; LastClassCounts = $last.ClassCounts
     }
 }
-
 function ConvertTo-NRSummaryRecord {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [object] $Summary)
+    [CmdletBinding()] param([Parameter(Mandatory)] [object] $Summary)
     [ordered]@{
         schemaVersion = $script:NRRecordSchemaVersion; type = 'summary'
         timestamp = $Summary.LastTimestamp; osBuild = $Summary.LastOsBuild
@@ -113,20 +104,19 @@ function ConvertTo-NRSummaryRecord {
         declarationHash = $Summary.LastDeclarationHash
         baselineHash = $Summary.LastBaselineHash
         externalKeys = $Summary.LastExternalKeys
+        classCounts = $Summary.LastClassCounts
         templates = @($Summary.Templates.Values | Sort-Object Key | ForEach-Object {
                 [ordered]@{ key = $_.Key; class = $_.Class; count = $_.Count
                     firstSeen = $_.FirstSeen; lastSeen = $_.LastSeen } })
     }
 }
-
 function Invoke-NRRecordCompaction {
     # Fold old capture records into one summary record, keeping the most
     # recent captures verbatim. The summary carries everything
     # Get-NRRecordSummary derives, including templates that no longer
     # appear, so derivation is unchanged by compaction. Unknown record
     # types are preserved verbatim. A threshold of 0 disables compaction.
-    [CmdletBinding(SupportsShouldProcess)]
-    param(
+    [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [string] $Path,
         [long] $ThresholdBytes = 8388608,
         [ValidateRange(0, 100000)] [int] $KeepRecent = 20
@@ -161,19 +151,11 @@ function Invoke-NRRecordCompaction {
     $lines = @($summaryRecord | ConvertTo-Json -Compress -Depth 8) +
         $unknown + @($recent | ForEach-Object { $_.Line })
     if ($PSCmdlet.ShouldProcess($Path, 'Compact records')) {
-        $directory = Split-Path -Parent $Path
-        $temp = Join-Path $directory ('.tmp-' + [guid]::NewGuid().ToString('N'))
-        try {
-            [System.IO.File]::WriteAllText($temp, ($lines -join "`n") + "`n",
-                [System.Text.UTF8Encoding]::new($false))
-            [System.IO.File]::Move($temp, $Path, $true)
-        }
-        finally { Remove-Item -LiteralPath $temp -Force -ErrorAction Ignore }
+        Write-NRAtomicFile -Path $Path -Content (($lines -join "`n") + "`n")
         $result.Compacted = $true
         $result.FoldedCount = $captures.Count - $KeepRecent
     }
     $result
 }
-
 Export-ModuleMember -Function Add-NRRecord, Read-NRRecord, Get-NRRecordSummary,
     Invoke-NRRecordCompaction

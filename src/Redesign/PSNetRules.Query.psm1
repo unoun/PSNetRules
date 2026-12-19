@@ -1,24 +1,20 @@
 # Read-only queries over the latest capture (spec sections 3.1, 14):
 # explain, validate, policy dry-run, and search.
 Set-StrictMode -Version Latest
-
 foreach ($moduleName in 'Predicate', 'Policy', 'Classify', 'Declaration') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
-
 $script:NRSearchRegexFields = @{
     name = 'nameRegex'; group = 'groupRegex'; owner = 'ownerRegex'
     program = 'programRegex'; displayName = 'displayNameRegex'
 }
 $script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'enabled')
-
 function ConvertFrom-NRSearchText {
     # Form: field=value (equality), field~regex, comma-separated, ANDed.
     # Boolean fields accept true/false. Regex values may contain commas
     # only inside a character class or group is NOT supported; keep each
     # condition comma-free.
-    [CmdletBinding()]
-    [OutputType([hashtable])]
+    [CmdletBinding()] [OutputType([hashtable])]
     param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Text)
     $match = @{}
     if (-not $Text.Trim()) { $match; return }
@@ -48,10 +44,8 @@ function ConvertFrom-NRSearchText {
     if ($errors.Count -gt 0) { throw ($errors -join '; ') }
     $match
 }
-
 function Search-NRRule {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $Match
     )
@@ -60,10 +54,8 @@ function Search-NRRule {
         if (Test-NRPredicate -Rule $rule -Match $predicate) { $rule }
     }
 }
-
 function Get-NRExplain {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
         [Parameter(Mandatory)] [object] $Declaration,
@@ -107,10 +99,8 @@ function Get-NRExplain {
         RecordTemplates   = @()
     }
 }
-
 function Test-NRConfiguration {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
         [AllowEmptyCollection()] [array] $DefaultPolicy = @(),
         [AllowEmptyCollection()] [array] $DisabledDefaultId = @(),
@@ -128,10 +118,8 @@ function Test-NRConfiguration {
         Errors = $errors; Warnings = $warnings; Valid = $errors.Count -eq 0
     }
 }
-
 function Get-NRPolicyDryRun {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy
     )
@@ -150,6 +138,5 @@ function Get-NRPolicyDryRun {
         }
     }
 }
-
 Export-ModuleMember -Function ConvertFrom-NRSearchText, Search-NRRule, Get-NRExplain,
     Test-NRConfiguration, Get-NRPolicyDryRun

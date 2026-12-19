@@ -10,6 +10,7 @@ BeforeAll {
         }
         $filter = {
             param($Kind, $Store)
+            if ($Store -ne 'PersistentStore') { return }
             $base = @{ InstanceID = 'Contoso.App_abc-Out-Allow-AllCapabilities' }
             switch ($Kind) {
                 'address' { [pscustomobject]($base + @{ LocalAddress = 'Any'; RemoteAddress = 'Any' }) }

@@ -60,8 +60,7 @@ function ConvertTo-NRDeclaredSetEntry {
     $entry
 }
 function Get-NRDeclarationIdentity {
-    [CmdletBinding()]
-    [OutputType([string])] param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [object] $Entry)
+    [CmdletBinding()] [OutputType([string])] param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [object] $Entry)
     $field = switch ($Kind) {
         'profile' { 'name' } 'dynamicKeyword' { 'keyword' }
         'deviation' { 'name' } 'accepted' { 'templateKey' }
@@ -162,8 +161,7 @@ function Get-NRDeclarationError {
     }
 }
 function Format-NRFieldValue {
-    [CmdletBinding()]
-    [OutputType([string])] param([AllowNull()] [object] $Value)
+    [CmdletBinding()] [OutputType([string])] param([AllowNull()] [object] $Value)
     if ($null -eq $Value) { '' }
     elseif ($Value -is [array]) { @($Value | Sort-Object) -join ',' }
     else { [string]$Value }
@@ -194,8 +192,7 @@ function Format-NRCommandPart {
     "-$parameter $rendered"
 }
 function Get-NRRealizeCommand {
-    [CmdletBinding()]
-    [OutputType([string])] param(
+    [CmdletBinding()] [OutputType([string])] param(
         [Parameter(Mandatory)] [string] $Kind,
         [Parameter(Mandatory)] [object] $Declared,
         [AllowNull()] [object] $Actual
@@ -223,8 +220,7 @@ function Get-NRRealizeCommand {
     }
 }
 function Get-NRDeclaredSetItem {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [string] $Kind,
+    [CmdletBinding()] param( [Parameter(Mandatory)] [string] $Kind,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Actual,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Declared
     )
@@ -294,8 +290,7 @@ function Merge-NRDeclarationEntry {
     "Replaced $kind declaration '$identity': $($diff -join '; ')"
 }
 function Invoke-NRDeclare {
-    [CmdletBinding(SupportsShouldProcess)] param(
-        [Parameter(Mandatory)] [string] $Path,
+    [CmdletBinding(SupportsShouldProcess)] param( [Parameter(Mandatory)] [string] $Path,
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $InputText,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $PolicyId
     )

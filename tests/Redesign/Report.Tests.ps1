@@ -423,3 +423,35 @@ Describe 'active profile without same name' {
             Should-Be 0
     }
 }
+
+Describe 'report summary delta' {
+    It 'summarizes outbound new, capability delta, and baseline change' {
+        $rule = New-Record @{ name = 'Out1'; class = 'guid-program'
+            disposition = 'report'; direction = 'Outbound'; deviation = $null
+            templateKey = 'guid-program|Outbound|Allow|TCP|443|Any|Any|c:\\app.exe' }
+        $snapshot = New-Snapshot @($rule)
+        $snapshot.classCounts = [ordered]@{ capability = 5 }
+        $snapshot.baselineHash = 'new'
+        $snapshot.previousClassCounts = [pscustomobject]@{ capability = 3 }
+        $snapshot.previousBaselineHash = 'old'
+        $summary = [pscustomobject]@{ Templates = @{
+                $rule.templateKey = [pscustomobject]@{
+                    FirstSeen = $snapshot.capturedAt } } }
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $summary
+        $report.Summary.delta.OutboundNew | Should-Be 1
+        $report.Summary.delta.CapabilityDelta | Should-Be 2
+        $report.Summary.delta.BaselineChanged | Should-BeTrue
+        $text = Format-NRReport $report
+        $text | Should-MatchString 'Outbound新規テンプレート: 1件'
+        $text | Should-MatchString 'capability系の増減: 2件'
+        $text | Should-MatchString 'ベースラインが前回captureから変わっています'
+    }
+    It 'claims no delta without a previous capture' {
+        $report = Get-NRReport -Snapshot (New-Snapshot @(New-Record)) `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        $report.Summary.delta.OutboundNew | Should-Be 0
+        $report.Summary.delta.CapabilityDelta | Should-BeNull
+        $report.Summary.delta.BaselineChanged | Should-BeFalse
+    }
+}

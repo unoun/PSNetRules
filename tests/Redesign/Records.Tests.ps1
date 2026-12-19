@@ -253,3 +253,15 @@ Describe 'Invoke-NRRecordCompaction boundaries' {
         $summary.LastPolicyHash | Should-BeNull
     }
 }
+
+Describe 'record summary class counts' {
+    It 'derives the last class counts for report deltas' {
+        $record = [pscustomobject]@{
+            type = 'capture'; timestamp = '2026-12-01T00:00:00+09:00'
+            osBuild = '26100'; templates = @()
+            classCounts = [pscustomobject]@{ capability = 7 }
+        }
+        $summary = Get-NRRecordSummary -Record @($record)
+        $summary.LastClassCounts.capability | Should-Be 7
+    }
+}

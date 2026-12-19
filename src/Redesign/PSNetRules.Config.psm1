@@ -1,7 +1,6 @@
 # Configuration directory resolution for the redesign (spec section 9).
 # Resolution order: explicit -ConfigDir, then XDG_CONFIG_HOME, then the
 Set-StrictMode -Version Latest
-
 $script:NRConfigFileNames = [ordered]@{
     Settings     = 'settings.json'
     Policies     = 'policies.json'
@@ -11,10 +10,8 @@ $script:NRConfigFileNames = [ordered]@{
     BackupDir    = 'backups'
     Lock         = '.lock'
 }
-
 function Resolve-NRConfigDir {
-    [CmdletBinding()]
-    [OutputType([string])]
+    [CmdletBinding()] [OutputType([string])]
     param(
         [AllowNull()] [AllowEmptyString()] [string] $ConfigDir,
         [hashtable] $Environment = @{
@@ -37,10 +34,8 @@ function Resolve-NRConfigDir {
     }
     throw 'Cannot resolve the configuration directory: pass -ConfigDir or set XDG_CONFIG_HOME or APPDATA to an absolute path.'
 }
-
 function Get-NRConfigPath {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [string] $ConfigDir
     )
     $paths = [ordered]@{ ConfigDir = $ConfigDir }
@@ -49,14 +44,12 @@ function Get-NRConfigPath {
     }
     [pscustomobject]$paths
 }
-
 function Enter-NRConfigLock {
     # Exclusive lock by keeping the lock file open with no sharing
     # (spec section 9). Holder info goes to a sidecar file because the
     # lock file itself cannot be read while held. The caller must
     # Dispose the returned stream. Read-only commands never lock.
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Path)
+    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force
     try {
         $stream = [System.IO.FileStream]::new($Path,
@@ -73,12 +66,10 @@ function Enter-NRConfigLock {
     [System.IO.File]::WriteAllText("$Path.info", $info)
     $stream
 }
-
 function Write-NRAtomicFile {
     # Temp file in the same directory plus rename, so readers never see
     # a partial file and a crash cannot truncate the previous content.
-    [CmdletBinding(SupportsShouldProcess)]
-    param(
+    [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [string] $Path,
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $Content
     )
@@ -94,38 +85,39 @@ function Write-NRAtomicFile {
         finally { Remove-Item -LiteralPath $temp -Force -ErrorAction Ignore }
     }
 }
-
-function Read-NRSettingsFile {
-    # Optional settings.json. The only setting is the records compaction
-    # threshold in bytes (default 8 MiB, 0 disables compaction). Unknown
-    # keys and non-integer or negative values are validation errors.
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Path)
-    $settings = [pscustomobject]@{
-        RecordsCompactionThresholdBytes = [long]8388608
-        Errors                          = @()
-    }
-    if (-not (Test-Path -LiteralPath $Path)) { $settings; return }
-    $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop |
-        ConvertFrom-Json
-    $errors = [System.Collections.Generic.List[string]]::new()
-    foreach ($property in $parsed.PSObject.Properties) {
-        if ($property.Name -ne 'recordsCompactionThresholdBytes') {
-            $errors.Add("settings: unknown setting '$($property.Name)'")
-            continue
-        }
-        $value = $property.Value
-        if ($value -isnot [long] -and $value -isnot [int] -or $value -lt 0) {
-            $errors.Add(
-                'settings: recordsCompactionThresholdBytes must be a ' +
-                'non-negative integer (0 disables compaction)')
-            continue
-        }
-        $settings.RecordsCompactionThresholdBytes = [long]$value
-    }
-    $settings.Errors = $errors.ToArray()
-    $settings
+$script:NRSetting = [ordered]@{
+    recordsCompactionThresholdBytes = @('RecordsCompactionThresholdBytes', 8388608)
+    backupRetentionDays = @('BackupRetentionDays', 90)
+    backupMaxCount = @('BackupMaxCount', 0); backupMinKeep = @('BackupMinKeep', 10)
+    fullCheckIntervalDays = @('FullCheckIntervalDays', 30)
 }
-
+function Read-NRSettingsFile {
+    # Optional settings.json. Every setting is a non-negative integer;
+    # 0 disables the compaction threshold, backup age, and backup count
+    # limits. Unknown keys and invalid values are validation errors.
+    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
+    $settings = [ordered]@{ Errors = @() }
+    foreach ($key in $script:NRSetting.Keys) {
+        $settings[$script:NRSetting[$key][0]] = [long]$script:NRSetting[$key][1]
+    }
+    if (Test-Path -LiteralPath $Path) {
+        $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json
+        $errors = [System.Collections.Generic.List[string]]::new()
+        foreach ($property in $parsed.PSObject.Properties) {
+            $spec = $script:NRSetting[$property.Name]
+            if (-not $spec) {
+                $errors.Add("settings: unknown setting '$($property.Name)'"); continue
+            }
+            $value = $property.Value
+            if (($value -isnot [long] -and $value -isnot [int]) -or $value -lt 0) {
+                $errors.Add("settings: $($property.Name) must be a non-negative integer")
+                continue
+            }
+            $settings[$spec[0]] = [long]$value
+        }
+        $settings.Errors = $errors.ToArray()
+    }
+    [pscustomobject]$settings
+}
 Export-ModuleMember -Function Resolve-NRConfigDir, Get-NRConfigPath,
     Enter-NRConfigLock, Write-NRAtomicFile, Read-NRSettingsFile

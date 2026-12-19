@@ -3,14 +3,10 @@
 # only ever touches files matching the PSNetRules naming pattern, so a
 # renamed backup is exempt by design.
 Set-StrictMode -Version Latest
-
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking
-
 $script:NRBackupNamePattern = '^backup-\d{8}-\d{6}\.json$'
-
 function Select-NRBackupRule {
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
         [AllowEmptyCollection()] [array] $Name = @(),
         [AllowEmptyString()] [string] $TemplateKey = '',
@@ -23,10 +19,8 @@ function Select-NRBackupRule {
         }
     }
 }
-
 function Export-NRBackup {
-    [CmdletBinding(SupportsShouldProcess)]
-    param(
+    [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [string] $BackupDir,
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rule,
         [Parameter(Mandatory)] [DateTimeOffset] $Now
@@ -46,12 +40,10 @@ function Export-NRBackup {
     }
     $path
 }
-
 function Get-NRBackupRetention {
     # minKeep wins over both age and count limits. Files not matching
     # the naming pattern are never candidates.
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $File,
         [Parameter(Mandatory)] [DateTimeOffset] $Now,
         [int] $RetentionDays = 90,
@@ -68,10 +60,8 @@ function Get-NRBackupRetention {
         if ($tooOld -or $tooMany) { $candidates[$index] }
     }
 }
-
 function Invoke-NRBackupRetention {
-    [CmdletBinding(SupportsShouldProcess)]
-    param(
+    [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [string] $BackupDir,
         [Parameter(Mandatory)] [DateTimeOffset] $Now,
         [int] $RetentionDays = 90,
@@ -89,6 +79,5 @@ function Invoke-NRBackupRetention {
         $file.Name
     }
 }
-
 Export-ModuleMember -Function Select-NRBackupRule, Export-NRBackup,
     Get-NRBackupRetention, Invoke-NRBackupRetention

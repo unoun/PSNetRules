@@ -36,12 +36,12 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/Redesign/PSNetRules.Backup.psm1:37:-not (Test-Path -LiteralPath $BackupDir) -> $true": "New-Item -Force on an existing directory is a no-op, so always creating is unobservable.",
-    "src/Redesign/PSNetRules.Backup.psm1:44:8 -> 7": "Depth 7 and 8 emit identical JSON for backup records nested at most 7 deep by construction.",
-    "src/Redesign/PSNetRules.Backup.psm1:44:8 -> 9": "Depth 8 and 9 emit identical JSON for backup records nested at most 8 deep by construction.",
-    "src/Redesign/PSNetRules.Backup.psm1:63:0 -> (-1)": "MinKeep is validated non-negative, so index -1 always satisfies index -lt MinKeep or, when MinKeep is 0, -1 -lt 0 also continues; the extra iteration never emits.",
-    "src/Redesign/PSNetRules.Backup.psm1:37:-not (Test-Path -LiteralPath $BackupDir) -> $false": "New-Item -Force on an existing directory is a no-op, so skipping or forcing creation is unobservable.",
-    "src/Redesign/PSNetRules.Backup.psm1:37:-not (Test-Path -LiteralPath $BackupDir) -> (Test-Path -LiteralPath $BackupDir)": "New-Item -Force on an existing directory is a no-op, so the guard polarity is unobservable.",
-    "src/Redesign/PSNetRules.Backup.psm1:86:$PSCmdlet.ShouldProcess($file.FullName, 'Remove expired backup') -> $true": "Remove-Item honors $WhatIfPreference itself, so forcing the guard to $true still deletes nothing under -WhatIf."
+    "src/Redesign/PSNetRules.Backup.psm1:31:-not (Test-Path -LiteralPath $BackupDir) -> $true": "New-Item -Force on an existing directory is a no-op, so always creating is unobservable.",
+    "src/Redesign/PSNetRules.Backup.psm1:38:8 -> 7": "Depth 7 and 8 emit identical JSON for backup records nested at most 7 deep by construction.",
+    "src/Redesign/PSNetRules.Backup.psm1:38:8 -> 9": "Depth 8 and 9 emit identical JSON for backup records nested at most 8 deep by construction.",
+    "src/Redesign/PSNetRules.Backup.psm1:55:0 -> (-1)": "MinKeep is validated non-negative, so index -1 always satisfies index -lt MinKeep or, when MinKeep is 0, -1 -lt 0 also continues; the extra iteration never emits.",
+    "src/Redesign/PSNetRules.Backup.psm1:31:-not (Test-Path -LiteralPath $BackupDir) -> $false": "New-Item -Force on an existing directory is a no-op, so skipping or forcing creation is unobservable.",
+    "src/Redesign/PSNetRules.Backup.psm1:31:-not (Test-Path -LiteralPath $BackupDir) -> (Test-Path -LiteralPath $BackupDir)": "New-Item -Force on an existing directory is a no-op, so the guard polarity is unobservable.",
+    "src/Redesign/PSNetRules.Backup.psm1:76:$PSCmdlet.ShouldProcess($file.FullName, 'Remove expired backup') -> $true": "Remove-Item honors $WhatIfPreference itself, so forcing the guard to $true still deletes nothing under -WhatIf."
   }
 }

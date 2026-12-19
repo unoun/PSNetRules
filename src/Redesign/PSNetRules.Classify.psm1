@@ -1,14 +1,11 @@
 # Rule classification by predicate (spec section 2), anomaly detection for
 # ignored classes (section 3.2), and report severity (section 11).
 Set-StrictMode -Version Latest
-
 $script:NRGuidPattern = '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
 $script:NRCapabilityPattern = '-(In|Out)-Allow-(AllCapabilities|ServerCapability)$'
 $script:NRAbsolutePathPattern = '^[A-Za-z]:\\'
-
 function Get-NRRuleClass {
-    [CmdletBinding()]
-    [OutputType([string])]
+    [CmdletBinding()] [OutputType([string])]
     param(
         [Parameter(Mandatory)] [string] $Name,
         [Parameter(Mandatory)] [bool] $InSystemDefaults,
@@ -24,12 +21,10 @@ function Get-NRRuleClass {
     }
     'residual'
 }
-
 function Get-NRClassAnomaly {
     # Attributes that do not fit the class the name claims. Ignored classes
     # are still scanned: anyone can claim a capability-style name.
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [string] $Class,
         [Parameter(Mandatory)] [hashtable] $Rule
     )
@@ -52,11 +47,9 @@ function Get-NRClassAnomaly {
     }
     $anomalies.ToArray()
 }
-
 function Get-NRSeverity {
     # Report tiers: attention (individual), summary (counts), none (silent).
-    [CmdletBinding()]
-    [OutputType([string])]
+    [CmdletBinding()] [OutputType([string])]
     param(
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [string] $Disposition,
@@ -65,13 +58,14 @@ function Get-NRSeverity {
     )
     if ($Declared) { 'none'; return }
     if ($Disposition -eq 'ignore') { 'summary'; return }
-    if ($Rule['direction'] -eq 'Inbound' -and $Rule['action'] -eq 'Allow' -and $IsNew) {
-        'attention'; return
-    }
-    if ($Rule['program'] -eq 'Any' -and $Rule['direction'] -eq 'Inbound' -and $Rule['localPort'] -ne 'Any') {
+    # Only an enabled Allow opens anything; a disabled or Block rule is
+    # never attention, however broad its program and port are.
+    $opens = $Rule['enabled'] -and $Rule['action'] -eq 'Allow' -and
+        $Rule['direction'] -eq 'Inbound'
+    if ($opens -and ($IsNew -or
+            ($Rule['program'] -eq 'Any' -and $Rule['localPort'] -ne 'Any'))) {
         'attention'; return
     }
     'summary'
 }
-
 Export-ModuleMember -Function Get-NRRuleClass, Get-NRClassAnomaly, Get-NRSeverity

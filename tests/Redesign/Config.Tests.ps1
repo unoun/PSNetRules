@@ -161,3 +161,23 @@ Describe 'Read-NRSettingsFile' {
         (Read-NRSettingsFile -Path $path).Errors.Count | Should-Be 1
     }
 }
+
+Describe 'backup and full-check settings' {
+    It 'defaults and overrides every setting' {
+        $path = Join-Path $TestDrive 'settings-all.json'
+        $defaults = Read-NRSettingsFile -Path (Join-Path $TestDrive 'absent2.json')
+        $defaults.BackupRetentionDays | Should-Be 90
+        $defaults.BackupMaxCount | Should-Be 0
+        $defaults.BackupMinKeep | Should-Be 10
+        $defaults.FullCheckIntervalDays | Should-Be 30
+        '{"backupRetentionDays": 0, "backupMaxCount": 5, "backupMinKeep": 2, "fullCheckIntervalDays": 7}' |
+            Set-Content -LiteralPath $path
+        $settings = Read-NRSettingsFile -Path $path
+        $settings.BackupRetentionDays | Should-Be 0
+        $settings.BackupMaxCount | Should-Be 5
+        $settings.BackupMinKeep | Should-Be 2
+        $settings.FullCheckIntervalDays | Should-Be 7
+        '{"backupMinKeep": -1}' | Set-Content -LiteralPath $path
+        (Read-NRSettingsFile -Path $path).Errors.Count | Should-Be 1
+    }
+}

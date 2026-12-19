@@ -29,12 +29,12 @@
     "NumberBoundary"
   ],
   "equivalents": {
-    "src/Redesign/PSNetRules.Declaration.psm1:256:4 -> 5": "Depth 4 and 5 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
-    "src/Redesign/PSNetRules.Declaration.psm1:288:1 -> 2": "Duplicate identities in the existing file fail validation after merge either way, so replacing the first or first two is unobservable in a successful declare.",
-    "src/Redesign/PSNetRules.Declaration.psm1:329:6 -> 7": "Depth 6 and 7 emit identical JSON for declaration files nested at most 6 deep by construction.",
-    "src/Redesign/PSNetRules.Declaration.psm1:256:4 -> 3": "Depth 3 and 4 emit identical JSON for declaration snippets nested at most 3 deep by construction.",
-    "src/Redesign/PSNetRules.Declaration.psm1:329:6 -> 5": "Depth 5 and 6 emit identical JSON for declaration files nested at most 5 deep by construction.",
-    "src/Redesign/PSNetRules.Declaration.psm1:160:$true -> $false": "The seen set is only probed with ContainsKey, so the stored value is unobservable.",
-    "src/Redesign/PSNetRules.Declaration.psm1:256:4 -> 0": "Depth 0 and 4 emit identical JSON for declaration snippets nested at most 4 deep by construction."
+    "src/Redesign/PSNetRules.Declaration.psm1:252:4 -> 5": "Depth 4 and 5 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
+    "src/Redesign/PSNetRules.Declaration.psm1:284:1 -> 2": "Duplicate identities in the existing file fail validation after merge either way, so replacing the first or first two is unobservable in a successful declare.",
+    "src/Redesign/PSNetRules.Declaration.psm1:324:6 -> 7": "Depth 6 and 7 emit identical JSON for declaration files nested at most 6 deep by construction.",
+    "src/Redesign/PSNetRules.Declaration.psm1:252:4 -> 3": "Depth 3 and 4 emit identical JSON for declaration snippets nested at most 3 deep by construction.",
+    "src/Redesign/PSNetRules.Declaration.psm1:324:6 -> 5": "Depth 5 and 6 emit identical JSON for declaration files nested at most 5 deep by construction.",
+    "src/Redesign/PSNetRules.Declaration.psm1:159:$true -> $false": "The seen set is only probed with ContainsKey, so the stored value is unobservable.",
+    "src/Redesign/PSNetRules.Declaration.psm1:252:4 -> 0": "Depth 0 and 4 emit identical JSON for declaration snippets nested at most 4 deep by construction."
   }
 }

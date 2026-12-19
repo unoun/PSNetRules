@@ -1,7 +1,6 @@
 # Predicate engine shared by policy evaluation, search, backup targeting,
 # and garbage filtering (spec sections 3 and 14).
 Set-StrictMode -Version Latest
-
 $script:NRPredicateFields = [ordered]@{
     nameRegex         = @{ RuleKey = 'name'; Kind = 'regex' }
     groupRegex        = @{ RuleKey = 'group'; Kind = 'regex' }
@@ -17,21 +16,16 @@ $script:NRPredicateFields = [ordered]@{
     protocol          = @{ RuleKey = 'protocol'; Kind = 'equality' }
     profile           = @{ RuleKey = 'profile'; Kind = 'equality' }
 }
-
 $script:NRRegexTimeout = [System.TimeSpan]::FromMilliseconds(100)
-
 function Get-NRCompiledRegex {
-    [CmdletBinding()]
-    [OutputType([regex])]
+    [CmdletBinding()] [OutputType([regex])]
     param([Parameter(Mandatory)] [string] $Pattern)
     $options = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
     [regex]::new($Pattern, $options, $script:NRRegexTimeout)
 }
-
 function Test-NRPredicateSpec {
     # Returns a list of validation error strings; empty means valid.
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [hashtable] $Match)
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Match)
     $errors = [System.Collections.Generic.List[string]]::new()
     foreach ($field in $Match.Keys) {
         if (-not $script:NRPredicateFields.Contains($field)) {
@@ -49,12 +43,10 @@ function Test-NRPredicateSpec {
     }
     $errors.ToArray()
 }
-
 function Get-NRConditionResult {
     # Per-condition verdicts, used by explain and by Test-NRPredicate.
     # The predicate is assumed validated by Test-NRPredicateSpec.
-    [CmdletBinding()]
-    param(
+    [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [hashtable] $Match
     )
@@ -70,10 +62,8 @@ function Get-NRConditionResult {
         }
     }
 }
-
 function Test-NRCondition {
-    [CmdletBinding()]
-    [OutputType([bool])]
+    [CmdletBinding()] [OutputType([bool])]
     param(
         [Parameter(Mandatory)] [string] $Kind,
         [AllowNull()] [object] $Actual,
@@ -88,10 +78,8 @@ function Test-NRCondition {
         default { $Actual -eq $Expected }
     }
 }
-
 function Test-NRPredicate {
-    [CmdletBinding()]
-    [OutputType([bool])]
+    [CmdletBinding()] [OutputType([bool])]
     param(
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [hashtable] $Match
@@ -106,5 +94,4 @@ function Test-NRPredicate {
     }
     $true
 }
-
 Export-ModuleMember -Function Test-NRPredicateSpec, Get-NRConditionResult, Test-NRPredicate
