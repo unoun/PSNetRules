@@ -94,8 +94,9 @@ Describe 'Invoke-NRCommand' {
             Should-Throw
         { Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir } |
             Should-Throw
-        { Invoke-NRCommand -Command 'nosuch' -ConfigDir $script:configDir } |
-            Should-Throw
+        $message = try { Invoke-NRCommand -Command 'nosuch' -ConfigDir $script:configDir }
+            catch { $_.Exception.Message }
+        $message | Should-MatchString "Unknown command 'nosuch'" 
     }
     It 'validate reports invalid declarations with exit code 1' {
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $script:configDir
@@ -272,7 +273,8 @@ Describe 'Invoke-NRCommand locking' {
             (Invoke-NRCommand -Command 'report' -ConfigDir $configDir).ExitCode |
                 Should-Be 0
         }
-        finally { $holder | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue }
+        finally { Set-Content -LiteralPath "$ready.release" -Value 'go'
+            $holder | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue }
         (Invoke-NRCommand -Command 'backup' -ConfigDir $configDir).ExitCode |
             Should-Be 0
     }

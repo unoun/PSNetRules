@@ -65,6 +65,7 @@ Describe 'Enter-NRConfigLock' {
             $message | Should-MatchString "pid=$($holder.Id)"
         }
         finally {
+            Set-Content -LiteralPath "$ready.release" -Value 'go'
             $holder | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
         }
         $again = Enter-NRConfigLock -Path $path

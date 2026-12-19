@@ -38,8 +38,7 @@
   "equivalents": {
     "src/Redesign/PSNetRules.Cli.psm1:4:8 -> 7": "Depth 7 and 8 emit identical JSON for CLI outputs nested at most 7 deep by construction.",
     "src/Redesign/PSNetRules.Cli.psm1:4:8 -> 9": "Depth 8 and 9 emit identical JSON for CLI outputs nested at most 8 deep by construction.",
-    "src/Redesign/PSNetRules.Cli.psm1:51:$PSCmdlet.ShouldProcess($Path.ConfigDir, 'Initialize configuration') -> $true": "New-Item and Set-Content honor $WhatIfPreference themselves, so forcing the guard still writes nothing under -WhatIf.",
-    "src/Redesign/PSNetRules.Cli.psm1:65:$InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/Redesign/PSNetRules.Cli.psm1:65:$opt.InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
     "src/Redesign/PSNetRules.Cli.psm1:65:-gt -> -ge": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
     "src/Redesign/PSNetRules.Cli.psm1:65:0 -> (-1)": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
     "src/Redesign/PSNetRules.Cli.psm1:65:0 -> 1": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default."

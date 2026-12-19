@@ -245,3 +245,15 @@ Describe 'Template summary duplicates and JSON depth' {
         $saved.rules[0].templateKey | Should-MatchString 'guid-program'
     }
 }
+
+Describe 'external rules in snapshot' {
+    It 'carries external rules through' {
+        $inventory = New-Inventory -Rules @((New-RawRule)) -Defaults @((New-RawRule))
+        $inventory.externalRules = @(@{ name = 'Gpo'; direction = 'Inbound'
+                action = 'Allow'; enabled = $true; source = 'GroupPolicy' })
+        $snapshot = Get-NRSnapshot -Inventory $inventory -Policy $script:policies `
+            -FullCheck $false
+        $snapshot.externalRules.Count | Should-Be 1
+        $snapshot.externalRules[0].name | Should-Be 'Gpo'
+    }
+}
