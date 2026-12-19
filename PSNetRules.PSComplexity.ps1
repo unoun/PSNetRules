@@ -1,8 +1,10 @@
 #Requires -Version 7
 
-Measure-PSComplexity -Path ./src | Sort-Object Cognitive -Descending |
+$srcPath = Join-Path $PSScriptRoot 'src'
+
+Measure-PSComplexity -Path $srcPath -Recurse | Sort-Object Cognitive -Descending |
 Format-Table File, Unit, Line, Cyclomatic, Cognitive
 
-if (-not (Test-PSComplexity -Path ./src)) {
+if (-not (Test-PSComplexity -Path $srcPath -Recurse -MaxCyclomatic 15 -MaxCognitive 15)) {
     throw 'Complexity gate failed'
 }

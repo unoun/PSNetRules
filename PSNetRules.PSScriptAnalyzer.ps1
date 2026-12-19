@@ -10,4 +10,5 @@ if ($results.Count -eq 0) {
 }
 else {
     $results
+    throw "PSScriptAnalyzer reported $($results.Count) finding(s)."
 }

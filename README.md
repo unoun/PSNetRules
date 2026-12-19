@@ -218,6 +218,27 @@ The test suites separate module behavior, Windows cmdlet contracts, and real sys
 
 Unit tests are run first, then Contract tests, then Integration tests. PSScriptAnalyzer and PSComplexity are independent static quality gates and must also pass.
 
+`Invoke-Verification.ps1` at the repository root runs the local quality gates in one go and exits non-zero if any gate fails, with a summary table naming the failed gates:
+
+- PSScriptAnalyzer with zero findings (custom rules included).
+- PSComplexity with cyclomatic and cognitive complexity at most 15, measured recursively over `src/` so the redesign modules under `src/Redesign/` are included.
+- The redesign Pester suite (`tests/Run-RedesignTests.ps1`) and the legacy unit suite (`tests/Run-UnitTests.ps1`), each with the 99% coverage target.
+- Every PSMutant redesign shard under `configs/psmutant-redesign-*.json` (all 13 operators, break 100, one process per shard).
+- The budget gates from `docs/redesign-spec.md` section 13: redesign product code at most 2,000 lines, at most 150 mutants per shard, and a wall-clock budget for the redesign test run.
+
+```powershell
+# Full verification, including mutation testing (several minutes).
+pwsh -NoProfile -File .\Invoke-Verification.ps1
+
+# Quick check without the mutation shards.
+pwsh -NoProfile -File .\Invoke-Verification.ps1 -SkipMutation
+
+# Redesign-only check while the legacy implementation still exists.
+pwsh -NoProfile -File .\Invoke-Verification.ps1 -SkipLegacyTests
+```
+
+Contract and Integration tests are not part of `Invoke-Verification.ps1`; they need an elevated Windows machine and are run separately as below.
+
 ```powershell
 # Unit tests (Windows PowerShell 5.1 or PowerShell 7).
 powershell.exe -NoProfile -File .\tests\Run-UnitTests.ps1

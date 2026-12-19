@@ -70,6 +70,25 @@ Describe 'Get-NRRecordSummary' {
         $summary.Templates['b'].LastSeen | Should-Be '2026-12-01T00:00:00+09:00'
         $summary.Templates['b'].Count | Should-Be 2
     }
+    It 'carries the last hashes, keeping earlier ones when a record omits them' {
+        $records = @(
+            [pscustomobject]@{
+                timestamp = '2026-12-01T00:00:00+09:00'; osBuild = '26100'; fullCheck = $true
+                policyHash = 'policy-1'; declarationHash = 'decl-1'; baselineHash = 'base-1'
+                templates = @()
+            }
+            [pscustomobject]@{
+                timestamp = '2026-12-19T00:00:00+09:00'; osBuild = '26100'; fullCheck = $false
+                policyHash = 'policy-2'
+                templates = @()
+            }
+        )
+        $summary = Get-NRRecordSummary -Record $records
+        $summary.LastPolicyHash | Should-Be 'policy-2'
+        $summary.LastDeclarationHash | Should-Be 'decl-1'
+        $summary.LastBaselineHash | Should-Be 'base-1'
+        $summary.LastTimestamp | Should-Be '2026-12-19T00:00:00+09:00'
+    }
     It 'handles no records' {
         $summary = Get-NRRecordSummary -Record @()
         $summary.Templates.Count | Should-Be 0
