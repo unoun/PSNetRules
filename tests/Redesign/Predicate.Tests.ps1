@@ -1,0 +1,87 @@
+BeforeAll {
+    Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Predicate.psm1" -Force -DisableNameChecking
+    $script:rule = @{
+        name = 'Microsoft.Foo-Out-Allow-AllCapabilities'; group = 'Foo Group'
+        owner = 'S-1-5-18'; program = 'Any'; displayName = 'Foo'
+        inSystemDefaults = $false; hasPackage = $true; enabled = $true
+        direction = 'Outbound'; action = 'Allow'; class = 'capability'
+        protocol = 'Any'; profile = 'Any'
+    }
+}
+
+Describe 'Test-NRPredicateSpec' {
+    It 'accepts known fields' {
+        @(Test-NRPredicateSpec -Match @{ nameRegex = 'Foo'; direction = 'Outbound' }).Count |
+            Should-Be 0
+    }
+    It 'reports unknown fields' {
+        Test-NRPredicateSpec -Match @{ nonsense = 1 } |
+            Should-BeCollection @("unknown predicate field 'nonsense'")
+    }
+    It 'does not compile non-regex condition values' {
+        @(Test-NRPredicateSpec -Match @{ direction = '([' }).Count | Should-Be 0
+    }
+    It 'reports invalid regular expressions' {
+        $errors = @(Test-NRPredicateSpec -Match @{ nameRegex = '([' })
+        $errors.Count | Should-Be 1
+        $errors[0] | Should-BeLikeString "*invalid regular expression for 'nameRegex'*"
+    }
+}
+
+Describe 'Test-NRPredicate' {
+    It 'matches regex conditions case-insensitively' {
+        Test-NRPredicate -Rule $script:rule -Match @{ nameRegex = 'microsoft\.foo' } |
+            Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ nameRegex = 'Bar' } | Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{ groupRegex = 'Foo' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ ownerRegex = 'S-1-5' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ programRegex = '^Any$' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ displayNameRegex = '^Foo$' } |
+            Should-BeTrue
+    }
+    It 'matches boolean conditions' {
+        Test-NRPredicate -Rule $script:rule -Match @{ inSystemDefaults = $false } |
+            Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ inSystemDefaults = $true } |
+            Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{ hasPackage = $true } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ enabled = $true } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ enabled = $false } | Should-BeFalse
+    }
+    It 'matches equality conditions' {
+        Test-NRPredicate -Rule $script:rule -Match @{ direction = 'Outbound' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ direction = 'Inbound' } | Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{ action = 'Allow' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ class = 'capability' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ protocol = 'Any' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ profile = 'Any' } | Should-BeTrue
+    }
+    It 'combines conditions with AND' {
+        $match = @{ nameRegex = 'Foo'; direction = 'Outbound' }
+        Test-NRPredicate -Rule $script:rule -Match $match | Should-BeTrue
+        $match = @{ nameRegex = 'Foo'; direction = 'Inbound' }
+        Test-NRPredicate -Rule $script:rule -Match $match | Should-BeFalse
+    }
+    It 'matches everything with an empty predicate' {
+        Test-NRPredicate -Rule $script:rule -Match @{} | Should-BeTrue
+    }
+    It 'treats missing rule keys as null' {
+        Test-NRPredicate -Rule @{} -Match @{ enabled = $false } | Should-BeTrue
+        Test-NRPredicate -Rule @{} -Match @{ nameRegex = 'Foo' } | Should-BeFalse
+    }
+}
+
+Describe 'Get-NRConditionResult' {
+    It 'reports per-condition verdicts' {
+        $results = @(Get-NRConditionResult -Rule $script:rule -Match @{
+                nameRegex = 'Foo'; direction = 'Inbound'
+            })
+        $results.Count | Should-Be 2
+        $byField = @{}
+        foreach ($result in $results) { $byField[$result.Field] = $result }
+        $byField['nameRegex'].Matched | Should-BeTrue
+        $byField['nameRegex'].Expected | Should-Be 'Foo'
+        $byField['direction'].Matched | Should-BeFalse
+        $byField['direction'].Actual | Should-Be 'Outbound'
+    }
+}

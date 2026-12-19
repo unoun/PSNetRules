@@ -11,3 +11,6 @@ coverage/
 
 # In-progress staged management-file updates
 *.unmanage.*.tmp
+
+# Mutation test reports
+reports/

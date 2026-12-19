@@ -1,0 +1,34 @@
+{
+  "policies": [
+    {
+      "baseline": "systemDefaults",
+      "disposition": "deviation",
+      "id": "inbox",
+      "match": {
+        "inSystemDefaults": true
+      }
+    },
+    {
+      "disposition": "ignore",
+      "id": "capability",
+      "match": {
+        "nameRegex": "-(In|Out)-Allow-(AllCapabilities|ServerCapability)$"
+      }
+    },
+    {
+      "disposition": "ignore",
+      "id": "guid-package",
+      "match": {
+        "hasPackage": true,
+        "nameRegex": "^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$"
+      }
+    },
+    {
+      "disposition": "ignore",
+      "id": "hns",
+      "match": {
+        "nameRegex": "^HNS Container Networking"
+      }
+    }
+  ]
+}

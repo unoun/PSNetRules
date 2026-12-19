@@ -1,0 +1,63 @@
+BeforeAll {
+    Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Template.psm1" -Force -DisableNameChecking
+}
+
+Describe 'ConvertTo-NRProgramTemplate' {
+    It 'replaces a pure version segment' {
+        ConvertTo-NRProgramTemplate -Program 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\158.0.4370.61\msedgewebview2.exe' |
+            Should-Be 'c:\program files (x86)\microsoft\edgewebview\application\*\msedgewebview2.exe'
+    }
+    It 'does not replace digit-mixed segments' {
+        ConvertTo-NRProgramTemplate -Program 'C:\Program Files\Microsoft Office\root\Office16\outlook.exe' |
+            Should-Be 'c:\program files\microsoft office\root\office16\outlook.exe'
+    }
+    It 'normalizes the WindowsApps package full name' {
+        ConvertTo-NRProgramTemplate -Program 'C:\Program Files\WindowsApps\MSTeams_24295.605.3225.8804_x64__8wekyb3d8bbwe\ms-teams.exe' |
+            Should-Be 'c:\program files\windowsapps\*\ms-teams.exe'
+    }
+    It 'keeps a plain path lowercased' {
+        ConvertTo-NRProgramTemplate -Program 'C:\Foo\Bar.exe' | Should-Be 'c:\foo\bar.exe'
+    }
+}
+
+Describe 'Get-NROwnerKind' {
+    It 'maps owner values' {
+        Get-NROwnerKind -Owner $null | Should-Be 'none'
+        Get-NROwnerKind -Owner '' | Should-Be 'none'
+        Get-NROwnerKind -Owner 'S-1-5-18' | Should-Be 'system'
+        Get-NROwnerKind -Owner 'S-1-5-21-1-2-3-1001' | Should-Be 'user'
+    }
+}
+
+Describe 'Get-NRTemplateKey' {
+    It 'builds a key from the normalized program' {
+        $rule = @{
+            class = 'guid-program'; direction = 'Inbound'; action = 'Allow'; protocol = 'UDP'
+            localPort = '5353'; remoteAddress = 'Any'; profile = @('Any')
+            program = 'C:\Edge\158.0.4370.61\msedge.exe'; name = '{X}'; packageFamily = ''
+        }
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'guid-program|Inbound|Allow|UDP|5353|Any|Any|c:\edge\*\msedge.exe'
+    }
+    It 'uses the package family for package classes' {
+        $rule = @{
+            class = 'capability'; direction = 'Outbound'; action = 'Allow'; protocol = 'Any'
+            localPort = 'Any'; remoteAddress = 'Any'; profile = @('Domain', 'Private')
+            program = 'Any'; name = 'X-Out-Allow-AllCapabilities'; packageFamily = 'Microsoft.Foo_abc'
+        }
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'capability|Outbound|Allow|Any|Any|Any|Domain,Private|microsoft.foo_abc'
+        $rule.class = 'guid-package'
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'guid-package|Outbound|Allow|Any|Any|Any|Domain,Private|microsoft.foo_abc'
+    }
+    It 'uses the name for other classes' {
+        $rule = @{
+            class = 'inbox'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
+            localPort = '3389'; remoteAddress = 'Any'; profile = @('Any')
+            program = 'System'; name = 'RemoteDesktop-UserMode-In-TCP'; packageFamily = ''
+        }
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'inbox|Inbound|Allow|TCP|3389|Any|Any|remotedesktop-usermode-in-tcp'
+    }
+}
