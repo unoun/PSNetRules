@@ -36,7 +36,7 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/Redesign/PSNetRules.Records.psm1:18:8 -> 9": "Depth 8 and 9 emit identical JSON for records nested at most 8 deep, which is the record format's maximum by construction.",
-    "src/Redesign/PSNetRules.Records.psm1:19:$PSCmdlet.ShouldProcess($Path, 'Append record') -> $true": "Add-Content honors $WhatIfPreference itself, so forcing the guard to $true still writes nothing under -WhatIf; the observable behaviour is identical."
+    "src/Redesign/PSNetRules.Records.psm1:16:8 -> 9": "Depth 8 and 9 emit identical JSON for records nested at most 8 deep, which is the record format's maximum by construction.",
+    "src/Redesign/PSNetRules.Records.psm1:17:$PSCmdlet.ShouldProcess($Path, 'Append record') -> $true": "Add-Content honors $WhatIfPreference itself, so forcing the guard to $true still writes nothing under -WhatIf; the observable behaviour is identical."
   }
 }

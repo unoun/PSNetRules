@@ -1,6 +1,5 @@
 # Template keys: rule identity independent of Name (spec section 4).
 # Only pure-version path segments and the WindowsApps package full name are
-# normalized to '*'; digit-mixed segments such as Office16 are left alone.
 Set-StrictMode -Version Latest
 
 $script:NRVersionSegmentPattern = '^\d+(\.\d+){2,}$'

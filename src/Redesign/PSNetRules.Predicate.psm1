@@ -1,12 +1,5 @@
 # Predicate engine shared by policy evaluation, search, backup targeting,
 # and garbage filtering (spec sections 3 and 14).
-#
-# A predicate is a hashtable of field conditions combined with AND. Rule
-# records are hashtables with camelCase keys; missing keys are treated as
-# $null at this boundary. Condition kinds are data, not branches per field:
-#   regex    - case-insensitive regular expression with a match timeout
-#   boolean  - truth-value equality
-#   equality - case-insensitive string equality (PowerShell -eq semantics)
 Set-StrictMode -Version Latest
 
 $script:NRPredicateFields = [ordered]@{

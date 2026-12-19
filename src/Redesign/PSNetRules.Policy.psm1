@@ -1,7 +1,5 @@
 # Classification policy: ordered match/disposition data (spec section 3).
 # The bundled defaults are referenced, never copied into the config
-# directory. User policies are evaluated first; a user policy with the same
-# id as a default replaces it, and defaults can be disabled by id.
 Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Predicate.psm1') -DisableNameChecking

@@ -92,3 +92,41 @@ Describe 'Get-NRInventory' {
         }
     }
 }
+
+Describe 'external rule enumeration' {
+    It 'keeps only non-Local origins from ActiveStore' {
+        $command = @{
+            Rules = { param($Store) @() }
+            Filters = { param($Kind, $Store) @() }
+            Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
+            Packages = { @() }; OsBuild = { '26100' }
+            ActiveRules = {
+                @(
+                    [pscustomobject]@{ Name = 'Local-Rule'; Direction = 'Inbound'
+                        Action = 'Allow'; Enabled = 'True'
+                        PolicyStoreSourceType = 'Local' }
+                    [pscustomobject]@{ Name = 'Gpo-Rule'; Direction = 'Inbound'
+                        Action = 'Allow'; Enabled = 'True'
+                        PolicyStoreSourceType = 'GroupPolicy' }
+                    [pscustomobject]@{ Name = 'Mdm-Rule'; Direction = 'Outbound'
+                        Action = 'Block'; Enabled = 'False'
+                        PolicyStoreSourceType = 'MDM' }
+                )
+            }
+        }
+        $inventory = Get-NRInventory -Command $command
+        @($inventory.externalRules.name) |
+            Should-BeCollection @('Gpo-Rule', 'Mdm-Rule')
+        $inventory.externalRules[0].source | Should-Be 'GroupPolicy'
+        $inventory.externalRules[1].enabled | Should-BeFalse
+    }
+    It 'tolerates a command table without ActiveRules' {
+        $command = @{
+            Rules = { param($Store) @() }
+            Filters = { param($Kind, $Store) @() }
+            Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
+            Packages = { @() }; OsBuild = { '26100' }
+        }
+        @(Get-NRInventory -Command $command).externalRules.Count | Should-Be 0
+    }
+}

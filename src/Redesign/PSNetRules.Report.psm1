@@ -1,16 +1,10 @@
 # Report generation (spec sections 5, 11, 14): attention items shown
 # individually, everything else as summary counts. Each attention item
-# carries the next step as a declaration JSON snippet or a command string
-# for the user to run manually; PSNetRules never changes OS state itself.
-# Exit code: 0 = nothing needs attention, 1 = attention items, 2 = error
-# (the CLI maps thrown errors to 2; Get-NRReport itself returns 0 or 1).
 Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Classify.psm1') -DisableNameChecking
 
 function Read-NRDeclarationFile {
-    # Missing file means no declarations yet, not an error: init creates
-    # the file, but report must still work before that.
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $Path)
     $deviations = @()
@@ -70,7 +64,6 @@ function Get-NRDeviationItemForRule {
 function Get-NRDeviationItem {
     [CmdletBinding()]
     param(
-        # Untyped: [array]/[object[]] binding enumerates hashtable elements.
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Deviation
     )
@@ -96,8 +89,6 @@ function Get-NRDuplicateItem {
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules
     )
     $Rules = @($Rules)
-    # Index loop: re-enumerating an untyped record array with foreach
-    # after an earlier foreach over it drops duplicate references.
     $byTemplate = @{}
     for ($index = 0; $index -lt $Rules.Count; $index++) {
         $rule = $Rules[$index]
@@ -145,7 +136,6 @@ function Get-NRRuleAttentionItem {
 function Get-NRRuleItem {
     [CmdletBinding()]
     param(
-        # Untyped: [array]/[object[]] binding enumerates hashtable elements.
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $AcceptedKey,
         [Parameter(Mandatory)] [hashtable] $TemplateFirstSeen,
@@ -156,6 +146,21 @@ function Get-NRRuleItem {
             -TemplateFirstSeen $TemplateFirstSeen -CapturedAt $CapturedAt
     }
     Get-NRDuplicateItem -Rules $Rules
+}
+
+function Get-NRExternalAttentionItem {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $External,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $PreviousName
+    )
+    foreach ($rule in $External) {
+        if ($rule.name -notin $PreviousName -and $rule.direction -eq 'Inbound' -and
+            $rule.action -eq 'Allow' -and $rule.enabled) {
+            Get-NRAttentionItem -Kind 'new-external-inbound-allow' -Name $rule.name `
+                -Detail "New $($rule.source)-derived Inbound Allow rule (not managed)"
+        }
+    }
 }
 
 function Get-NRReport {
@@ -172,10 +177,19 @@ function Get-NRReport {
         }
     }
     $acceptedKeys = @($Declaration.Accepted | ForEach-Object { $_.templateKey })
+    $external = @(if ($Snapshot.ContainsKey('externalRules')) { $Snapshot.externalRules })
+    $previousExternal = @(if ($Snapshot.ContainsKey('previousExternalNames')) { $Snapshot.previousExternalNames })
+    $externalAttention = @(Get-NRExternalAttentionItem -External $external `
+            -PreviousName $previousExternal)
+    $externalCounts = [ordered]@{}
+    foreach ($group in $external | Group-Object source) {
+        $externalCounts[$group.Name] = $group.Count
+    }
     $attention = @(
         Get-NRDeviationItem -Rules @($Snapshot['rules']) -Deviation $Declaration.Deviations
         Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey $acceptedKeys `
             -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
+        $externalAttention
     )
     $summary = [ordered]@{
         capturedAt   = $Snapshot.capturedAt
@@ -184,6 +198,9 @@ function Get-NRReport {
         ruleCount    = @($Snapshot['rules']).Count
         nrptCount    = @($Snapshot.nrpt).Count
         packageCount = @($Snapshot.packages).Count
+        externalCounts = $externalCounts
+        externalRemoved = @($previousExternal |
+            Where-Object { $_ -notin @($external | ForEach-Object { $_.name }) }).Count
     }
     [pscustomobject]@{
         Attention = $attention
@@ -202,6 +219,18 @@ function Format-NRReport {
         "$name=$($Report.Summary.classCounts[$name])"
     }
     $lines.Add("Classes: $($counts -join ' ')")
+    $external = $Report.Summary.externalCounts
+    if ($external.Count -eq 0) {
+        $lines.Add('管理対象外ストア由来: なし')
+    }
+    else {
+        $parts = foreach ($name in $external.Keys) { "$name $($external[$name])件" }
+        $lines.Add("管理対象外ストア由来: $($parts -join '、')" +
+            '（PersistentStoreのみ管理しています）')
+    }
+    if ($Report.Summary.externalRemoved -gt 0) {
+        $lines.Add("管理対象外ストア由来の減少: $($Report.Summary.externalRemoved)件")
+    }
     if ($Report.Attention.Count -eq 0) {
         $lines.Add('Nothing needs attention.')
     }

@@ -189,3 +189,47 @@ Describe 'Mutant-hardening assertions' {
         $dup.Detail | Should-MatchString '2 instances'
     }
 }
+
+Describe 'external store rules in report' {
+    It 'shows none when there are no external rules' {
+        $snapshot = New-Snapshot @((New-Record))
+        $snapshot.externalRules = @()
+        $snapshot.previousExternalNames = @()
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        Format-NRReport -Report $report | Should-MatchString '管理対象外ストア由来: なし'
+        $report.ExitCode | Should-Be 0
+    }
+    It 'summarizes GPO rules and flags new inbound allow' {
+        $snapshot = New-Snapshot @((New-Record))
+        $snapshot.externalRules = @(
+            @{ name = 'Gpo-In'; direction = 'Inbound'; action = 'Allow'
+                enabled = $true; source = 'GroupPolicy' }
+            @{ name = 'Gpo-Out'; direction = 'Outbound'; action = 'Allow'
+                enabled = $true; source = 'GroupPolicy' }
+            @{ name = 'Mdm-In'; direction = 'Inbound'; action = 'Block'
+                enabled = $true; source = 'MDM' }
+        )
+        $snapshot.previousExternalNames = @('Gpo-Out', 'Mdm-In', 'Gone')
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        $report.ExitCode | Should-Be 1
+        @($report.Attention | Where-Object { $_.Kind -eq 'new-external-inbound-allow' }).Count |
+            Should-Be 1
+        $text = Format-NRReport -Report $report
+        $text | Should-MatchString 'GroupPolicy 2件'
+        $text | Should-MatchString 'MDM 1件'
+        $text | Should-MatchString '管理対象外ストア由来の減少: 1件'
+    }
+    It 'does not flag known or disabled external rules' {
+        $snapshot = New-Snapshot @((New-Record))
+        $snapshot.externalRules = @(
+            @{ name = 'Gpo-In'; direction = 'Inbound'; action = 'Allow'
+                enabled = $false; source = 'GroupPolicy' }
+        )
+        $snapshot.previousExternalNames = @()
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        $report.ExitCode | Should-Be 0
+    }
+}

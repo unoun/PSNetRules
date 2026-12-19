@@ -36,9 +36,9 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/Redesign/PSNetRules.Garbage.psm1:80:-gt -> -ge": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way.",
-    "src/Redesign/PSNetRules.Garbage.psm1:80:1 -> 0": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way.",
-    "src/Redesign/PSNetRules.Garbage.psm1:98:-gt -> -ge": "A one-instance template group has itself as newest, so no superseded item is produced either way.",
-    "src/Redesign/PSNetRules.Garbage.psm1:98:1 -> 0": "A one-instance template group has itself as newest, so no superseded item is produced either way."
+    "src/Redesign/PSNetRules.Garbage.psm1:76:-gt -> -ge": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way.",
+    "src/Redesign/PSNetRules.Garbage.psm1:76:1 -> 0": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way.",
+    "src/Redesign/PSNetRules.Garbage.psm1:94:-gt -> -ge": "A one-instance template group has itself as newest, so no superseded item is produced either way.",
+    "src/Redesign/PSNetRules.Garbage.psm1:94:1 -> 0": "A one-instance template group has itself as newest, so no superseded item is produced either way."
   }
 }

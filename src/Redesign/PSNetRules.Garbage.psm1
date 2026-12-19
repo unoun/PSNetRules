@@ -1,9 +1,5 @@
 # Garbage-candidate detection (spec section 10). Ignore disposition does
 # not exempt a rule from this scan. Output is a reasoned report plus
-# removal command strings; deleting OS rules stays manual. Filesystem
-# and account existence checks are injectable boundaries so tests do not
-# depend on the machine. An empty package inventory means "unknown", not
-# "nothing installed", so package signals are skipped then.
 Set-StrictMode -Version Latest
 
 $script:NRVersionInPath = '\\(?<version>\d+(?:\.\d+){2,})\\'

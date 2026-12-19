@@ -1,12 +1,5 @@
 # Enumeration provider boundary (spec sections 6, 7, 10, 15).
 #
-# Everything that talks to Windows lives behind a command table so tests
-# can substitute fakes and the rest of the system only sees plain inventory
-# records. The default table calls the real cmdlets; those calls are
-# UNVERIFIED on a real machine in this redesign (the legacy module used the
-# same cmdlets, but argument details and which enumerations need elevation
-# are open items in spec section 15). Capture is expected to run in an
-# admin console; this module does not elevate and does not change OS state.
 Set-StrictMode -Version Latest
 
 $script:NRFilterSpecs = [ordered]@{
@@ -26,9 +19,6 @@ function ConvertTo-NRStringArray {
 }
 
 function ConvertTo-NRRawRule {
-    # Boundary conversion: CIM-ish objects in, invariant hashtable out.
-    # Enabled arrives as bool or as the strings 'True'/'False' depending on
-    # the source; both are settled here.
     [CmdletBinding()]
     [OutputType([hashtable])]
     param(
@@ -87,7 +77,6 @@ function Get-NRStoreRule {
 }
 
 function Get-NRDefaultCommandTable {
-    # UNVERIFIED on a real machine for the redesign; see module header.
     [CmdletBinding()]
     [OutputType([hashtable])]
     param()
@@ -101,7 +90,25 @@ function Get-NRDefaultCommandTable {
         Nrpt            = { Get-DnsClientNrptRule -ErrorAction Stop }
         DynamicKeywords = { Get-NetFirewallDynamicKeywordAddress -All -PolicyStore PersistentStore -ErrorAction Stop }
         Packages        = { Get-AppxPackage -AllUsers -ErrorAction Stop }
+        ActiveRules     = { Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop }
         OsBuild         = { [string](Get-CimInstance Win32_OperatingSystem).BuildNumber }
+    }
+}
+
+function Get-NRExternalRule {
+    # enumeration only: no filters. Managed nowhere, reported always.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [hashtable] $Command)
+    if (-not $Command.ContainsKey('ActiveRules')) { return }
+    foreach ($rule in @(& $Command.ActiveRules)) {
+        $source = [string]$rule.PolicyStoreSourceType
+        if ($source -and $source -ne 'Local') {
+            @{
+                name = [string]$rule.Name; direction = [string]$rule.Direction
+                action = [string]$rule.Action
+                enabled = [string]$rule.Enabled -eq 'True'; source = $source
+            }
+        }
     }
 }
 
@@ -140,6 +147,7 @@ function Get-NRInventory {
                     addresses = ConvertTo-NRStringArray $_.Addresses
                 }
             })
+        externalRules   = @(Get-NRExternalRule -Command $Command)
         packages        = @(& $Command.Packages | ForEach-Object {
                 @{
                     name       = [string]$_.Name

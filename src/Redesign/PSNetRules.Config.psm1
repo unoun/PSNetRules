@@ -1,7 +1,5 @@
 # Configuration directory resolution for the redesign (spec section 9).
 # Resolution order: explicit -ConfigDir, then XDG_CONFIG_HOME, then the
-# Windows default %APPDATA%. Everything (declarations, policies, records,
-# snapshot) lives under the resolved directory with fixed file names.
 Set-StrictMode -Version Latest
 
 $script:NRConfigFileNames = [ordered]@{

@@ -104,6 +104,8 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 
 - プロファイルは、SystemDefaults 側の基準値が取得できるなら差分管理（deviation 処分）にする。取得可否は実機確認が必要。
 - NRPT と Dynamic Keyword は宣言集合管理とする。宣言したものが宣言どおり存在することを確認し、未宣言のもの（VPN クライアントが作る NRPT など）は報告するかポリシーで無視する。未宣言のものを削除対象にはしない。
+- GPO / MDM 由来ルールは「見えていない」のではなく「見えているが管理しない」。capture 時に ActiveStore を軽く列挙し（Name・Direction・Action・Enabled・PolicyStoreSourceType、フィルタは取らない）、由来が Local でないルールの件数と名前を snapshot と記録に残す。管理対象にも削除候補（garbage）にもしない。
+- report の要約に管理対象外ストア由来の件数を常に1行出す（0件なら「なし」）。前回 capture から増えた分、特に新規の Inbound Allow は要確認に上げ、減った分は要約表示とする。
 
 ## 7. capture とフルチェック
 
@@ -234,4 +236,4 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - パッケージ一覧の全ユーザー分取得に管理者権限が要るか。どの列挙が本当に管理者権限を要するか（両ストアのルール、フィルター、NRPT、Appx）
 - compaction の閾値
 - 性能・ミュータント予算の具体値と進め方
-- GPO / MDM 由来ルールが見えないこと（PersistentStore のみ）の明示方法
+- プロファイルの ActiveStore 上書き確認、MDM 由来の PolicyStoreSourceType の実表示、ActiveStore 列挙の管理者権限要否

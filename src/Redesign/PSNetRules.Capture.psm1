@@ -1,8 +1,5 @@
 # Capture post-processing (spec sections 2, 4, 7, 8): normalize an
 # enumerated inventory into rule records, classify them, apply policy,
-# write the snapshot, and append a record. Enumeration itself is the
-# provider boundary; everything here is pure data transformation plus
-# writing PSNetRules' own files.
 Set-StrictMode -Version Latest
 
 foreach ($moduleName in 'Config', 'Classify', 'Template', 'Policy', 'Records') {
@@ -22,8 +19,6 @@ function Get-NRHash {
 }
 
 function Get-NRPackageFamily {
-    # Capability names embed the family; GUID+Package rules carry it in the
-    # resource-reference group. Anything else has no family (empty string).
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Raw)
@@ -77,8 +72,6 @@ function ConvertTo-NRRuleRecord {
 }
 
 function Get-NRDeviation {
-    # Quick check compares Enabled only; a full check also lists fields
-    # whose values differ from the baseline (spec section 7).
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [hashtable] $Rule,
@@ -101,8 +94,6 @@ function Get-NRDeviation {
 }
 
 function Test-NRFullCheckDue {
-    # OR conditions from spec section 7. Reasons are returned so capture
-    # and report can explain why a full check ran.
     [CmdletBinding()]
     param(
         [AllowNull()] [object] $Summary,
@@ -206,12 +197,11 @@ function Get-NRSnapshot {
         nrpt            = @($Inventory.nrpt)
         dynamicKeywords = @($Inventory.dynamicKeywords)
         packages        = @($Inventory.packages)
+        externalRules   = @(if ($Inventory.ContainsKey('externalRules')) { $Inventory.externalRules })
     }
 }
 
 function Invoke-NRCapture {
-    # Writes only PSNetRules' own files (snapshot overwrite, record
-    # append). Compaction and backup retention are not decided yet and
     # are deliberately not done here.
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -237,6 +227,7 @@ function Invoke-NRCapture {
     if ($decision.Due) {
         $snapshot = Get-NRSnapshot -Inventory $Inventory -Policy $Policy -FullCheck $true
     }
+    $snapshot.previousExternalNames = @($summary.LastExternalNames)
     $snapshot.policyHash = $policyHash
     $snapshot.declarationHash = $DeclarationHash
     if ($PSCmdlet.ShouldProcess($ConfigPath.ConfigDir, 'Write snapshot and append record')) {
@@ -253,6 +244,7 @@ function Invoke-NRCapture {
             baselineHash    = $snapshot.baselineHash
             classCounts     = $snapshot.classCounts
             templates       = @(Get-NRTemplateSummary -Records @($snapshot['rules']))
+            externalNames   = @($snapshot.externalRules | ForEach-Object { $_.name })
         }
     }
     [pscustomobject]@{

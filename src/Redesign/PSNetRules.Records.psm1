@@ -1,7 +1,5 @@
 # Append-only capture records (spec section 8). State such as first-seen /
 # last-seen and the last full check is derived by replaying records.
-# Unknown record types and unknown fields are skipped on read so the format
-# can evolve; compaction is deferred until its threshold is decided.
 Set-StrictMode -Version Latest
 
 $script:NRRecordSchemaVersion = 1
@@ -38,42 +36,37 @@ function Get-NRRecordSummary {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
     $templates = @{}
-    $lastFullCheck = $null
-    $lastOsBuild = $null
-    $lastPolicyHash = $null
-    $lastDeclarationHash = $null
-    $lastBaselineHash = $null
-    $lastTimestamp = $null
+    $last = @{ FullCheck = $null; OsBuild = $null; PolicyHash = $null
+        DeclarationHash = $null; BaselineHash = $null; Timestamp = $null
+        ExternalNames = @() }
     foreach ($item in $Record) {
-        $lastOsBuild = $item.osBuild
-        $lastTimestamp = $item.timestamp
-        if ($item.PSObject.Properties['policyHash']) { $lastPolicyHash = $item.policyHash }
-        if ($item.PSObject.Properties['declarationHash']) { $lastDeclarationHash = $item.declarationHash }
-        if ($item.PSObject.Properties['baselineHash']) { $lastBaselineHash = $item.baselineHash }
-        if ($item.fullCheck) { $lastFullCheck = $item.timestamp }
+        $last.OsBuild = $item.osBuild; $last.Timestamp = $item.timestamp
+        foreach ($field in 'policyHash', 'declarationHash', 'baselineHash') {
+            if ($item.PSObject.Properties[$field]) {
+                $last[$field[0].ToString().ToUpper() + $field.Substring(1)] = $item.$field
+            }
+        }
+        if ($item.fullCheck) { $last.FullCheck = $item.timestamp }
+        if ($item.PSObject.Properties['externalNames']) {
+            $last.ExternalNames = @($item.externalNames)
+        }
         foreach ($template in @($item.templates)) {
             if (-not $templates.ContainsKey($template.key)) {
                 $templates[$template.key] = [pscustomobject]@{
-                    Key       = $template.key
-                    Class     = $template.class
-                    FirstSeen = $item.timestamp
-                    LastSeen  = $item.timestamp
-                    Count     = $template.count
-                }
+                    Key = $template.key; Class = $template.class
+                    FirstSeen = $item.timestamp; LastSeen = $item.timestamp
+                    Count = $template.count }
             }
-            $entry = $templates[$template.key]
-            $entry.LastSeen = $item.timestamp
-            $entry.Count = $template.count
+            $templates[$template.key].LastSeen = $item.timestamp
+            $templates[$template.key].Count = $template.count
         }
     }
     [pscustomobject]@{
-        Templates           = $templates
-        LastFullCheck       = $lastFullCheck
-        LastOsBuild         = $lastOsBuild
-        LastPolicyHash      = $lastPolicyHash
-        LastDeclarationHash = $lastDeclarationHash
-        LastBaselineHash    = $lastBaselineHash
-        LastTimestamp       = $lastTimestamp
+        Templates = $templates; LastFullCheck = $last.FullCheck
+        LastOsBuild = $last.OsBuild; LastPolicyHash = $last.PolicyHash
+        LastDeclarationHash = $last.DeclarationHash
+        LastBaselineHash = $last.BaselineHash; LastTimestamp = $last.Timestamp
+        LastExternalNames = $last.ExternalNames
     }
 }
 

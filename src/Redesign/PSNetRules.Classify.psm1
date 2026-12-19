@@ -1,7 +1,5 @@
 # Rule classification by predicate (spec section 2), anomaly detection for
 # ignored classes (section 3.2), and report severity (section 11).
-# Classification is a descriptive label for reporting and garbage signals;
-# the disposition itself is decided by policy data, not by this module.
 Set-StrictMode -Version Latest
 
 $script:NRGuidPattern = '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
