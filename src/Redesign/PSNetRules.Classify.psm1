@@ -52,7 +52,12 @@ function Get-NRClassAnomaly {
     if ($Class -eq 'guid-package' -and $Rule['program'] -ne 'Any') {
         $anomalies.Add('program-not-any')
     }
-    if ($Class -eq 'hns' -and $Rule['interfaceAlias'] -eq 'Any') {
+    # An HNS-named rule with no interface is only anomalous when nothing
+    # else scopes it either. The ICS DNS rules, for example, legitimately
+    # have InterfaceAlias Any while being scoped by program (svchost.exe)
+    # and service (sharedaccess).
+    if ($Class -eq 'hns' -and $Rule['interfaceAlias'] -eq 'Any' -and
+        $Rule['program'] -eq 'Any' -and $Rule['service'] -eq 'Any') {
         $anomalies.Add('no-interface')
     }
     $anomalies.ToArray()

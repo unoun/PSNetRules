@@ -51,11 +51,28 @@ Describe 'Get-NRClassAnomaly' {
         @(Get-NRClassAnomaly -Class 'guid-package' -Rule @{ program = 'Any' }).Count |
             Should-Be 0
     }
-    It 'flags HNS without an interface' {
-        Get-NRClassAnomaly -Class 'hns' -Rule @{ interfaceAlias = 'Any' } |
-            Should-BeCollection @('no-interface')
-        @(Get-NRClassAnomaly -Class 'hns' -Rule @{ interfaceAlias = 'vEthernet (WSL)' }).Count |
-            Should-Be 0
+    It 'flags HNS scoped by neither interface, program, nor service' {
+        Get-NRClassAnomaly -Class 'hns' -Rule @{
+            interfaceAlias = 'Any'; program = 'Any'; service = 'Any'
+        } | Should-BeCollection @('no-interface')
+    }
+    It 'passes HNS scoped by program and service like the ICS DNS rules' {
+        @(Get-NRClassAnomaly -Class 'hns' -Rule @{
+            interfaceAlias = 'Any'
+            program        = 'C:\Windows\System32\svchost.exe'
+            service        = 'sharedaccess'
+        }).Count | Should-Be 0
+    }
+    It 'passes HNS scoped by any one of interface, program, or service' {
+        @(Get-NRClassAnomaly -Class 'hns' -Rule @{
+            interfaceAlias = 'vEthernet (WSL)'; program = 'Any'; service = 'Any'
+        }).Count | Should-Be 0
+        @(Get-NRClassAnomaly -Class 'hns' -Rule @{
+            interfaceAlias = 'Any'; program = 'C:\Windows\System32\svchost.exe'; service = 'Any'
+        }).Count | Should-Be 0
+        @(Get-NRClassAnomaly -Class 'hns' -Rule @{
+            interfaceAlias = 'Any'; program = 'Any'; service = 'sharedaccess'
+        }).Count | Should-Be 0
     }
     It 'returns no anomalies for other classes' {
         @(Get-NRClassAnomaly -Class 'inbox' -Rule @{}).Count | Should-Be 0
