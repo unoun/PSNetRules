@@ -36,6 +36,14 @@ function Get-NRTemplateKey {
         'guid-program' { ConvertTo-NRProgramTemplate -Program $Rule['program'] }
         'capability' { ([string]$Rule['packageFamily']).ToLowerInvariant() }
         'guid-package' { ([string]$Rule['packageFamily']).ToLowerInvariant() }
+        'residual' {
+            # No program and no package: DisplayName is the only stable
+            # identifier (the Name is typically a GUID recreated with the
+            # rule). Fall back to Name when there is no DisplayName.
+            $display = ([string]$Rule['displayName']).Trim()
+            if ($display) { $display.ToLowerInvariant() }
+            else { ([string]$Rule['name']).ToLowerInvariant() }
+        }
         default { ([string]$Rule['name']).ToLowerInvariant() }
     }
     $parts = @(

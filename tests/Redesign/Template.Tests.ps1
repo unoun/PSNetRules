@@ -51,6 +51,28 @@ Describe 'Get-NRTemplateKey' {
         Get-NRTemplateKey -Rule $rule |
             Should-Be 'guid-package|Outbound|Allow|Any|Any|Any|Domain,Private|microsoft.foo_abc'
     }
+    It 'uses the display name for the residual class' {
+        $rule = @{
+            class = 'residual'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
+            localPort = '32683'; remoteAddress = 'Any'; profile = @('Any')
+            program = 'Any'; name = '{11111111-1111-1111-1111-111111111111}'
+            displayName = '  MSI Center  '; packageFamily = ''
+        }
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|msi center'
+        $rule.name = '{22222222-2222-2222-2222-222222222222}'
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|msi center'
+    }
+    It 'falls back to the name when a residual rule has no display name' {
+        $rule = @{
+            class = 'residual'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
+            localPort = '32683'; remoteAddress = 'Any'; profile = @('Any')
+            program = 'Any'; name = '{ABC}'; displayName = '  '; packageFamily = ''
+        }
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|{abc}'
+    }
     It 'uses the name for other classes' {
         $rule = @{
             class = 'inbox'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
