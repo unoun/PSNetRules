@@ -73,13 +73,13 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 ## 4. identity（テンプレートキー）
 
 ルールの同一性は Name ではなくテンプレートキーで判断する。
-テンプレートキーは、クラス、Direction、Action、Protocol、ポート、RemoteAddress の範囲区分、Profile 集合、対象の正規化形から構成する。
+テンプレートキーは、クラス、Direction、Action、Protocol、ポート、RemoteAddress の範囲区分、Profile 集合、Owner 区分、対象の正規化形から構成する。
 対象は GUID+Program 系では Program パス、Package 系ではパッケージファミリー名である。
 
 - パス正規化は、純粋なバージョン番号だけのセグメント（例: `158.0.4370.61`）と、WindowsApps のパッケージフルネーム部分だけを `*` に置換する。それ以外は触らない。`Office16` のような数字混じりのセグメントは置換しない。
 - 大文字小文字は同一視する。環境変数は展開形に寄せる。
 - DisplayName・Group・Description は identity に入れない。ラベルとゴミ信号（バージョンの古さ）にだけ使う。例外は残余クラスで、Program も Package もなく他に安定した識別子がないため、対象部分に DisplayName の正規化形（前後空白除去・小文字化）を使う。DisplayName が空の場合は Name に落とす。
-- Owner は SID 値ではなく区分（SYSTEM／ユーザー／null）で持つ。
+- Owner は SID 値ではなく区分（SYSTEM／ユーザー／null）でテンプレートキーに入れる。同じ対象でも Owner 区分が違えば別テンプレートとする。
 - Enabled は identity ではなく属性とする。無効化は同一ルールの状態変化として扱う。
 - 同一テンプレートに複数インスタンスがあれば、それ自体を重複として報告する。例: EdgeWebView の mDNS ルール8件は「テンプレート1件、インスタンス8件、うち旧バージョン7件」と表現する。
 
@@ -96,7 +96,7 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 - Program=Any で特定ポートの Inbound が開いているもの（MSI Center など）はデフォルトで要確認とし、宣言すれば黙る。受容宣言はテンプレートキーだけを持つ。
 
 ```json
-{ "kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|32683|Any|Any|msi center bridge" }
+{ "kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|32683|Any|Any|none|msi center bridge" }
 ```
 
 - プロファイル・NRPT・Dynamic Keyword の宣言は全項目を持つ（6節）。宣言に書かれた項目だけを照合するので、一部だけ書くこともできる。
@@ -238,5 +238,4 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 ## 15. 未決事項
 
 - MDM 由来ルールの PolicyStoreSourceType の実表示（MDM 配下でないマシンでは確認できない）
-- テンプレートキーに Owner 区分（SYSTEM／ユーザー／null）が入っていない。4節は区分で持つとしているが、現在のキーは Owner を含まない。入れるかどうかは、同一テンプレートの重複判定と受容宣言の互換に影響するため判断が要る
 - RemoteAddress が範囲区分ではなく生の値の連結でテンプレートキーに入っている。4節の「範囲区分」の定義と、区分化した場合の重複判定への影響を決める必要がある

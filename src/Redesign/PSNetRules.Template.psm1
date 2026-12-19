@@ -47,6 +47,7 @@ function Get-NRTemplateKey {
         $Rule['localPort']
         $Rule['remoteAddress']
         (@($Rule['profile']) -join ',')
+        $Rule['ownerKind']
         $target
     )
     $parts -join '|'

@@ -106,6 +106,27 @@ Describe 'Get-NRGarbage package signals' {
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
             Should-Be 0
     }
+    It 'does not treat capability rules with different owners as duplicates' {
+        $records = foreach ($owner in 'S-1-5-18', 'S-1-5-21-1-2-3-1001') {
+            $raw = @{
+                name = "Contoso.App_abc$owner-Out-Allow-AllCapabilities"
+                displayName = 'Contoso'; group = ''; enabled = $true
+                direction = 'Outbound'; action = 'Allow'; profile = @('Any')
+                owner = $owner; program = 'Any'; package = ''; protocol = 'Any'
+                localPort = @('Any'); remotePort = @('Any')
+                remoteAddress = @('Any'); interfaceAlias = @('Any')
+                service = 'Any'
+                fields = [ordered]@{ Enabled = 'True'; Owner = $owner }
+            }
+            ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $false
+        }
+        $records[0].templateKey | Should-NotBe $records[1].templateKey
+        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abc'
+                fullName = 'x'; version = '1.0.0.0' })
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($records) $packages) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
     It 'passes installed packages' {
         $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
             packageFamily = 'Contoso.App_abc' }

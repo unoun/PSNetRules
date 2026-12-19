@@ -35,52 +35,68 @@ Describe 'Get-NRTemplateKey' {
             class = 'guid-program'; direction = 'Inbound'; action = 'Allow'; protocol = 'UDP'
             localPort = '5353'; remoteAddress = 'Any'; profile = @('Any')
             program = 'C:\Edge\158.0.4370.61\msedge.exe'; name = '{X}'; packageFamily = ''
+            ownerKind = 'none'
         }
         Get-NRTemplateKey -Rule $rule |
-            Should-Be 'guid-program|Inbound|Allow|UDP|5353|Any|Any|c:\edge\*\msedge.exe'
+            Should-Be 'guid-program|Inbound|Allow|UDP|5353|Any|Any|none|c:\edge\*\msedge.exe'
     }
     It 'uses the package family for package classes' {
         $rule = @{
             class = 'capability'; direction = 'Outbound'; action = 'Allow'; protocol = 'Any'
             localPort = 'Any'; remoteAddress = 'Any'; profile = @('Domain', 'Private')
             program = 'Any'; name = 'X-Out-Allow-AllCapabilities'; packageFamily = 'Microsoft.Foo_abc'
+            ownerKind = 'system'
         }
         Get-NRTemplateKey -Rule $rule |
-            Should-Be 'capability|Outbound|Allow|Any|Any|Any|Domain,Private|microsoft.foo_abc'
+            Should-Be 'capability|Outbound|Allow|Any|Any|Any|Domain,Private|system|microsoft.foo_abc'
         $rule.class = 'guid-package'
         Get-NRTemplateKey -Rule $rule |
-            Should-Be 'guid-package|Outbound|Allow|Any|Any|Any|Domain,Private|microsoft.foo_abc'
+            Should-Be 'guid-package|Outbound|Allow|Any|Any|Any|Domain,Private|system|microsoft.foo_abc'
+    }
+    It 'separates capability templates by owner kind' {
+        $rule = @{
+            class = 'capability'; direction = 'Outbound'; action = 'Allow'; protocol = 'Any'
+            localPort = 'Any'; remoteAddress = 'Any'; profile = @('Any')
+            program = 'Any'; name = 'X-Out-Allow-AllCapabilities'
+            packageFamily = 'Microsoft.Foo_abc'; ownerKind = 'system'
+        }
+        $systemKey = Get-NRTemplateKey -Rule $rule
+        $rule.ownerKind = 'user'
+        Get-NRTemplateKey -Rule $rule | Should-NotBe $systemKey
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'capability|Outbound|Allow|Any|Any|Any|Any|user|microsoft.foo_abc'
     }
     It 'uses the display name for the residual class' {
         $rule = @{
             class = 'residual'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
             localPort = '32683'; remoteAddress = 'Any'; profile = @('Any')
             program = 'Any'; name = '{11111111-1111-1111-1111-111111111111}'
-            displayName = '  MSI Center  '; packageFamily = ''
+            displayName = '  MSI Center  '; packageFamily = ''; ownerKind = 'none'
         }
         Get-NRTemplateKey -Rule $rule |
-            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|msi center'
+            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|none|msi center'
         $rule.name = '{22222222-2222-2222-2222-222222222222}'
         Get-NRTemplateKey -Rule $rule |
-            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|msi center'
+            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|none|msi center'
     }
     It 'falls back to the name when a residual rule has no display name' {
         $rule = @{
             class = 'residual'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
             localPort = '32683'; remoteAddress = 'Any'; profile = @('Any')
-            program = 'Any'; name = '{ABC}'; displayName = '  '; packageFamily = ''
+            program = 'Any'; name = '{ABC}'; displayName = '  '; packageFamily = ''; ownerKind = 'none'
         }
         Get-NRTemplateKey -Rule $rule |
-            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|{abc}'
+            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|none|{abc}'
     }
     It 'uses the name for other classes' {
         $rule = @{
             class = 'inbox'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
             localPort = '3389'; remoteAddress = 'Any'; profile = @('Any')
             program = 'System'; name = 'RemoteDesktop-UserMode-In-TCP'; packageFamily = ''
+            ownerKind = 'none'
         }
         Get-NRTemplateKey -Rule $rule |
-            Should-Be 'inbox|Inbound|Allow|TCP|3389|Any|Any|remotedesktop-usermode-in-tcp'
+            Should-Be 'inbox|Inbound|Allow|TCP|3389|Any|Any|none|remotedesktop-usermode-in-tcp'
     }
 }
 
