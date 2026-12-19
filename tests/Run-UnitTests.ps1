@@ -28,7 +28,7 @@ else {
 
 $config = New-PesterConfiguration
 $config.Run.Path = $testPaths
-$config.Run.Exit = $true
+$config.Run.PassThru = $true
 $config.Should.DisableV5 = $true
 $config.Output.Verbosity = 'Detailed'
 $config.CodeCoverage.Enabled = $true
@@ -36,4 +36,19 @@ $config.CodeCoverage.Path = Join-Path $repositoryRoot 'src\PSNetRules.psm1'
 $config.CodeCoverage.CoveragePercentTarget = $CoverageTarget
 $config.CodeCoverage.OutputPath = Join-Path $coverageDirectory 'unit-coverage.xml'
 
-Invoke-Pester -Configuration $config
+# CoveragePercentTarget only colours Pester's report; it never fails the
+# run. Enforce the target here so a coverage shortfall is a gate failure,
+# while keeping the exit code's meaning: failed test count, plus one when
+# coverage misses the target.
+$result = Invoke-Pester -Configuration $config
+$coverage = $result.CodeCoverage
+$coverageMissed = $coverage.CoveragePercent -lt $CoverageTarget
+if ($coverageMissed) {
+    Write-Information ('Coverage gate failed: {0:N2}% covered, target {1}%. Missed commands:' -f
+        $coverage.CoveragePercent, $CoverageTarget) -InformationAction Continue
+    foreach ($missed in $coverage.CommandsMissed) {
+        Write-Information ('  {0}:{1} {2}' -f $missed.File, $missed.Line,
+            ($missed.Command -replace '\s+', ' ')) -InformationAction Continue
+    }
+}
+exit ($result.FailedCount + [int]$coverageMissed)

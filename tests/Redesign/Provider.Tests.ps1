@@ -130,3 +130,56 @@ Describe 'external rule enumeration' {
         @(Get-NRInventory -Command $command).externalRules.Count | Should-Be 0
     }
 }
+
+Describe 'Get-NRDefaultCommandTable invocation' {
+    It 'calls the real cmdlets with the expected arguments' {
+        $global:NRStubCalls = [System.Collections.Generic.List[string]]::new()
+        $stubNames = 'Get-NetFirewallRule', 'Get-NetFirewallAddressFilter',
+            'Get-NetFirewallPortFilter', 'Get-NetFirewallApplicationFilter',
+            'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter',
+            'Get-NetFirewallProfile', 'Get-DnsClientNrptRule',
+            'Get-NetFirewallDynamicKeywordAddress', 'Get-AppxPackage',
+            'Get-CimInstance'
+        try {
+            foreach ($stubName in $stubNames) {
+                $body = {
+                    [CmdletBinding()]
+                    param([string] $PolicyStore, [switch] $All, [switch] $AllUsers,
+                        [Parameter(Position = 0)] [string] $ClassName)
+                    $global:NRStubCalls.Add(
+                        "$($MyInvocation.MyCommand.Name) store=$PolicyStore all=$All allUsers=$AllUsers class=$ClassName")
+                    if ($MyInvocation.MyCommand.Name -eq 'Get-CimInstance') {
+                        [pscustomobject]@{ BuildNumber = '26100' }
+                    }
+                }
+                Set-Item -Path "Function:\global:$stubName" -Value $body
+            }
+            $table = Get-NRDefaultCommandTable
+            $null = & $table.Rules 'PersistentStore'
+            $null = & $table.Filters 'port' 'SystemDefaults'
+            $null = & $table.Profiles
+            $null = & $table.Nrpt
+            $null = & $table.DynamicKeywords
+            $null = & $table.Packages
+            $null = & $table.ActiveRules
+            & $table.OsBuild | Should-Be '26100'
+            @($global:NRStubCalls) | Should-BeCollection @(
+                'Get-NetFirewallRule store=PersistentStore all=True allUsers=False class='
+                'Get-NetFirewallPortFilter store=SystemDefaults all=True allUsers=False class='
+                'Get-NetFirewallProfile store=PersistentStore all=False allUsers=False class='
+                'Get-DnsClientNrptRule store= all=False allUsers=False class='
+                'Get-NetFirewallDynamicKeywordAddress store=PersistentStore all=True allUsers=False class='
+                'Get-AppxPackage store= all=False allUsers=True class='
+                'Get-NetFirewallRule store=ActiveStore all=False allUsers=False class='
+                'Get-CimInstance store= all=False allUsers=False class=Win32_OperatingSystem')
+        }
+        finally {
+            foreach ($stubName in $stubNames) {
+                Remove-Item -Path "Function:\global:$stubName" `
+                    -ErrorAction SilentlyContinue
+            }
+            Remove-Variable -Name NRStubCalls -Scope Global `
+                -ErrorAction SilentlyContinue
+        }
+    }
+}

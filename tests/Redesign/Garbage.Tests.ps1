@@ -219,3 +219,34 @@ Describe 'Get-NRGarbage more boundaries' {
             Should-Be 0
     }
 }
+
+Describe 'Get-NRGarbage version fallback and default checks' {
+    It 'treats a rule without a version as oldest in its template' {
+        $old = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'
+            program = 'C:\App\app.exe'
+            fields = [ordered]@{ Name = '{A}'; Program = 'C:\App\app.exe' } }
+        $new = New-Rule @{ name = '{B}'; class = 'guid-program'; templateKey = 't1'
+            program = 'C:\App\2.0.0.0\app.exe'
+            fields = [ordered]@{ Name = '{B}'; Program = 'C:\App\2.0.0.0\app.exe' } }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($old, $new)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 1
+        $items[0].Signal | Should-Be 'superseded-version'
+        $items[0].Name | Should-Be '{A}'
+    }
+    It 'uses the real filesystem check by default' {
+        # The default SID check is Windows-only (SecurityIdentifier.Translate
+        # throws on other platforms, so its success branch is unreachable
+        # here); it is exercised on the real machine, and injected here.
+        $gone = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'
+            program = 'C:\PSNetRulesNoSuchDir\app.exe' }
+        $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't2'
+            packageFamily = 'Contoso.App_abc'; ownerKind = 'user'
+            owner = 'S-1-5-21-0-0-0-9999'
+            fields = [ordered]@{ Name = 'Cap'; Protocol = 'UDP' } }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($gone, $cap)) `
+                -OwnerExists $script:missing)
+        @($items.Signal | Sort-Object) |
+            Should-BeCollection @('owner-missing', 'program-missing')
+    }
+}

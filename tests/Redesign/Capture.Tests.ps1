@@ -256,4 +256,17 @@ Describe 'external rules in snapshot' {
         $snapshot.externalRules.Count | Should-Be 1
         $snapshot.externalRules[0].name | Should-Be 'Gpo'
     }
+    It 'records external rule names on capture' {
+        $inventory = New-Inventory -Rules @((New-RawRule)) -Defaults @((New-RawRule))
+        $inventory.externalRules = @(@{ name = 'Gpo'; direction = 'Inbound'
+                action = 'Allow'; enabled = $true; source = 'GroupPolicy' })
+        $dir = Join-Path $TestDrive 'external'
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        $paths = Get-NRConfigPath -ConfigDir $dir
+        $null = Invoke-NRCapture -Inventory $inventory -Policy $script:policies `
+            -ConfigPath $paths -DeclarationHash 'd1'
+        $record = Get-Content $paths.Records | Select-Object -First 1 |
+            ConvertFrom-Json
+        @($record.externalNames) | Should-BeCollection @('Gpo')
+    }
 }

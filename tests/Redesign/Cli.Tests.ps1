@@ -111,6 +111,19 @@ Describe 'Invoke-NRCommand' {
         (Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir -Json).Output |
             Should-MatchString '"Valid": false'
     }
+    It 'validate prints unreachable policy warnings' {
+        $null = Invoke-NRCommand -Command 'init' -ConfigDir $script:configDir
+        [ordered]@{
+            policies           = @(
+                @{ id = 'all'; match = @{}; disposition = 'report' }
+                @{ id = 'shadowed'; match = @{ direction = 'Inbound' }
+                    disposition = 'ignore' })
+            disabledDefaultIds = @()
+        } | ConvertTo-Json -Depth 5 | Set-Content `
+            -LiteralPath (Join-Path $script:configDir 'policies.json')
+        $result = Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir
+        $result.Output | Should-MatchString 'WARNING:.*shadowed'
+    }
     It 'policy dry-run lists changes after a policy edit' {
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $script:configDir
         $null = Invoke-NRCommand -Command 'capture' -ConfigDir $script:configDir `
