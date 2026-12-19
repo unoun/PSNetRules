@@ -92,6 +92,12 @@ $budget = @{
     MaxVerificationSeconds = $MaxVerificationSeconds
 }
 $gateResults = [System.Collections.Generic.List[object]]::new()
+# Child processes get empty stdin: a mutant that falls through to
+# reading stdin (declare) must see EOF, not block on the terminal.
+$emptyStdin = Join-Path ([System.IO.Path]::GetTempPath()) 'psnetrules-empty-stdin.txt'
+if (-not (Test-Path -LiteralPath $emptyStdin)) {
+    New-Item -ItemType File -Path $emptyStdin | Out-Null
+}
 $verificationStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 $shardTotals = [System.Collections.Generic.List[object]]::new()
 
@@ -135,7 +141,8 @@ function Invoke-ChildPwsh {
     )
 
     $process = Start-Process -FilePath $pwshPath -ArgumentList $ArgumentList `
-        -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru
+        -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru `
+        -RedirectStandardInput $emptyStdin
     if ($process.ExitCode -ne 0) {
         throw "Child pwsh exited with code $($process.ExitCode): $($ArgumentList -join ' ')"
     }
@@ -348,7 +355,8 @@ else {
                 'exit $result.ExitCode'
             $process = Start-Process -FilePath $pwshPath `
                 -ArgumentList @('-NoProfile', '-Command', "`"$command`"") `
-                -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru
+                -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru `
+                -RedirectStandardInput $emptyStdin
 
             $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
             $reportPath = Join-Path $repositoryRoot $config.reportPath
