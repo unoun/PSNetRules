@@ -63,6 +63,10 @@ Describe 'Enter-NRConfigLock' {
                 catch { $_.Exception.Message }
             $message | Should-MatchString 'locked by another'
             $message | Should-MatchString "pid=$($holder.Id)"
+            Remove-Item -LiteralPath "$path.info" -Force
+            $unknown = try { Enter-NRConfigLock -Path $path }
+                catch { $_.Exception.Message }
+            $unknown | Should-MatchString 'holder unknown'
         }
         finally {
             Set-Content -LiteralPath "$ready.release" -Value 'go'
@@ -87,5 +91,14 @@ Describe 'Write-NRAtomicFile' {
         $path = Join-Path $TestDrive 'whatif/file.json'
         Write-NRAtomicFile -Path $path -Content 'x' -WhatIf
         Test-Path -LiteralPath $path | Should-BeFalse
+    }
+}
+
+Describe 'atomic write encoding' {
+    It 'writes UTF-8 without BOM' {
+        $path = Join-Path $TestDrive 'nobom.txt'
+        Write-NRAtomicFile -Path $path -Content 'abc'
+        $bytes = [System.IO.File]::ReadAllBytes($path)
+        $bytes[0] | Should-Be 97
     }
 }

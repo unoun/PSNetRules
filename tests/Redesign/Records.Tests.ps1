@@ -96,3 +96,23 @@ Describe 'Get-NRRecordSummary' {
         $summary.LastOsBuild | Should-BeNull
     }
 }
+
+Describe 'external names in summary' {
+    It 'tracks last external names' {
+        $record = [pscustomobject]@{
+            type = 'capture'; timestamp = '2026-12-19T12:00:00+09:00'
+            osBuild = '26100'; fullCheck = $false; templates = @()
+            externalNames = @('Gpo-Rule')
+        }
+        (Get-NRRecordSummary -Record @($record)).LastExternalNames |
+            Should-BeCollection @('Gpo-Rule')
+    }
+}
+
+Describe 'record encoding' {
+    It 'appends UTF-8 without BOM' {
+        $path = Join-Path $TestDrive 'records.jsonl'
+        Add-NRRecord -Path $path -Record @{ type = 'capture' }
+        [System.IO.File]::ReadAllBytes($path)[0] | Should-Be 123
+    }
+}

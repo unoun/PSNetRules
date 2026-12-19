@@ -63,10 +63,8 @@ function Enter-NRConfigLock {
             [System.IO.FileShare]::None)
     }
     catch {
-        $holder = '(holder unknown)'
-        if (Test-Path -LiteralPath "$Path.info") {
-            $holder = Get-Content -LiteralPath "$Path.info" -Raw
-        }
+        $holder = Get-Content -LiteralPath "$Path.info" -Raw -ErrorAction Ignore
+        if (-not $holder) { $holder = '(holder unknown)' }
         throw "Configuration is locked by another PSNetRules process: $holder"
     }
     $info = "pid=$PID host=$([Environment]::MachineName) " +
@@ -92,11 +90,7 @@ function Write-NRAtomicFile {
                 [System.Text.UTF8Encoding]::new($false))
             [System.IO.File]::Move($temp, $Path, $true)
         }
-        finally {
-            if (Test-Path -LiteralPath $temp) {
-                Remove-Item -LiteralPath $temp -Force
-            }
-        }
+        finally { Remove-Item -LiteralPath $temp -Force -ErrorAction Ignore }
     }
 }
 

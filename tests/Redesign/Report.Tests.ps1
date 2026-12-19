@@ -233,3 +233,22 @@ Describe 'external store rules in report' {
         $report.ExitCode | Should-Be 0
     }
 }
+
+Describe 'external attention conditions' {
+    It 'requires every condition' {
+        $cases = @(
+            @{ name = 'Known'; direction = 'Inbound'; action = 'Allow'; enabled = $true; source = 'GroupPolicy' }
+            @{ name = 'Out'; direction = 'Outbound'; action = 'Allow'; enabled = $true; source = 'GroupPolicy' }
+            @{ name = 'Block'; direction = 'Inbound'; action = 'Block'; enabled = $true; source = 'GroupPolicy' }
+            @{ name = 'Off'; direction = 'Inbound'; action = 'Allow'; enabled = $false; source = 'GroupPolicy' }
+        )
+        $snapshot = New-Snapshot @((New-Record))
+        $snapshot.externalRules = $cases
+        $snapshot.previousExternalNames = @('Known')
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        $report.ExitCode | Should-Be 0
+        Format-NRReport -Report $report |
+            Should-NotMatchString '管理対象外ストア由来の減少'
+    }
+}
