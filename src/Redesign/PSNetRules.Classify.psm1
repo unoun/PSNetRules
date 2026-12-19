@@ -33,6 +33,7 @@ function Get-NRClassAnomaly {
         if ($Rule['program'] -match $script:NRAbsolutePathPattern) { $anomalies.Add('absolute-program') }
         if ($Rule['action'] -eq 'Block') { $anomalies.Add('block-action') }
         if ($Rule['localPort'] -and $Rule['localPort'] -ne 'Any') { $anomalies.Add('specific-port') }
+        if ([string]$Rule['owner'] -notmatch '^(S-1-5-18|S-1-5-21-(\d+-){3}\d+|S-1-12-1-(\d+-)+\d+)$') { $anomalies.Add('unexpected-owner') }
     }
     if ($Class -eq 'guid-package' -and $Rule['program'] -ne 'Any') {
         $anomalies.Add('program-not-any')

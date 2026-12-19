@@ -68,7 +68,7 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 `ignore` は「通常報告から外す」ことであって「見ない」ことではない。
 名前のパターンは誰でも名乗れるため、ignore 対象クラスでも、そのクラスらしくない属性は異常として報告する。
 
-- 例: capability 形式の名前なのに Program に絶対パスがある、Action が Block である、特定ポートだけ開いている、Owner が想定外である。
+- 例: capability 形式の名前なのに Program に絶対パスがある、Action が Block である、特定ポートだけ開いている、Owner が想定外である。capability 形式で想定する Owner は SYSTEM（S-1-5-18）またはユーザー SID（S-1-5-21-…、S-1-12-1-…）とし、それ以外（Owner なし、Everyone、LocalService、パッケージ SID 等）は異常として報告する。
 
 ## 4. identity（テンプレートキー）
 

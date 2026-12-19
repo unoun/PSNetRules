@@ -37,13 +37,25 @@ Describe 'Get-NRRuleClass' {
 
 Describe 'Get-NRClassAnomaly' {
     It 'flags capability anomalies' {
-        $rule = @{ program = 'C:\evil.exe'; action = 'Block'; localPort = '4444' }
+        $rule = @{ program = 'C:\evil.exe'; action = 'Block'; localPort = '4444'
+            owner = 'S-1-5-19' }
         Get-NRClassAnomaly -Class 'capability' -Rule $rule |
-            Should-BeCollection @('absolute-program', 'block-action', 'specific-port')
+            Should-BeCollection @('absolute-program', 'block-action', 'specific-port', 'unexpected-owner')
     }
     It 'passes a normal capability rule' {
-        $rule = @{ program = 'Any'; action = 'Allow'; localPort = 'Any' }
-        @(Get-NRClassAnomaly -Class 'capability' -Rule $rule).Count | Should-Be 0
+        foreach ($owner in 'S-1-5-18', 'S-1-5-21-1-2-3-1001',
+            'S-1-12-1-1-2-3-4') {
+            $rule = @{ program = 'Any'; action = 'Allow'; localPort = 'Any'
+                owner = $owner }
+            @(Get-NRClassAnomaly -Class 'capability' -Rule $rule).Count |
+                Should-Be 0
+        }
+        foreach ($owner in '', 'S-1-1-0', 'S-1-5-19', 'S-1-15-2-1', 'not-a-sid') {
+            $rule = @{ program = 'Any'; action = 'Allow'; localPort = 'Any'
+                owner = $owner }
+            Get-NRClassAnomaly -Class 'capability' -Rule $rule |
+                Should-BeCollection @('unexpected-owner')
+        }
     }
     It 'flags guid-package with a program' {
         Get-NRClassAnomaly -Class 'guid-package' -Rule @{ program = 'C:\x.exe' } |

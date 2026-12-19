@@ -61,7 +61,8 @@ Describe 'Search-NRRule' {
 Describe 'Get-NRExplain' {
     It 'explains a captured rule' {
         $rule = New-Rule @{ name = 'App-Out-Allow-AllCapabilities'
-            class = 'capability'; program = 'C:\evil.exe'; localPort = '4444' }
+            class = 'capability'; program = 'C:\evil.exe'; localPort = '4444'
+            owner = 'S-1-5-18' }
         $snapshot = @{ rules = @($rule) }
         $summary = [pscustomobject]@{ Templates = @{
                 $rule.templateKey = [pscustomobject]@{
