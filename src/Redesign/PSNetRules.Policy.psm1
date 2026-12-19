@@ -157,17 +157,19 @@ function Get-NRDisposition {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
+        [switch] $Explain
     )
     $evaluated = [System.Collections.Generic.List[object]]::new()
     foreach ($item in $Policy) {
-        $conditions = @(Get-NRConditionResult -Rule $Rule -Match $item.match)
-        $matched = @($conditions | Where-Object { -not $_.Matched }).Count -eq 0
-        $evaluated.Add([pscustomobject]@{
-                PolicyId   = $item.id
-                Matched    = $matched
-                Conditions = $conditions
-            })
+        $matched = Test-NRPredicate -Rule $Rule -Match $item.match
+        if ($Explain) {
+            $evaluated.Add([pscustomobject]@{
+                    PolicyId   = $item.id
+                    Matched    = $matched
+                    Conditions = @(Get-NRConditionResult -Rule $Rule -Match $item.match)
+                })
+        }
         if ($matched) {
             [pscustomobject]@{
                 PolicyId    = $item.id

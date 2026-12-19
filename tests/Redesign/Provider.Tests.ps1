@@ -1,0 +1,94 @@
+BeforeAll {
+    Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Provider.psm1" -Force
+
+    function New-FakeRule {
+        param([string] $Name = 'Rule-A', [object] $Enabled = 'True')
+        [pscustomobject]@{
+            Name = $Name; DisplayName = "Display $Name"; Group = 'Group-A'
+            Enabled = $Enabled; Direction = 'Inbound'; Action = 'Allow'
+            Profile = @('Private', 'Public'); Owner = 'S-1-5-18'
+        }
+    }
+    function New-FakeFilterSet {
+        param([string] $Name = 'Rule-A')
+        @{
+            address     = [pscustomobject]@{ InstanceID = $Name; RemoteAddress = @('Any') }
+            port        = [pscustomobject]@{ InstanceID = $Name; Protocol = 'TCP'; LocalPort = @('443'); RemotePort = @('Any') }
+            application = [pscustomobject]@{ InstanceID = $Name; Program = 'C:\App\app.exe'; Package = $null }
+            service     = [pscustomobject]@{ InstanceID = $Name; Service = 'Any' }
+            interface   = [pscustomobject]@{ InstanceID = $Name; InterfaceAlias = @('Any') }
+        }
+    }
+}
+
+Describe 'ConvertTo-NRRawRule' {
+    It 'converts rule and filters to a raw record' {
+        $raw = ConvertTo-NRRawRule -Rule (New-FakeRule) -Filter (New-FakeFilterSet)
+        $raw.name | Should-Be 'Rule-A'
+        $raw.enabled | Should-BeTrue
+        $raw.program | Should-Be 'C:\App\app.exe'
+        $raw.localPort | Should-BeCollection @('443')
+        $raw.profile | Should-BeCollection @('Private', 'Public')
+        $raw.fields['Protocol'] | Should-Be 'TCP'
+        $raw.fields['Profile'] | Should-Be 'Private,Public'
+    }
+    It 'settles boolean and string Enabled forms' {
+        (ConvertTo-NRRawRule -Rule (New-FakeRule -Enabled $true) -Filter (New-FakeFilterSet)).enabled |
+            Should-BeTrue
+        (ConvertTo-NRRawRule -Rule (New-FakeRule -Enabled 'False') -Filter (New-FakeFilterSet)).enabled |
+            Should-BeFalse
+    }
+    It 'turns null collections into empty arrays' {
+        $rule = New-FakeRule
+        $rule.Profile = $null
+        (ConvertTo-NRRawRule -Rule $rule -Filter (New-FakeFilterSet)).profile.Count | Should-Be 0
+    }
+}
+
+Describe 'Get-NRInventory' {
+    It 'enumerates through an injected command table' {
+        $command = @{
+            Rules           = { param($Store) @(New-FakeRule -Name "Rule-$Store") }
+            Filters         = {
+                param($Kind, $Store)
+                @((New-FakeFilterSet -Name "Rule-$Store")[$Kind])
+            }
+            Profiles        = {
+                @([pscustomobject]@{
+                        Name = 'Private'; Enabled = 'True'
+                        DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow'
+                    })
+            }
+            Nrpt            = {
+                @([pscustomobject]@{
+                        Name = '{NRPT}'; Namespace = @('.example')
+                        NameServers = @('0.0.0.0'); DisplayName = 'Block example'
+                    })
+            }
+            DynamicKeywords = {
+                @([pscustomobject]@{ Id = '{DK}'; Keyword = 'kw'; Addresses = @('192.0.2.1') })
+            }
+            Packages        = {
+                @([pscustomobject]@{
+                        Name = 'Contoso.App'; PackageFamilyName = 'Contoso.App_abc'
+                        PackageFullName = 'Contoso.App_1.0.0.0_x64__abc'; Version = '1.0.0.0'
+                    })
+            }
+            OsBuild         = { '26100' }
+        }
+        $inventory = Get-NRInventory -Command $command -CapturedAt '2026-12-19T00:00:00+09:00'
+        $inventory.osBuild | Should-Be '26100'
+        $inventory.rules[0].name | Should-Be 'Rule-PersistentStore'
+        $inventory.systemDefaults[0].name | Should-Be 'Rule-SystemDefaults'
+        $inventory.profiles[0].enabled | Should-BeTrue
+        $inventory.nrpt[0].namespace | Should-BeCollection @('.example')
+        $inventory.dynamicKeywords[0].keyword | Should-Be 'kw'
+        $inventory.packages[0].familyName | Should-Be 'Contoso.App_abc'
+    }
+    It 'exposes a default command table with every enumeration' {
+        $table = Get-NRDefaultCommandTable
+        foreach ($key in 'Rules', 'Filters', 'Profiles', 'Nrpt', 'DynamicKeywords', 'Packages', 'OsBuild') {
+            $table[$key] | Should-HaveType [scriptblock]
+        }
+    }
+}

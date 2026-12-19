@@ -2,6 +2,6 @@
 # untouched while the new implementation grows beside it.
 Set-StrictMode -Version Latest
 
-foreach ($moduleName in 'Config', 'Predicate', 'Classify', 'Template', 'Policy', 'Records') {
+foreach ($moduleName in 'Config', 'Predicate', 'Classify', 'Template', 'Policy', 'Records', 'Provider', 'Capture', 'Report') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }

@@ -51,8 +51,16 @@ function Get-NRRecordSummary {
     $templates = @{}
     $lastFullCheck = $null
     $lastOsBuild = $null
+    $lastPolicyHash = $null
+    $lastDeclarationHash = $null
+    $lastBaselineHash = $null
+    $lastTimestamp = $null
     foreach ($item in $Record) {
         $lastOsBuild = $item.osBuild
+        $lastTimestamp = $item.timestamp
+        if ($item.PSObject.Properties['policyHash']) { $lastPolicyHash = $item.policyHash }
+        if ($item.PSObject.Properties['declarationHash']) { $lastDeclarationHash = $item.declarationHash }
+        if ($item.PSObject.Properties['baselineHash']) { $lastBaselineHash = $item.baselineHash }
         if ($item.fullCheck) { $lastFullCheck = $item.timestamp }
         foreach ($template in @($item.templates)) {
             if (-not $templates.ContainsKey($template.key)) {
@@ -70,9 +78,13 @@ function Get-NRRecordSummary {
         }
     }
     [pscustomobject]@{
-        Templates     = $templates
-        LastFullCheck = $lastFullCheck
-        LastOsBuild   = $lastOsBuild
+        Templates           = $templates
+        LastFullCheck       = $lastFullCheck
+        LastOsBuild         = $lastOsBuild
+        LastPolicyHash      = $lastPolicyHash
+        LastDeclarationHash = $lastDeclarationHash
+        LastBaselineHash    = $lastBaselineHash
+        LastTimestamp       = $lastTimestamp
     }
 }
 

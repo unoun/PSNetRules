@@ -77,20 +77,30 @@ function Get-NRConditionResult {
         $spec = $script:NRPredicateFields[$field]
         $actual = $Rule[$spec.RuleKey]
         $expected = $Match[$field]
-        $matched = switch ($spec.Kind) {
-            'regex' {
-                $regex = Get-NRCompiledRegex -Pattern ([string]$expected)
-                $regex.IsMatch([string]$actual)
-            }
-            'boolean' { [bool]$actual -eq [bool]$expected }
-            default { $actual -eq $expected }
-        }
         [pscustomobject]@{
             Field    = $field
             Expected = $expected
             Actual   = $actual
-            Matched  = [bool]$matched
+            Matched  = Test-NRCondition -Kind $spec.Kind -Actual $actual -Expected $expected
         }
+    }
+}
+
+function Test-NRCondition {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [string] $Kind,
+        [AllowNull()] [object] $Actual,
+        [AllowNull()] [object] $Expected
+    )
+    switch ($Kind) {
+        'regex' {
+            $regex = Get-NRCompiledRegex -Pattern ([string]$Expected)
+            $regex.IsMatch([string]$Actual)
+        }
+        'boolean' { [bool]$Actual -eq [bool]$Expected }
+        default { $Actual -eq $Expected }
     }
 }
 
@@ -105,8 +115,13 @@ function Test-NRPredicate {
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [hashtable] $Match
     )
-    foreach ($result in Get-NRConditionResult -Rule $Rule -Match $Match) {
-        if (-not $result.Matched) { $false; return }
+    # Direct evaluation without verdict objects: capture runs this for
+    # every rule against every policy, and object creation dominated.
+    foreach ($field in $Match.Keys) {
+        $spec = $script:NRPredicateFields[$field]
+        $matched = Test-NRCondition -Kind $spec.Kind `
+            -Actual $Rule[$spec.RuleKey] -Expected $Match[$field]
+        if (-not $matched) { $false; return }
     }
     $true
 }

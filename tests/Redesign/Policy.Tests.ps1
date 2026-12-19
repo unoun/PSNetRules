@@ -121,7 +121,7 @@ Describe 'Get-NRDisposition' {
         $inbox.Disposition | Should-Be 'deviation'
         $inbox.Baseline | Should-Be 'systemDefaults'
 
-        $capability = Get-NRDisposition -Policy $script:defaults -Rule @{
+        $capability = Get-NRDisposition -Explain -Policy $script:defaults -Rule @{
             name = 'Microsoft.Foo-Out-Allow-AllCapabilities'
             inSystemDefaults = $false; hasPackage = $false
         }
@@ -137,6 +137,7 @@ Describe 'Get-NRDisposition' {
             inSystemDefaults = $false; hasPackage = $true
         }
         $guidPackage.PolicyId | Should-Be 'guid-package'
+        $guidPackage.Evaluated.Count | Should-Be 0
 
         $hns = Get-NRDisposition -Policy $script:defaults -Rule @{
             name = 'HNS Container Networking - DNS (UDP-In) - X - 0'
@@ -145,7 +146,7 @@ Describe 'Get-NRDisposition' {
         $hns.PolicyId | Should-Be 'hns'
     }
     It 'reports rules no policy matches' {
-        $result = Get-NRDisposition -Policy $script:defaults -Rule @{
+        $result = Get-NRDisposition -Explain -Policy $script:defaults -Rule @{
             name = '{9A929799-3A3C-4AAF-9CA0-93DD6A1AD353}'
             inSystemDefaults = $false; hasPackage = $false
         }
