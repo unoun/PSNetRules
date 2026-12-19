@@ -215,7 +215,7 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - `validate`: 設定・ポリシー・宣言の検証。到達不能ポリシーの警告もここで行う。
 - `policy -DryRun`: ポリシー変更時に、最新 capture へ適用したら処分が変わるルールの一覧を出す。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
 - `backup`: 対象ルールの全情報を JSON 出力する。対象指定は名前、テンプレート、ゴミ候補一括など。
-- `search`: ポリシーのマッチ条件と同じ述語エンジンを使う。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。
+- `search`: ポリシーのマッチ条件と同じ述語エンジンを使う。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・enabled）は `true`／`false` を取る。空文字列は全件一致。正規表現値にカンマは含められない。
 
 旧コマンドとの対応: capture→capture、diff→report、validate→validate、adopt / unmanage→廃止（宣言の手編集＋スニペット提示）、generate→廃止（コマンド文字列の提示に置換）、search→述語共用形で存続。
 
