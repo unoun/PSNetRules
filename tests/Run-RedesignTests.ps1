@@ -17,7 +17,7 @@ if (-not (Test-Path -LiteralPath $coverageDirectory -PathType Container)) {
     New-Item -ItemType Directory -Path $coverageDirectory -Force | Out-Null
 }
 
-$moduleNames = 'Config', 'Predicate', 'Classify', 'Template', 'Policy', 'Records', 'Provider', 'Capture', 'Report'
+$moduleNames = 'Config', 'Predicate', 'Classify', 'Template', 'Policy', 'Records', 'Provider', 'Capture', 'Report', 'Garbage'
 $coveragePaths = foreach ($moduleName in $moduleNames) {
     Join-Path $repositoryRoot "src/Redesign/PSNetRules.$moduleName.psm1"
 }

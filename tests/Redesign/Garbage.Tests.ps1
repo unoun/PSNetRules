@@ -1,0 +1,221 @@
+BeforeAll {
+    Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Garbage.psm1" -Force
+
+    function New-Rule {
+        param([hashtable] $Override = @{})
+        $rule = @{
+            name = 'Rule1'; class = 'residual'; templateKey = 'residual|Inbound'
+            program = 'Any'; group = ''; packageFamily = ''; owner = ''
+            ownerKind = 'none'; interfaceAlias = 'Any'; deviation = $null
+            fields = [ordered]@{ Name = 'Rule1'; Enabled = 'True'; Protocol = 'TCP' }
+        }
+        foreach ($key in $Override.Keys) { $rule[$key] = $Override[$key] }
+        $rule
+    }
+    function New-Snapshot {
+        param([array] $Rules, [array] $Packages = @())
+        @{ rules = $Rules; packages = $Packages }
+    }
+    $script:exists = { param($Path) $true }
+    $script:missing = { param($Path) $false }
+}
+
+Describe 'Get-NRGarbage duplicates' {
+    It 'flags exact duplicates except the first' {
+        $a = New-Rule @{ name = '{A}'; class = 'guid-package'; templateKey = 't1' }
+        $b = New-Rule @{ name = '{B}'; class = 'guid-package'; templateKey = 't1'
+            fields = [ordered]@{ Name = '{B}'; Enabled = 'True'; Protocol = 'TCP' } }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($a, $b)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 1
+        $items[0].Signal | Should-Be 'exact-duplicate'
+        $items[0].Name | Should-Be '{B}'
+        $items[0].Confidence | Should-Be 'high'
+        $items[0].Command | Should-Be "Remove-NetFirewallRule -Name '{B}'"
+        $items[0].Reason | Should-MatchString "Identical to '\{A\}'"
+    }
+    It 'flags superseded versions in a template' {
+        $old = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'
+            program = 'C:\App\1.0.0.0\app.exe'
+            fields = [ordered]@{ Name = '{A}'; Program = 'C:\App\1.0.0.0\app.exe' } }
+        $new = New-Rule @{ name = '{B}'; class = 'guid-program'; templateKey = 't1'
+            program = 'C:\App\2.0.0.0\app.exe'
+            fields = [ordered]@{ Name = '{B}'; Program = 'C:\App\2.0.0.0\app.exe' } }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($old, $new)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 1
+        $items[0].Signal | Should-Be 'superseded-version'
+        $items[0].Name | Should-Be '{A}'
+    }
+    It 'does not flag inbox duplicates' {
+        $a = New-Rule @{ name = 'Inbox1'; class = 'inbox'; templateKey = 't1' }
+        $b = New-Rule @{ name = 'Inbox2'; class = 'inbox'; templateKey = 't1' }
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($a, $b)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+}
+
+Describe 'Get-NRGarbage package signals' {
+    It 'skips package signals when inventory is unknown' {
+        $rule = New-Rule @{ class = 'capability'; packageFamily = 'Contoso.App_abc' }
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+    It 'flags missing family, missing package, and old version' {
+        $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
+            packageFamily = 'Gone.App_abc'
+            fields = [ordered]@{ Name = 'Cap'; Protocol = 'TCP' } }
+        $gone = New-Rule @{ name = '{A}'; class = 'guid-package'; templateKey = 't2'
+            packageFamily = 'Gone.App'
+            fields = [ordered]@{ Name = '{A}'; Protocol = 'UDP' } }
+        $old = New-Rule @{ name = '{B}'; class = 'guid-package'; templateKey = 't3'
+            packageFamily = 'Contoso.App'
+            group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
+            fields = [ordered]@{ Name = '{B}'; Protocol = 'ICMP' } }
+        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abc'
+                fullName = 'Contoso.App_2.0.0.0_x64__abc'; version = '2.0.0.0' })
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($cap, $gone, $old) $packages) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        @($items.Signal | Sort-Object) |
+            Should-BeCollection @('package-family-missing', 'package-missing', 'package-version-old')
+    }
+    It 'passes installed packages' {
+        $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
+            packageFamily = 'Contoso.App_abc' }
+        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abc'
+                fullName = 'x'; version = '2.0.0.0' })
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($cap) $packages) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+}
+
+Describe 'Get-NRGarbage program, owner, interface, inbox' {
+    It 'flags a missing program' {
+        $rule = New-Rule @{ class = 'guid-program'; program = 'C:\Gone\app.exe' }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:missing -OwnerExists $script:exists)
+        $items[0].Signal | Should-Be 'program-missing'
+    }
+    It 'does not flag Any program or existing program' {
+        $any = New-Rule @{ name = 'A'; templateKey = 't1' }
+        $there = New-Rule @{ name = 'B'; templateKey = 't2'; class = 'guid-program'
+            program = 'C:\App\app.exe'
+            fields = [ordered]@{ Name = 'B'; Protocol = 'UDP' } }
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($any, $there)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+    It 'flags a missing owner SID' {
+        $rule = New-Rule @{ class = 'capability'; ownerKind = 'user'
+            owner = 'S-1-5-21-1-2-3-1001' }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:missing)
+        $items[0].Signal | Should-Be 'owner-missing'
+    }
+    It 'flags a missing HNS interface only when interfaces are known' {
+        $rule = New-Rule @{ class = 'hns'; interfaceAlias = 'vEthernet (Gone)' }
+        $known = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists `
+                -InterfaceAlias @('vEthernet (Default Switch)'))
+        $known[0].Signal | Should-Be 'interface-missing'
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+    It 'reports inbox deviation without a removal command' {
+        $rule = New-Rule @{ class = 'inbox'
+            deviation = [pscustomobject]@{ EnabledDiffers = $true } }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items[0].Signal | Should-Be 'inbox-deviation'
+        $items[0].Command | Should-Be ''
+    }
+}
+
+Describe 'Format-NRGarbage' {
+    It 'formats text, commands, and empty' {
+        $rule = New-Rule @{ class = 'guid-program'; program = 'C:\Gone\app.exe' }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:missing -OwnerExists $script:exists)
+        Format-NRGarbage -Item $items | Should-MatchString 'program-missing'
+        Format-NRGarbage -Item $items -Commands |
+            Should-Be "Remove-NetFirewallRule -Name 'Rule1'"
+        Format-NRGarbage -Item @() | Should-Be 'No garbage candidates.'
+        Format-NRGarbage -Item @() -Commands | Should-Be ''
+    }
+}
+
+Describe 'Get-NRGarbage boundaries' {
+    It 'does not flag a single rule or a group headed by inbox' {
+        $single = New-Rule
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($single)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+        $inbox = New-Rule @{ name = 'Inbox'; class = 'inbox'; templateKey = 't1' }
+        $other = New-Rule @{ name = 'Other'; class = 'residual'; templateKey = 't1'
+            fields = [ordered]@{ Name = 'Other'; Enabled = 'True'; Protocol = 'TCP' } }
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($inbox, $other)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+    It 'escapes quotes in removal commands' {
+        $rule = New-Rule @{ name = "O'Brien"; class = 'guid-program'
+            program = 'C:\Gone\app.exe' }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:missing -OwnerExists $script:exists)
+        $items[0].Command | Should-Be "Remove-NetFirewallRule -Name 'O''Brien'"
+    }
+    It 'does not flag an equal package version' {
+        $rule = New-Rule @{ name = '{A}'; class = 'guid-package'
+            packageFamily = 'Contoso.App'
+            group = '@{Contoso.App_2.0.0.0_x64__abc?ms-resource://x}' }
+        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abc'
+                fullName = 'x'; version = '2.0.0.0' })
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($rule) $packages) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+    It 'does not flag system owner or Any interface' {
+        $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
+            ownerKind = 'system'; owner = 'S-1-5-18' }
+        $hns = New-Rule @{ name = 'Hns'; class = 'hns'; templateKey = 't2'
+            interfaceAlias = 'Any'
+            fields = [ordered]@{ Name = 'Hns'; Protocol = 'UDP' } }
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($cap, $hns)) `
+                -ProgramExists $script:exists -OwnerExists $script:missing `
+                -InterfaceAlias @('vEthernet (Default Switch)')).Count |
+            Should-Be 0
+    }
+    It 'joins multiple formatted items with newlines' {
+        $a = New-Rule @{ name = 'A'; class = 'guid-program'; templateKey = 't1'
+            program = 'C:\Gone\a.exe' }
+        $b = New-Rule @{ name = 'B'; class = 'guid-program'; templateKey = 't2'
+            program = 'C:\Gone\b.exe'
+            fields = [ordered]@{ Name = 'B'; Protocol = 'UDP' } }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($a, $b)) `
+                -ProgramExists $script:missing -OwnerExists $script:exists)
+        $text = Format-NRGarbage -Item $items
+        $text -is [string] | Should-BeTrue
+        ($text -split "`n").Count | Should-Be 4
+    }
+}
+
+Describe 'Get-NRGarbage more boundaries' {
+    It 'does not flag template group headed by inbox with distinct fields' {
+        $inbox = New-Rule @{ name = 'Inbox'; class = 'inbox'; templateKey = 't1' }
+        $other = New-Rule @{ name = 'Other'; class = 'residual'; templateKey = 't1'
+            fields = [ordered]@{ Name = 'Other'; Protocol = 'UDP' } }
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($inbox, $other)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+    It 'does not flag missing program for capability class' {
+        $rule = New-Rule @{ class = 'capability'; program = 'C:\Gone\app.exe' }
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:missing -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+}
