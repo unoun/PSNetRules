@@ -44,11 +44,13 @@ param(
     [ValidateRange(0, 100)]
     [int] $CoverageTarget = 99,
     [ValidateRange(1, 100000)]
-    [int] $MaxProductLines = 2000,
+    [int] $MaxProductLines = 2300,
     [ValidateRange(1, 10000)]
     [int] $MaxMutantsPerShard = 150,
     [ValidateRange(1, 3600)]
-    [int] $MaxRedesignTestSeconds = 60
+    [int] $MaxRedesignTestSeconds = 60,
+    [ValidateRange(1, 86400)]
+    [int] $MaxVerificationSeconds = 1200
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,8 +68,10 @@ $budget = @{
     MaxProductLines        = $MaxProductLines
     MaxMutantsPerShard     = $MaxMutantsPerShard
     MaxRedesignTestSeconds = $MaxRedesignTestSeconds
+    MaxVerificationSeconds = $MaxVerificationSeconds
 }
 $gateResults = [System.Collections.Generic.List[object]]::new()
+$verificationStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 $shardTotals = [System.Collections.Generic.List[object]]::new()
 
 function Invoke-Gate {
@@ -228,7 +232,9 @@ else {
 # --- Budget gates (spec section 13). ---
 $null = Invoke-Gate -Name 'Budget' -Body {
     $productLines = 0
-    foreach ($moduleFile in Get-ChildItem -Path (Join-Path $repositoryRoot 'src/Redesign') -Filter '*.psm1') {
+    $productFiles = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'src/Redesign') -Filter '*.psm1') +
+        @(Get-Item -LiteralPath (Join-Path $repositoryRoot 'PSNetRules.Next.ps1'))
+    foreach ($moduleFile in $productFiles) {
         $productLines += @(Get-Content -LiteralPath $moduleFile.FullName).Count
     }
     if ($productLines -gt $budget.MaxProductLines) {
@@ -247,6 +253,16 @@ $null = Invoke-Gate -Name 'Budget' -Body {
     }
     $detail
 }
+
+# --- Total time budget (spec section 13): 20 minutes for the whole run. ---
+$verificationStopwatch.Stop()
+$totalSeconds = $verificationStopwatch.Elapsed.TotalSeconds
+$gateResults.Add([pscustomobject]@{
+    Gate    = 'Total time'
+    Result  = if ($totalSeconds -le $budget.MaxVerificationSeconds) { 'Pass' } else { 'Fail' }
+    Seconds = [math]::Round($totalSeconds, 1)
+    Detail  = "total $([math]::Round($totalSeconds, 1))s/$($budget.MaxVerificationSeconds)s"
+})
 
 Write-Information '' -InformationAction Continue
 Write-Information '=== Verification summary ===' -InformationAction Continue
