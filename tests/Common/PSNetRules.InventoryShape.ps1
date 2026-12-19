@@ -18,7 +18,8 @@
 # Shape summary:
 #   inventory: hashtable with exactly the keys capturedAt (ISO 8601 string),
 #     osBuild (non-empty string), rules / systemDefaults (raw rule arrays),
-#     profiles, nrpt, dynamicKeywords, externalRules, packages (arrays).
+#     profiles, activeProfiles, nrpt, dynamicKeywords, externalRules,
+#     packages (arrays).
 #   raw rule: hashtable with exactly the keys name, displayName, group,
 #     enabled, direction, action, profile, owner, program, package,
 #     protocol, localPort, remotePort, remoteAddress, interfaceAlias,
@@ -278,6 +279,26 @@ function Test-NRInventoryShape {
         if ($external -is [System.Collections.IDictionary] -and
             $external['source'] -eq 'Local') {
             $violation.Add('inventory.externalRules contains a Local rule.')
+        }
+    }
+    , $violation.ToArray()
+}
+
+function Test-NRPackageFamilyShape {
+    # Capability rule names carry the owner SID between the package
+    # family name and the -In/Out-Allow-... suffix. The derived
+    # packageFamily must never retain that SID, or installed packages
+    # look missing to garbage detection.
+    [CmdletBinding()]
+    [OutputType([System.Array])]
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
+    $violation = [System.Collections.Generic.List[string]]::new()
+    foreach ($item in $Record) {
+        if ($item['class'] -eq 'capability' -and
+            $item['packageFamily'] -match 'S-1-\d+(-\d+)+$') {
+            $violation.Add(
+                "capability rule '$($item['name'])' packageFamily " +
+                "'$($item['packageFamily'])' still contains an owner SID.")
         }
     }
     , $violation.ToArray()

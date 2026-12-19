@@ -42,6 +42,25 @@ Describe 'Get-NRHash and Get-NRPackageFamily' {
             }) | Should-Be 'Contoso.App'
         Get-NRPackageFamily -Raw (New-RawRule) | Should-Be ''
     }
+    It 'strips the owner SID from capability names' {
+        $user = 'S-1-5-21-3060133473-1990824124-3245160750-1001'
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = "Microsoft.WindowsCalculator_8wekyb3d8bbwe$user-Out-Allow-AllCapabilities"
+                owner = $user }) |
+            Should-Be 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = 'Microsoft.Copilot_8wekyb3d8bbweS-1-5-18-Out-Allow-AllCapabilities'
+                owner = 'S-1-5-18' }) |
+            Should-Be 'Microsoft.Copilot_8wekyb3d8bbwe'
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = "Contoso.App_abc$user-In-Allow-ServerCapability"
+                owner = '' }) |
+            Should-Be 'Contoso.App_abc'
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = 'windows_ie_ac_001-Out-Allow-AllCapabilities'
+                owner = 'S-1-5-21-1-2-3-1001' }) |
+            Should-Be 'windows_ie_ac_001'
+    }
 }
 
 Describe 'ConvertTo-NRRuleRecord' {
@@ -148,11 +167,13 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         $snapshot.classCounts['inbox'] | Should-Be 1
         $snapshot.classCounts['capability'] | Should-Be 1
         $snapshot.classCounts['residual'] | Should-Be 1
+        $snapshot.activeProfiles[0].name | Should-Be 'Public'
         $inbox = $snapshot.rules | Where-Object { $_.class -eq 'inbox' }
         $inbox.disposition | Should-Be 'deviation'
         $inbox.deviation.EnabledDiffers | Should-BeTrue
         $capability = $snapshot.rules | Where-Object { $_.class -eq 'capability' }
         $capability.disposition | Should-Be 'ignore'
+        (Test-NRPackageFamilyShape -Record @($snapshot.rules)).Count | Should-Be 0
         $capability.deviation | Should-BeNull
         $snapshot.baselineHash.Length | Should-Be 64
     }

@@ -31,7 +31,14 @@ function Get-NRPackageFamily {
     [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Raw)
     if ($Raw.name -match $script:NRCapabilitySuffix) {
-        $Raw.name -replace $script:NRCapabilitySuffix, ''
+        # Capability names are <family><owner SID>-In/Out-Allow-...;
+        # the SID is not part of the package family name.
+        $family = $Raw.name -replace $script:NRCapabilitySuffix, ''
+        if ($Raw.owner -and $family.EndsWith($Raw.owner)) {
+            $family = $family.Substring(0, $family.Length - $Raw.owner.Length)
+        }
+        else { $family = $family -replace 'S-1-\d+(-\d+)+$', '' }
+        $family
         return
     }
     if ($Raw.group -match $script:NRResourceRefPattern) {

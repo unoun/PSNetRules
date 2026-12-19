@@ -87,10 +87,19 @@ Describe 'real inventory shape contract' {
         $violation = Test-NRInventoryShape -Inventory $script:Inventory
         $violation.Count | Should-Be 0 -Because ($violation -join '; ')
     }
+    It 'derives capability package families without owner SIDs' {
+        $record = @($script:Inventory.rules | ForEach-Object {
+                ConvertTo-NRRuleRecord -Raw $_ -InSystemDefaults $false })
+        $violation = Test-NRPackageFamilyShape -Record $record
+        $violation.Count | Should-Be 0 -Because ($violation -join '; ')
+        @($record | Where-Object { $_.class -eq 'capability' }).Count |
+            Should-BeGreaterThan 0
+    }
     It 'enumerates rules, defaults, profiles, and packages' {
         $script:Inventory.rules.Count | Should-BeGreaterThan 0
         $script:Inventory.systemDefaults.Count | Should-BeGreaterThan 0
         $script:Inventory.profiles.Count | Should-Be 3
+        $script:Inventory.activeProfiles.Count | Should-Be 3
         $script:Inventory.packages.Count | Should-BeGreaterThan 0
         $script:Inventory.osBuild | Should-MatchString '^\d+$'
     }

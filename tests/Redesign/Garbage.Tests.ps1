@@ -83,6 +83,27 @@ Describe 'Get-NRGarbage package signals' {
         @($items.Signal | Sort-Object) |
             Should-BeCollection @('package-family-missing', 'package-missing', 'package-version-old')
     }
+    It 'does not flag installed capability rules with SID-suffixed names' {
+        $user = 'S-1-5-21-3060133473-1990824124-3245160750-1001'
+        $raw = @{
+            name = "Microsoft.WindowsCalculator_8wekyb3d8bbwe$user-Out-Allow-AllCapabilities"
+            displayName = 'Calculator'; group = ''; enabled = $true
+            direction = 'Outbound'; action = 'Allow'; profile = @('Any')
+            owner = $user; program = 'Any'; package = ''; protocol = 'Any'
+            localPort = @('Any'); remotePort = @('Any')
+            remoteAddress = @('Any'); interfaceAlias = @('Any')
+            service = 'Any'; fields = [ordered]@{ Enabled = 'True' }
+        }
+        $record = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $false
+        $record.packageFamily |
+            Should-Be 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+        $packages = @(@{ name = 'Microsoft.WindowsCalculator'
+                familyName = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+                fullName = 'x'; version = '1.0.0.0' })
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($record) $packages) `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
     It 'passes installed packages' {
         $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
             packageFamily = 'Contoso.App_abc' }

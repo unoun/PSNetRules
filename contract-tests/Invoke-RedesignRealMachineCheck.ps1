@@ -243,11 +243,26 @@ Invoke-CheckStep 'Classification counts (reference counts in brackets)' {
     }
     "total: $total (baseline $baselineTotal)"
     "externalRules: $(@($snapshot.externalRules).Count)"
-    "profiles: $(@($snapshot.profiles).Count), nrpt: $(@($snapshot.nrpt).Count), dynamicKeywords: $(@($snapshot.dynamicKeywords).Count), packages: $(@($snapshot.packages).Count)"
+    "profiles: $(@($snapshot.profiles).Count), activeProfiles: $(@($snapshot.activeProfiles).Count), nrpt: $(@($snapshot.nrpt).Count), dynamicKeywords: $(@($snapshot.dynamicKeywords).Count), packages: $(@($snapshot.packages).Count)"
     "fullCheck: $($snapshot.fullCheck), osBuild: $($snapshot.osBuild)"
 }
 
-Invoke-CheckStep 'CLI report, garbage, explain, search, validate, policy, backup' {
+Invoke-CheckStep 'Garbage signal counts' {
+    # Counts by signal, so a flood of one signal (for example
+    # package-family-missing) is visible without reading every line.
+    if (-not $snapshot) { 'No snapshot; skipped.'; return }
+    Import-Module (Join-Path $repositoryRoot 'src/Redesign/PSNetRules.Garbage.psm1') `
+        -Force -DisableNameChecking
+    $snapshotTable = Get-Content -LiteralPath (Join-Path $configDir 'snapshot.json') `
+        -Raw | ConvertFrom-Json -AsHashtable
+    $items = @(Get-NRGarbage -Snapshot $snapshotTable)
+    "garbage candidates: $($items.Count)"
+    foreach ($group in $items | Group-Object Signal | Sort-Object Name) {
+        "  $($group.Name): $($group.Count)"
+    }
+}
+
+Invoke-CheckStep 'CLI report, garbage, explain, search, validate, policy, backup, declare' {
     Invoke-CheckProcess -Argument @('-File', $cliPath, 'report',
         '-ConfigDir', $configDir)
     Invoke-CheckProcess -Argument @('-File', $cliPath, 'garbage',
