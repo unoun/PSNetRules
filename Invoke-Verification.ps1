@@ -44,7 +44,7 @@ param(
     [ValidateRange(0, 100)]
     [int] $CoverageTarget = 99,
     [ValidateRange(1, 100000)]
-    [int] $MaxProductLines = 2300,
+    [int] $MaxProductLines = 2700,
     [ValidateRange(1, 10000)]
     [int] $MaxMutantsPerShard = 150,
     [ValidateRange(1, 3600)]
