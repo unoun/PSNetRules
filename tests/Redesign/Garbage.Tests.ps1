@@ -50,6 +50,23 @@ Describe 'Get-NRGarbage duplicates' {
         $items[0].Signal | Should-Be 'superseded-version'
         $items[0].Name | Should-Be '{A}'
     }
+    It 'filters candidates by predicate after detection' {
+        $a = New-Rule @{ name = '{A}'; class = 'guid-package'; templateKey = 't1'
+            direction = 'Outbound' }
+        $b = New-Rule @{ name = '{B}'; class = 'guid-package'; templateKey = 't1'
+            direction = 'Inbound'
+            fields = [ordered]@{ Name = '{B}'; Enabled = 'True'; Protocol = 'TCP' } }
+        $snapshot = New-Snapshot @($a, $b)
+        @(Get-NRGarbage -Snapshot $snapshot -Match @{ direction = 'Inbound' } `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 1
+        @(Get-NRGarbage -Snapshot $snapshot -Match @{ direction = 'Outbound' } `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+        @(Get-NRGarbage -Snapshot $snapshot -Match @{} `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 1
+    }
     It 'does not flag inbox duplicates' {
         $a = New-Rule @{ name = 'Inbox1'; class = 'inbox'; templateKey = 't1' }
         $b = New-Rule @{ name = 'Inbox2'; class = 'inbox'; templateKey = 't1' }

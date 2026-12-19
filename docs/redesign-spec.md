@@ -219,13 +219,13 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 - `init`: 設定ディレクトリと空の宣言ファイルを作る。デフォルトポリシーはコピーせず参照する。初回だけ使う。
 - `capture [-Full]`: 管理者コンソールで実行する。snapshot 上書き、記録追記、compaction、バックアップ保持判定まで行い、最後に件数サマリを出す。
 - `report`: 旧 diff の後継。要確認と要約表示を出す。各項目には次の一手として、宣言用 JSON スニペットか実行用コマンド文字列を添える。
-- `garbage`: ゴミ候補の別レポート。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Program または Package・理由を PowerShell コメント行として付け、GUID 名でも消してよいか判断できるようにする。候補一覧にも同じ判断材料を添える。
+- `garbage [-Match <述語>]`: ゴミ候補の別レポート。`-Match` は候補ルールへの述語絞り込みで、検出自体は全ルールを文脈として行う。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Program または Package・理由を PowerShell コメント行として付け、GUID 名でも消してよいか判断できるようにする。候補一覧にも同じ判断材料を添える。
 - `explain <Name>`: そのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を出す。引数はルールの Name（完全一致）を想定する。snapshot に無い名前は、宣言と記録から答える。
 - `validate`: 設定・ポリシー・宣言の検証。到達不能ポリシーの警告もここで行う。
 - `policy -DryRun`: ポリシー変更時に、最新 capture へ適用したら処分が変わるルールの一覧を出す。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
-- `backup`: 対象ルールの全情報を JSON 出力する。対象指定は名前、テンプレート、ゴミ候補一括など。
+- `backup [-Match <述語>]`: 対象ルールの全情報を JSON 出力する。対象指定は名前、テンプレート、ゴミ候補一括、述語で、複数指定した場合は和集合とする。
 - `declare [-InputFile <path>]`: 種別付き宣言 JSON（1件または配列）を標準入力かファイルから受け取り、宣言ファイルにマージする。同じ identity の宣言が既にある場合、内容が同じなら無変更、違うなら差分を表示して置き換える。マージ結果は検証を通してから、ロック下で原子的に書き込む。壊れた入力は受け付けない。これは自分の宣言ファイルの書き換えであり、OS への副作用ではない。report の `-Json` 出力の要確認項目は構造化された宣言オブジェクト（`Declaration`）を持ち、そのまま declare に渡せる。テキスト表示では同じ内容をスニペットとして添える。
-- `search`: ポリシーのマッチ条件と同じ述語エンジンを使う。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・enabled）は `true`／`false` を取る。空文字列は全件一致。正規表現値にカンマは含められない。
+- `search`: ポリシーのマッチ条件と同じ述語エンジンを使う。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・enabled）は `true`／`false` を取る。search では空文字列は全件一致とし、backup と garbage では `-Match` 省略・空文字列を述語指定なしとする。正規表現値にカンマは含められない。
 
 旧コマンドとの対応: capture→capture、diff→report、validate→validate、adopt / unmanage→廃止（宣言の手編集＋スニペット提示＋declare による取り込み）、generate→廃止（コマンド文字列の提示に置換）、search→述語共用形で存続。
 

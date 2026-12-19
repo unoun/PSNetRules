@@ -81,7 +81,8 @@ function Invoke-NRReportCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)
     $state = $Ctx.State
     if ($Ctx.Command -eq 'garbage') {
-        $items = @(Get-NRGarbage -Snapshot (Assert-NRSnapshot $state))
+        $items = @(Get-NRGarbage -Snapshot (Assert-NRSnapshot $state) `
+                -Match (ConvertFrom-NRSearchText -Text $Ctx.Options.Match))
         New-NRResult $(if ($items.Count -gt 0) { 1 } else { 0 }) $(if ($Ctx.Options.Json) {
                 $items | ConvertTo-Json -Depth $script:NRJsonDepth }
             else { Format-NRGarbage -Item $items -Commands:$Ctx.Options.Commands })
@@ -150,7 +151,8 @@ function Invoke-NRBackupCommand {
             ForEach-Object { $_.Name }) } else { @() }
     $rules = @(Select-NRBackupRule -Snapshot $snapshot `
             -Name @($opt.Name | Where-Object { $_ }) -TemplateKey $opt.TemplateKey `
-            -GarbageName $garbageNames)
+            -GarbageName $garbageNames `
+            -Match (ConvertFrom-NRSearchText -Text $opt.Match))
     $written = Export-NRBackup -BackupDir $path.BackupDir -Rule $rules `
         -Now ([DateTimeOffset]::Now) -WhatIf:$WhatIfPreference
     $removed = @(Invoke-NRBackupRetention -BackupDir $path.BackupDir `

@@ -1,7 +1,9 @@
 # Garbage-candidate detection (spec section 10). Ignore disposition does
 # not exempt a rule from this scan. Output is a reasoned report plus
 Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Template.psm1') -DisableNameChecking
+foreach ($moduleName in 'Template', 'Predicate') {
+    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
+}
 $script:NRVersionInPath = '\\(?<version>\d+(?:\.\d+){2,})\\'
 $script:NRResourceVersion = '^@\{[^_]+_(?<version>\d+(?:\.\d+){2,})_'
 $script:NRExactExcludedFields = @('Name', 'DisplayName', 'Description')
@@ -263,7 +265,8 @@ function Get-NRGarbage {
         },
         [AllowEmptyCollection()] [array] $InterfaceAlias = @(),
         [AllowEmptyCollection()] [array] $Service = @(),
-        [AllowEmptyCollection()] [array] $HnsNetwork = @()
+        [AllowEmptyCollection()] [array] $HnsNetwork = @(),
+        [hashtable] $Match = @{}
     )
     # Existence inventories come from the snapshot capture recorded;
     # explicit parameters override them. An empty inventory means
@@ -276,13 +279,21 @@ function Get-NRGarbage {
         }
     }
     $rules = @($Snapshot['rules'])
-    @(
+    $items = @(
         Get-NRDuplicateGarbage -Rules $rules
         Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages)
         Get-NRProgramGarbage -Rules $rules -ProgramExists $ProgramExists `
             -OwnerExists $OwnerExists -InterfaceAlias $InterfaceAlias `
             -Service $Service -HnsNetwork $HnsNetwork
     )
+    # Filter candidates after detection so duplicate and generation
+    # signals keep the full rule set as their context. An empty
+    # predicate matches every candidate rule.
+    $byName = @{}
+    foreach ($rule in $rules) { $byName[$rule.name] = $rule }
+    @($items | Where-Object {
+            Test-NRPredicate -Rule $byName[$_.Name] -Match $Match
+        })
 }
 function Format-NRGarbage {
     [CmdletBinding()] [OutputType([string])]

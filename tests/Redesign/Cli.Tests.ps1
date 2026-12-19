@@ -176,6 +176,16 @@ Describe 'Invoke-NRCommand exact outputs' {
             Should-MatchString 'Backed up 1 rules'
         (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir).Output |
             Should-MatchString 'Backed up 0 rules'
+        (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir `
+                -Match 'direction=Inbound').ExitCode | Should-Be 0
+        (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir `
+                -Match 'direction=Outbound').ExitCode | Should-Be 1
+        (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir `
+                -Match 'direction=Outbound').Output |
+            Should-MatchString 'Backed up 2 rules'
+        (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir `
+                -Match 'direction=Inbound').Output |
+            Should-MatchString 'Backed up 0 rules'
         $search = Invoke-NRCommand -Command 'search' -ConfigDir $script:configDir -Json
         $search.ExitCode | Should-Be 0
         $search.Output | Should-MatchString '"name": "Contoso'

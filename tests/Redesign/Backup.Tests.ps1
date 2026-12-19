@@ -24,6 +24,26 @@ Describe 'Select-NRBackupRule' {
         @($selected.name) | Should-BeCollection @('A', 'B', 'C')
         @(Select-NRBackupRule -Snapshot $snapshot).Count | Should-Be 0
     }
+    It 'selects by predicate as a union with other selectors' {
+        $snapshot = @{ rules = @(
+                @{ name = 'A'; templateKey = 't1'; direction = 'Inbound'
+                    program = 'C:\\Dropbox\\app.exe'; enabled = $true }
+                @{ name = 'B'; templateKey = 't2'; direction = 'Outbound'
+                    program = 'C:\\Dropbox\\app.exe'; enabled = $true }
+                @{ name = 'C'; templateKey = 't3'; direction = 'Inbound'
+                    program = 'C:\\Other\\app.exe'; enabled = $true }
+            ) }
+        $match = @{ direction = 'Inbound'; programRegex = 'Dropbox' }
+        @((Select-NRBackupRule -Snapshot $snapshot -Match $match).name) |
+            Should-BeCollection @('A')
+        @((Select-NRBackupRule -Snapshot $snapshot `
+                    -Match @{ direction = 'Outbound' }).name) |
+            Should-BeCollection @('B')
+        @((Select-NRBackupRule -Snapshot $snapshot -Name @('B') `
+                    -Match $match).name) | Should-BeCollection @('A', 'B')
+        @(Select-NRBackupRule -Snapshot $snapshot -Match @{}).Count |
+            Should-Be 0
+    }
 }
 
 Describe 'Export-NRBackup' {
