@@ -205,8 +205,16 @@ Describe 'Invoke-NRCommand exact outputs' {
         $message = try { Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir }
             catch { $_.Exception.Message }
         $message | Should-MatchString 'policy requires -DryRun'
-        { Invoke-NRCommand -Command 'capture' -ConfigDir $script:configDir } |
-            Should-Throw
+        # Inject a failing enumeration: without it, capture succeeds on a
+        # real Windows machine and only throws where the cmdlets are
+        # absent, which made this test environment-dependent.
+        $failing = @{
+            OsBuild = { '26100' }
+            Rules   = { param($Store) throw 'enumeration failed' }
+        }
+        { Invoke-NRCommand -Command 'capture' -ConfigDir $script:configDir `
+                -InventoryCommand $failing } |
+            Should-Throw '*enumeration failed*'
     }
     It 'capture works without declarations and records the hash with them' {
         $snapshot = Get-Content -LiteralPath (Join-Path $script:configDir 'snapshot.json') `

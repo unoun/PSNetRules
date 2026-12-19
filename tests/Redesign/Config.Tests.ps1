@@ -1,30 +1,57 @@
 BeforeAll {
     Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Config.psm1" -Force -DisableNameChecking
+    # Absolute on both Linux and Windows: '/xdg' is drive-relative on
+    # Windows and Resolve-NRConfigDir rightly rejects it there, so the
+    # tests build their bases under the temp path instead.
+    $script:explicitDir = Join-Path ([System.IO.Path]::GetTempPath()) 'nr-explicit'
+    $script:xdgDir = Join-Path ([System.IO.Path]::GetTempPath()) 'nr-xdg'
+    $script:appdataDir = Join-Path ([System.IO.Path]::GetTempPath()) 'nr-appdata'
 }
 
 Describe 'Resolve-NRConfigDir' {
     It 'prefers the explicit directory' {
-        $environment = @{ XDG_CONFIG_HOME = '/xdg'; APPDATA = '/appdata' }
-        Resolve-NRConfigDir -ConfigDir '/explicit' -Environment $environment |
-            Should-Be '/explicit'
+        $environment = @{ XDG_CONFIG_HOME = $script:xdgDir
+            APPDATA = $script:appdataDir }
+        Resolve-NRConfigDir -ConfigDir $script:explicitDir `
+            -Environment $environment | Should-Be $script:explicitDir
     }
     It 'expands a relative explicit directory to a full path' {
         Resolve-NRConfigDir -ConfigDir 'relative-dir' -Environment @{} |
             Should-Be ([System.IO.Path]::GetFullPath('relative-dir'))
     }
     It 'uses XDG_CONFIG_HOME before APPDATA' {
-        $environment = @{ XDG_CONFIG_HOME = '/xdg'; APPDATA = '/appdata' }
+        $environment = @{ XDG_CONFIG_HOME = $script:xdgDir
+            APPDATA = $script:appdataDir }
         Resolve-NRConfigDir -Environment $environment |
-            Should-Be (Join-Path '/xdg' 'PSNetRules')
+            Should-Be (Join-Path $script:xdgDir 'PSNetRules')
     }
     It 'falls back to APPDATA' {
-        Resolve-NRConfigDir -Environment @{ APPDATA = '/appdata' } |
-            Should-Be (Join-Path '/appdata' 'PSNetRules')
+        Resolve-NRConfigDir -Environment @{ APPDATA = $script:appdataDir } |
+            Should-Be (Join-Path $script:appdataDir 'PSNetRules')
     }
-    It 'ignores relative base paths' {
-        $environment = @{ XDG_CONFIG_HOME = 'relative'; APPDATA = '/appdata' }
+    It 'ignores relative and drive-relative base paths' {
+        $environment = @{ XDG_CONFIG_HOME = 'relative'
+            APPDATA = $script:appdataDir }
         Resolve-NRConfigDir -Environment $environment |
-            Should-Be (Join-Path '/appdata' 'PSNetRules')
+            Should-Be (Join-Path $script:appdataDir 'PSNetRules')
+        # '\xdg' and '/xdg' are rooted but not fully qualified on
+        # Windows; neither may silently pick the current drive.
+        foreach ($driveRelative in '\xdg', '/xdg') {
+            $environment = @{ XDG_CONFIG_HOME = $driveRelative
+                APPDATA = $script:appdataDir }
+            $resolved = Resolve-NRConfigDir -Environment $environment
+            if ($IsWindows) {
+                $resolved | Should-Be (Join-Path $script:appdataDir 'PSNetRules')
+            }
+            else {
+                # On Linux '/xdg' is fully qualified and wins; '\xdg' is a
+                # relative name with a backslash in it and is ignored.
+                $expected = if ($driveRelative -eq '/xdg') {
+                    Join-Path '/xdg' 'PSNetRules'
+                } else { Join-Path $script:appdataDir 'PSNetRules' }
+                $resolved | Should-Be $expected
+            }
+        }
     }
     It 'throws when nothing resolves' {
         { Resolve-NRConfigDir -Environment @{} } | Should-Throw '*Cannot resolve*'
@@ -35,13 +62,15 @@ Describe 'Resolve-NRConfigDir' {
 
 Describe 'Get-NRConfigPath' {
     It 'returns the fixed file layout under the config directory' {
-        $paths = Get-NRConfigPath -ConfigDir '/config'
-        $paths.ConfigDir | Should-Be '/config'
-        $paths.Policies | Should-Be (Join-Path '/config' 'policies.json')
-        $paths.Declarations | Should-Be (Join-Path '/config' 'declarations.json')
-        $paths.Records | Should-Be (Join-Path '/config' 'records.jsonl')
-        $paths.Snapshot | Should-Be (Join-Path '/config' 'snapshot.json')
-        $paths.BackupDir | Should-Be (Join-Path '/config' 'backups')
+        $configDir = Join-Path ([System.IO.Path]::GetTempPath()) 'nr-config'
+        $paths = Get-NRConfigPath -ConfigDir $configDir
+        $paths.ConfigDir | Should-Be $configDir
+        $paths.Policies | Should-Be (Join-Path $configDir 'policies.json')
+        $paths.Declarations |
+            Should-Be (Join-Path $configDir 'declarations.json')
+        $paths.Records | Should-Be (Join-Path $configDir 'records.jsonl')
+        $paths.Snapshot | Should-Be (Join-Path $configDir 'snapshot.json')
+        $paths.BackupDir | Should-Be (Join-Path $configDir 'backups')
     }
 }
 

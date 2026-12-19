@@ -226,7 +226,11 @@ function Format-NRGarbage {
         [switch] $Commands
     )
     if ($Commands) {
-        @($Item | Where-Object { $_.Command } | ForEach-Object { $_.Command }) -join "`n"
+        # One rule can be a candidate under several signals; the removal
+        # command must still appear once. The candidate list itself keeps
+        # every signal row, because each row carries its own reason.
+        @($Item | Where-Object { $_.Command } | ForEach-Object { $_.Command } |
+            Select-Object -Unique) -join "`n"
         return
     }
     if ($Item.Count -eq 0) { 'No garbage candidates.'; return }

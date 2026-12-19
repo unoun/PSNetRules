@@ -28,14 +28,19 @@
 #     interfaceAlias are string arrays (possibly empty, never a bare
 #     string, never $null), fields is a dictionary of string to string
 #     holding every source property, including at least Name, Enabled,
-#     Direction, Action. Names are unique within rules and within
+#     Direction, Action. It may hold store metadata (PolicyStoreSource,
+#     PolicyStoreSourceType, ...) whose value depends on the store
+#     enumerated from; Capture excludes those from deviation comparison.
+#     Names are unique within rules and within
 #     systemDefaults.
 #   profile: name (Domain/Private/Public), enabled [bool],
 #     defaultInboundAction / defaultOutboundAction (Allow/Block).
 #   nrpt: id, displayName strings; namespace, nameServers string arrays.
 #   dynamicKeyword: id, keyword strings; addresses string array.
-#   externalRule: name, direction, action, source strings (source is the
-#     PolicyStoreSourceType and never 'Local'); enabled [bool].
+#   externalRule: name, displayName, group, direction, action, source
+#     strings (source is the PolicyStoreSourceType and never 'Local');
+#     enabled [bool]. displayName/group identify the rule across GUID
+#     name churn (Dynamic/ICS rules) for change detection.
 #   package: name, familyName, fullName, version non-empty strings.
 
 function Get-NRShapeViolation {
@@ -234,9 +239,11 @@ function Test-NRInventoryShape {
         }
         @{
             Name = 'externalRules'
-            Key  = 'name', 'direction', 'action', 'enabled', 'source'
+            Key  = 'name', 'displayName', 'group', 'direction', 'action',
+                'enabled', 'source'
             Kind = @{
-                name = 'nonEmptyString'; direction = 'string'
+                name = 'nonEmptyString'; displayName = 'string'
+                group = 'string'; direction = 'string'
                 action = 'string'; enabled = 'bool'; source = 'nonEmptyString'
             }
         }

@@ -38,7 +38,11 @@ function Get-NRRecordSummary {
     $templates = @{}
     $last = @{ FullCheck = $null; OsBuild = $null; PolicyHash = $null
         DeclarationHash = $null; BaselineHash = $null; Timestamp = $null
-        ExternalNames = @() }
+        # $null means no capture has recorded external keys yet (including
+        # records written before externalKeys existed, which only carry
+        # externalNames). Report treats that as a first capture and does
+        # not flag anything as new.
+        ExternalKeys = $null }
     foreach ($item in $Record) {
         $last.OsBuild = $item.osBuild; $last.Timestamp = $item.timestamp
         foreach ($field in 'policyHash', 'declarationHash', 'baselineHash') {
@@ -47,8 +51,8 @@ function Get-NRRecordSummary {
             }
         }
         if ($item.fullCheck) { $last.FullCheck = $item.timestamp }
-        if ($item.PSObject.Properties['externalNames']) {
-            $last.ExternalNames = @($item.externalNames)
+        if ($item.PSObject.Properties['externalKeys']) {
+            $last.ExternalKeys = @($item.externalKeys)
         }
         foreach ($template in @($item.templates)) {
             if (-not $templates.ContainsKey($template.key)) {
@@ -66,7 +70,7 @@ function Get-NRRecordSummary {
         LastOsBuild = $last.OsBuild; LastPolicyHash = $last.PolicyHash
         LastDeclarationHash = $last.DeclarationHash
         LastBaselineHash = $last.BaselineHash; LastTimestamp = $last.Timestamp
-        LastExternalNames = $last.ExternalNames
+        LastExternalKeys = $last.ExternalKeys
     }
 }
 

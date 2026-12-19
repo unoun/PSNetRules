@@ -69,6 +69,34 @@ Describe 'Get-NRDeviation' {
         $full = Get-NRDeviation -Rule $rule -Baseline $baseline -Full $true
         $full.ChangedFields | Should-BeCollection @('Enabled', 'Protocol')
     }
+    It 'ignores store metadata that always differs between stores' {
+        # Regression (real machine 2026-12-19): every inbox rule was
+        # reported as an undeclared field deviation because
+        # PolicyStoreSource/Type describe the store enumerated from, not
+        # the rule. A rule differing only in store metadata has no
+        # deviation; a real field difference beside it still reports.
+        $rule = ConvertTo-NRRuleRecord -Raw (New-RawRule @{
+                fields = [ordered]@{
+                    Enabled = 'True'; Protocol = 'TCP'
+                    PolicyStore = 'PersistentStore'
+                    PolicyStoreSource = 'Local'
+                    PolicyStoreSourceType = 'Local'
+                    InstanceID = 'Inbox-Rule'; Status = 'OK'
+                }
+            }) -InSystemDefaults $true
+        $baseline = ConvertTo-NRRuleRecord -Raw (New-RawRule @{
+                fields = [ordered]@{
+                    Enabled = 'True'; Protocol = 'TCP'
+                    PolicyStore = 'SystemDefaults'
+                    PolicyStoreSource = 'SystemDefaults'
+                    PolicyStoreSourceType = 'SystemDefaults'
+                    InstanceID = 'Inbox-Rule'; Status = 'OK'
+                }
+            }) -InSystemDefaults $true
+        $deviation = Get-NRDeviation -Rule $rule -Baseline $baseline -Full $true
+        $deviation.ChangedFields.Count | Should-Be 0
+        $deviation.EnabledDiffers | Should-BeFalse
+    }
 }
 
 Describe 'Test-NRFullCheckDue' {
@@ -249,16 +277,18 @@ Describe 'Template summary duplicates and JSON depth' {
 Describe 'external rules in snapshot' {
     It 'carries external rules through' {
         $inventory = New-Inventory -Rules @((New-RawRule)) -Defaults @((New-RawRule))
-        $inventory.externalRules = @(@{ name = 'Gpo'; direction = 'Inbound'
+        $inventory.externalRules = @(@{ name = 'Gpo'; displayName = 'GPO'
+                group = ''; direction = 'Inbound'
                 action = 'Allow'; enabled = $true; source = 'GroupPolicy' })
         $snapshot = Get-NRSnapshot -Inventory $inventory -Policy $script:policies `
             -FullCheck $false
         $snapshot.externalRules.Count | Should-Be 1
         $snapshot.externalRules[0].name | Should-Be 'Gpo'
     }
-    It 'records external rule names on capture' {
+    It 'records external rule keys on capture' {
         $inventory = New-Inventory -Rules @((New-RawRule)) -Defaults @((New-RawRule))
-        $inventory.externalRules = @(@{ name = 'Gpo'; direction = 'Inbound'
+        $inventory.externalRules = @(@{ name = '{GUID}'; displayName = 'GPO'
+                group = ''; direction = 'Inbound'
                 action = 'Allow'; enabled = $true; source = 'GroupPolicy' })
         $dir = Join-Path $TestDrive 'external'
         New-Item -ItemType Directory -Path $dir | Out-Null
@@ -267,6 +297,6 @@ Describe 'external rules in snapshot' {
             -ConfigPath $paths -DeclarationHash 'd1'
         $record = Get-Content $paths.Records | Select-Object -First 1 |
             ConvertFrom-Json
-        @($record.externalNames) | Should-BeCollection @('Gpo')
+        @($record.externalKeys) | Should-BeCollection @('GroupPolicy||GPO|Inbound')
     }
 }

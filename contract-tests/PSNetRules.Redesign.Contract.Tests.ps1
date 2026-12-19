@@ -29,6 +29,9 @@ BeforeAll {
     Import-Module (Join-Path $repositoryRoot `
             'src/Redesign/PSNetRules.Provider.psm1') -Force `
         -DisableNameChecking -ErrorAction Stop
+    Import-Module (Join-Path $repositoryRoot `
+            'src/Redesign/PSNetRules.Capture.psm1') -Force `
+        -DisableNameChecking -ErrorAction Stop
     . (Join-Path $repositoryRoot 'tests/Common/PSNetRules.InventoryShape.ps1')
 
     # Enumerated once: every test below reads the same real inventory.
@@ -121,6 +124,35 @@ Describe 'real inventory shape contract' {
                     -Because "every $store rule needs exactly one $cmdlet filter"
             }
         }
+    }
+    It 'never reports store metadata as an inbox field deviation' {
+        # Regression (2026-12-19): PolicyStoreSource/Type differ between
+        # the PersistentStore copy and the SystemDefaults baseline of
+        # every inbox rule, so a full check reported all 408 as
+        # undeclared deviations. Genuine field deviations may exist on a
+        # machine; store metadata must never be among them.
+        $baseline = @{}
+        foreach ($raw in @($script:Inventory.systemDefaults)) {
+            $baseline[$raw.name] = ConvertTo-NRRuleRecord -Raw $raw `
+                -InSystemDefaults $true
+        }
+        $storeMetadata = 'Name', 'InstanceID', 'PolicyStore',
+            'PolicyStoreSource', 'PolicyStoreSourceType', 'PrimaryStatus',
+            'Status', 'EnforcementStatus', 'PSComputerName', 'CimClass',
+            'CimInstanceProperties', 'CimSystemProperties'
+        $checked = 0
+        foreach ($raw in @($script:Inventory.rules)) {
+            if (-not $baseline.ContainsKey($raw.name)) { continue }
+            $record = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $true
+            $deviation = Get-NRDeviation -Rule $record `
+                -Baseline $baseline[$raw.name] -Full $true
+            foreach ($field in @($deviation.ChangedFields)) {
+                $field -in $storeMetadata | Should-BeFalse `
+                    -Because "'$($raw.name)' deviation lists store metadata '$field'"
+            }
+            $checked++
+        }
+        $checked | Should-BeGreaterThan 0
     }
     It 'stringifies Enabled as True or False on real rules' {
         foreach ($store in 'PersistentStore', 'SystemDefaults') {

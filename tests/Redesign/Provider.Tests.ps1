@@ -107,9 +107,11 @@ Describe 'external rule enumeration' {
                         Action = 'Allow'; Enabled = 'True'
                         PolicyStoreSourceType = 'Local' }
                     [pscustomobject]@{ Name = 'Gpo-Rule'; Direction = 'Inbound'
+                        DisplayName = 'GPO Rule'; Group = 'GpoGroup'
                         Action = 'Allow'; Enabled = 'True'
                         PolicyStoreSourceType = 'GroupPolicy' }
                     [pscustomobject]@{ Name = 'Mdm-Rule'; Direction = 'Outbound'
+                        DisplayName = 'MDM Rule'; Group = ''
                         Action = 'Block'; Enabled = 'False'
                         PolicyStoreSourceType = 'MDM' }
                 )
@@ -119,6 +121,8 @@ Describe 'external rule enumeration' {
         @($inventory.externalRules.name) |
             Should-BeCollection @('Gpo-Rule', 'Mdm-Rule')
         $inventory.externalRules[0].source | Should-Be 'GroupPolicy'
+        $inventory.externalRules[0].displayName | Should-Be 'GPO Rule'
+        $inventory.externalRules[0].group | Should-Be 'GpoGroup'
         $inventory.externalRules[1].enabled | Should-BeFalse
     }
     It 'tolerates a command table without ActiveRules' {
@@ -226,6 +230,7 @@ Describe 'inventory shape contract' {
             ActiveRules     = {
                 @([pscustomobject]@{
                         Name = 'Gpo-Rule'; Direction = 'Inbound'
+                        DisplayName = 'GPO Rule'; Group = 'GpoGroup'
                         Action = 'Allow'; Enabled = 'True'
                         PolicyStoreSourceType = 'GroupPolicy'
                     })

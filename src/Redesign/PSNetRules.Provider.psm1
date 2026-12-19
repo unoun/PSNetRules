@@ -1,5 +1,15 @@
 # Enumeration provider boundary (spec sections 6, 7, 10, 15).
 #
+# Real-machine facts (2026-12-19, Windows 11 build 26300): enumeration
+# needs an elevated console only for the filter cmdlets and
+# Get-AppxPackage -AllUsers; rule bodies in all three stores, profiles,
+# NRPT, and dynamic keywords are readable unelevated. Profile
+# SystemDefaults does not exist as a readable store
+# (Get-NetFirewallProfile -PolicyStore SystemDefaults fails with
+# "not supported"), so profiles have no baseline for deviation
+# management. PolicyStoreSourceType on that machine was Local=593,
+# Dynamic=3, with no GroupPolicy/MDM rules.
+#
 Set-StrictMode -Version Latest
 
 $script:NRFilterSpecs = [ordered]@{
@@ -108,6 +118,8 @@ function Get-NRExternalRule {
         if ($source -and $source -ne 'Local') {
             @{
                 name = [string]$rule.Name; direction = [string]$rule.Direction
+                displayName = [string]$rule.DisplayName
+                group = [string]$rule.Group
                 action = [string]$rule.Action
                 enabled = [string]$rule.Enabled -eq 'True'; source = $source
             }

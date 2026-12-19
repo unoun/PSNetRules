@@ -3,6 +3,7 @@
 Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Classify.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Template.psm1') -DisableNameChecking
 
 function Read-NRDeclarationFile {
     [CmdletBinding()]
@@ -149,18 +150,45 @@ function Get-NRRuleItem {
 }
 
 function Get-NRExternalAttentionItem {
+    # Compared by source + Group + DisplayName + Direction, not by Name:
+    # Dynamic (ICS) rules are recreated under fresh GUID names, and the same
+    # applies to any store whose names churn. A $null previous set means
+    # no earlier capture recorded keys (first capture, or records from
+    # before externalKeys existed); nothing is flagged then, so the
+    # first capture after upgrading does not manufacture attention.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $External,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $PreviousName
+        [AllowNull()] [AllowEmptyCollection()] [array] $PreviousKey
     )
+    if ($null -eq $PreviousKey) { return }
+    $seen = @()
     foreach ($rule in $External) {
-        if ($rule.name -notin $PreviousName -and $rule.direction -eq 'Inbound' -and
+        $key = Get-NRExternalRuleKey -Rule $rule
+        if ($key -notin $PreviousKey -and $key -notin $seen -and
+            $rule.direction -eq 'Inbound' -and
             $rule.action -eq 'Allow' -and $rule.enabled) {
+            $seen += $key
             Get-NRAttentionItem -Kind 'new-external-inbound-allow' -Name $rule.name `
-                -Detail "New $($rule.source)-derived Inbound Allow rule (not managed)"
+                -Detail "New $($rule.source)-derived Inbound Allow rule '$($rule.displayName)' (not managed)"
         }
     }
+}
+
+function Get-NRExternalRemovedCount {
+    # Keys present last capture and absent now. A $null previous set
+    # (first capture or old-format records) removes nothing by
+    # definition; there is no baseline to have removed from.
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $External,
+        [AllowNull()] [AllowEmptyCollection()] [array] $PreviousKey
+    )
+    if ($null -eq $PreviousKey) { 0; return }
+    $currentKey = @($External |
+        ForEach-Object { Get-NRExternalRuleKey -Rule $_ })
+    @($PreviousKey | Where-Object { $_ -notin $currentKey }).Count
 }
 
 function Get-NRReport {
@@ -178,9 +206,11 @@ function Get-NRReport {
     }
     $acceptedKeys = @($Declaration.Accepted | ForEach-Object { $_.templateKey })
     $external = @(if ($Snapshot.ContainsKey('externalRules')) { $Snapshot.externalRules })
-    $previousExternal = @(if ($Snapshot.ContainsKey('previousExternalNames')) { $Snapshot.previousExternalNames })
+    $previousExternal = if ($Snapshot.ContainsKey('previousExternalKeys')) {
+        $Snapshot.previousExternalKeys
+    }
     $externalAttention = @(Get-NRExternalAttentionItem -External $external `
-            -PreviousName $previousExternal)
+            -PreviousKey $previousExternal)
     $externalCounts = [ordered]@{}
     foreach ($group in $external | Group-Object source) {
         $externalCounts[$group.Name] = $group.Count
@@ -199,8 +229,8 @@ function Get-NRReport {
         nrptCount    = @($Snapshot.nrpt).Count
         packageCount = @($Snapshot.packages).Count
         externalCounts = $externalCounts
-        externalRemoved = @($previousExternal |
-            Where-Object { $_ -notin @($external | ForEach-Object { $_.name }) }).Count
+        externalRemoved = Get-NRExternalRemovedCount -External $external `
+            -PreviousKey $previousExternal
     }
     [pscustomobject]@{
         Attention = $attention

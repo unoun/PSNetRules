@@ -97,15 +97,28 @@ Describe 'Get-NRRecordSummary' {
     }
 }
 
-Describe 'external names in summary' {
-    It 'tracks last external names' {
+Describe 'external keys in summary' {
+    It 'tracks last external keys' {
+        $record = [pscustomobject]@{
+            type = 'capture'; timestamp = '2026-12-19T12:00:00+09:00'
+            osBuild = '26100'; fullCheck = $false; templates = @()
+            externalKeys = @('GroupPolicy||GPO|Inbound')
+        }
+        (Get-NRRecordSummary -Record @($record)).LastExternalKeys |
+            Should-BeCollection @('GroupPolicy||GPO|Inbound')
+    }
+    It 'treats old externalNames-only records as unknown' {
+        # Records written before externalKeys existed cannot support
+        # key-based comparison; $null makes report treat the next
+        # capture as a first capture instead of flagging everything.
         $record = [pscustomobject]@{
             type = 'capture'; timestamp = '2026-12-19T12:00:00+09:00'
             osBuild = '26100'; fullCheck = $false; templates = @()
             externalNames = @('Gpo-Rule')
         }
-        (Get-NRRecordSummary -Record @($record)).LastExternalNames |
-            Should-BeCollection @('Gpo-Rule')
+        (Get-NRRecordSummary -Record @($record)).LastExternalKeys |
+            Should-BeNull
+        (Get-NRRecordSummary -Record @()).LastExternalKeys | Should-BeNull
     }
 }
 

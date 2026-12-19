@@ -51,4 +51,20 @@ function Get-NRTemplateKey {
     $parts -join '|'
 }
 
-Export-ModuleMember -Function ConvertTo-NRProgramTemplate, Get-NROwnerKind, Get-NRTemplateKey
+function Get-NRExternalRuleKey {
+    # Identity of a rule from a store PSNetRules does not manage
+    # (GroupPolicy, MDM, Dynamic, ...). The Name is not usable: Dynamic
+    # (ICS) rules carry GUID names that change as the rules are
+    # recreated, so change detection by Name would report the same rule
+    # as new forever. Source + Group + DisplayName + Direction is
+    # stable across recreation and is the unit report compares.
+    # Group is part of the unit: the same DisplayName under a different
+    # Group is a different rule arriving, not the known one recreated.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [hashtable] $Rule)
+    "$($Rule['source'])|$($Rule['group'])|$($Rule['displayName'])|$($Rule['direction'])"
+}
+
+Export-ModuleMember -Function ConvertTo-NRProgramTemplate, Get-NROwnerKind,
+    Get-NRTemplateKey, Get-NRExternalRuleKey

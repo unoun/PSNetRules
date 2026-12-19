@@ -194,7 +194,7 @@ Describe 'external store rules in report' {
     It 'shows none when there are no external rules' {
         $snapshot = New-Snapshot @((New-Record))
         $snapshot.externalRules = @()
-        $snapshot.previousExternalNames = @()
+        $snapshot.previousExternalKeys = @()
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $null
         Format-NRReport -Report $report | Should-MatchString '管理対象外ストア由来: なし'
@@ -203,14 +203,19 @@ Describe 'external store rules in report' {
     It 'summarizes GPO rules and flags new inbound allow' {
         $snapshot = New-Snapshot @((New-Record))
         $snapshot.externalRules = @(
-            @{ name = 'Gpo-In'; direction = 'Inbound'; action = 'Allow'
+            @{ name = 'Gpo-In'; displayName = 'GPO In'; group = ''
+                direction = 'Inbound'; action = 'Allow'
                 enabled = $true; source = 'GroupPolicy' }
-            @{ name = 'Gpo-Out'; direction = 'Outbound'; action = 'Allow'
+            @{ name = 'Gpo-Out'; displayName = 'GPO Out'; group = ''
+                direction = 'Outbound'; action = 'Allow'
                 enabled = $true; source = 'GroupPolicy' }
-            @{ name = 'Mdm-In'; direction = 'Inbound'; action = 'Block'
+            @{ name = 'Mdm-In'; displayName = 'MDM In'; group = ''
+                direction = 'Inbound'; action = 'Block'
                 enabled = $true; source = 'MDM' }
         )
-        $snapshot.previousExternalNames = @('Gpo-Out', 'Mdm-In', 'Gone')
+        $snapshot.previousExternalKeys = @(
+            'GroupPolicy||GPO Out|Outbound', 'MDM||MDM In|Inbound',
+            'GroupPolicy||Gone|Inbound')
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $null
         $report.ExitCode | Should-Be 1
@@ -224,10 +229,11 @@ Describe 'external store rules in report' {
     It 'does not flag known or disabled external rules' {
         $snapshot = New-Snapshot @((New-Record))
         $snapshot.externalRules = @(
-            @{ name = 'Gpo-In'; direction = 'Inbound'; action = 'Allow'
+            @{ name = 'Gpo-In'; displayName = 'GPO In'; group = ''
+                direction = 'Inbound'; action = 'Allow'
                 enabled = $false; source = 'GroupPolicy' }
         )
-        $snapshot.previousExternalNames = @()
+        $snapshot.previousExternalKeys = @()
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $null
         $report.ExitCode | Should-Be 0
@@ -237,18 +243,89 @@ Describe 'external store rules in report' {
 Describe 'external attention conditions' {
     It 'requires every condition' {
         $cases = @(
-            @{ name = 'Known'; direction = 'Inbound'; action = 'Allow'; enabled = $true; source = 'GroupPolicy' }
-            @{ name = 'Out'; direction = 'Outbound'; action = 'Allow'; enabled = $true; source = 'GroupPolicy' }
-            @{ name = 'Block'; direction = 'Inbound'; action = 'Block'; enabled = $true; source = 'GroupPolicy' }
-            @{ name = 'Off'; direction = 'Inbound'; action = 'Allow'; enabled = $false; source = 'GroupPolicy' }
+            @{ name = '{new-guid}'; displayName = 'Known'; group = ''; direction = 'Inbound'; action = 'Allow'; enabled = $true; source = 'GroupPolicy' }
+            @{ name = 'Out'; displayName = 'Out'; group = ''; direction = 'Outbound'; action = 'Allow'; enabled = $true; source = 'GroupPolicy' }
+            @{ name = 'Block'; displayName = 'Block'; group = ''; direction = 'Inbound'; action = 'Block'; enabled = $true; source = 'GroupPolicy' }
+            @{ name = 'Off'; displayName = 'Off'; group = ''; direction = 'Inbound'; action = 'Allow'; enabled = $false; source = 'GroupPolicy' }
         )
         $snapshot = New-Snapshot @((New-Record))
         $snapshot.externalRules = $cases
-        $snapshot.previousExternalNames = @('Known')
+        # Known under a fresh GUID name: same key, so not new.
+        $snapshot.previousExternalKeys = @('GroupPolicy||Known|Inbound')
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $null
         $report.ExitCode | Should-Be 0
         Format-NRReport -Report $report |
             Should-NotMatchString '管理対象外ストア由来の減少'
+    }
+}
+
+Describe 'external identity across GUID churn' {
+    It 'stays silent when Dynamic rules are recreated under new GUIDs' {
+        $snapshot = New-Snapshot @((New-Record))
+        $snapshot.externalRules = @(
+            @{ name = '{22222222-2222-2222-2222-222222222222}'
+                displayName = 'ICS DHCP'; group = '@ipnathlp.dll,-140'
+                direction = 'Inbound'; action = 'Allow'
+                enabled = $true; source = 'Dynamic' }
+        )
+        $snapshot.previousExternalKeys = @('Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound')
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        $report.ExitCode | Should-Be 0
+        Format-NRReport -Report $report | Should-MatchString 'Dynamic 1件'
+    }
+    It 'flags a genuinely new display name once' {
+        $snapshot = New-Snapshot @((New-Record))
+        $rule = @{ name = '{33333333-3333-3333-3333-333333333333}'
+            displayName = 'ICS New'; group = '@ipnathlp.dll,-140'
+            direction = 'Inbound'; action = 'Allow'
+            enabled = $true; source = 'Dynamic' }
+        $snapshot.externalRules = @($rule, $rule)
+        $snapshot.previousExternalKeys = @('Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound')
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        @($report.Attention |
+            Where-Object { $_.Kind -eq 'new-external-inbound-allow' }).Count |
+            Should-Be 1
+    }
+    It 'flags nothing on a first capture or old-format records' {
+        foreach ($previous in $null, 'absent') {
+            $snapshot = New-Snapshot @((New-Record))
+            $snapshot.externalRules = @(
+                @{ name = '{44444444-4444-4444-4444-444444444444}'
+                    displayName = 'ICS DHCP'; group = ''
+                    direction = 'Inbound'; action = 'Allow'
+                    enabled = $true; source = 'Dynamic' }
+            )
+            if ($previous -ne 'absent') {
+                $snapshot.previousExternalKeys = $previous
+            }
+            $report = Get-NRReport -Snapshot $snapshot `
+                -Declaration $script:noDeclarations -RecordSummary $null
+            $report.ExitCode | Should-Be 0
+            $report.Summary.externalRemoved | Should-Be 0
+            Format-NRReport -Report $report |
+                Should-NotMatchString '管理対象外ストア由来の減少'
+        }
+    }
+}
+
+Describe 'external identity group distinction' {
+    It 'flags the same display name arriving under another group' {
+        $snapshot = New-Snapshot @((New-Record))
+        $snapshot.externalRules = @(
+            @{ name = '{55555555-5555-5555-5555-555555555555}'
+                displayName = 'ICS DHCP'; group = '@other.dll,-1'
+                direction = 'Inbound'; action = 'Allow'
+                enabled = $true; source = 'Dynamic' }
+        )
+        $snapshot.previousExternalKeys =
+            @('Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound')
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        @($report.Attention |
+            Where-Object { $_.Kind -eq 'new-external-inbound-allow' }).Count |
+            Should-Be 1
     }
 }

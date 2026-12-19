@@ -146,6 +146,17 @@ Describe 'Format-NRGarbage' {
         Format-NRGarbage -Item @() | Should-Be 'No garbage candidates.'
         Format-NRGarbage -Item @() -Commands | Should-Be ''
     }
+    It 'emits each removal command once across signals' {
+        $items = @(
+            [pscustomobject]@{ Command = "Remove-NetFirewallRule -Name 'A'" }
+            [pscustomobject]@{ Command = "Remove-NetFirewallRule -Name 'B'" }
+            [pscustomobject]@{ Command = "Remove-NetFirewallRule -Name 'A'" }
+            [pscustomobject]@{ Command = '' }
+        )
+        Format-NRGarbage -Item $items -Commands | Should-Be (
+            "Remove-NetFirewallRule -Name 'A'`n" +
+            "Remove-NetFirewallRule -Name 'B'")
+    }
 }
 
 Describe 'Get-NRGarbage boundaries' {

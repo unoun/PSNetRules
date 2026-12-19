@@ -61,3 +61,22 @@ Describe 'Get-NRTemplateKey' {
             Should-Be 'inbox|Inbound|Allow|TCP|3389|Any|Any|remotedesktop-usermode-in-tcp'
     }
 }
+
+Describe 'Get-NRExternalRuleKey' {
+    It 'identifies by source, display name, and direction, not GUID name' {
+        $first = @{ name = '{11111111-1111-1111-1111-111111111111}'
+            displayName = 'ICS DHCP'; group = '@ipnathlp.dll,-140'
+            direction = 'Inbound'; source = 'Dynamic' }
+        $recreated = @{ name = '{22222222-2222-2222-2222-222222222222}'
+            displayName = 'ICS DHCP'; group = '@ipnathlp.dll,-140'
+            direction = 'Inbound'; source = 'Dynamic' }
+        Get-NRExternalRuleKey -Rule $first |
+            Should-Be 'Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound'
+        Get-NRExternalRuleKey -Rule $recreated |
+            Should-Be (Get-NRExternalRuleKey -Rule $first)
+        $otherGroup = @{ name = $first.name; displayName = 'ICS DHCP'
+            group = '@other.dll,-1'; direction = 'Inbound'; source = 'Dynamic' }
+        Get-NRExternalRuleKey -Rule $otherGroup |
+            Should-NotBe (Get-NRExternalRuleKey -Rule $first)
+    }
+}

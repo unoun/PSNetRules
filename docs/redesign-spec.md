@@ -104,8 +104,8 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 
 - プロファイルは、SystemDefaults 側の基準値が取得できるなら差分管理（deviation 処分）にする。取得可否は実機確認が必要。
 - NRPT と Dynamic Keyword は宣言集合管理とする。宣言したものが宣言どおり存在することを確認し、未宣言のもの（VPN クライアントが作る NRPT など）は報告するかポリシーで無視する。未宣言のものを削除対象にはしない。
-- GPO / MDM 由来ルールは「見えていない」のではなく「見えているが管理しない」。capture 時に ActiveStore を軽く列挙し（Name・Direction・Action・Enabled・PolicyStoreSourceType、フィルタは取らない）、由来が Local でないルールの件数と名前を snapshot と記録に残す。管理対象にも削除候補（garbage）にもしない。
-- report の要約に管理対象外ストア由来の件数を常に1行出す（0件なら「なし」）。前回 capture から増えた分、特に新規の Inbound Allow は要確認に上げ、減った分は要約表示とする。
+- GPO / MDM / Dynamic 由来ルールは「見えていない」のではなく「見えているが管理しない」。capture 時に ActiveStore を軽く列挙し（Name・DisplayName・Group・Direction・Action・Enabled・PolicyStoreSourceType、フィルタは取らない）、由来が Local でないルールを snapshot と記録に残す。管理対象にも削除候補（garbage）にもしない。
+- report の要約に管理対象外ストア由来の件数を常に1行出す（0件なら「なし」）。前回 capture から増えた分、特に新規の Inbound Allow は要確認に上げ、減った分は要約表示とする。変化検出の単位は Name ではなく「由来（PolicyStoreSourceType）＋Group＋DisplayName＋Direction」とする。同じ DisplayName でも Group が違えば別の変化として要確認に上げる。Dynamic 由来の ICS ルールは GUID 名で再作成されるため、Name 単位では同じルールを新規と報告し続ける（2026-12-19 実機確認で Dynamic 3件はすべて ICS ルールだった）。GUID が変わっても同じ集合なら黙り、新しい DisplayName の Inbound Allow が現れたときだけ要確認に上げる。GPO/MDM 由来にも同じ単位を適用する。これはデフォルト挙動とし、ユーザー設定にはしない。前回記録にこの単位の情報がない場合（初回 capture、旧形式の記録のみ）は初回として扱い、何も要確認に上げない。
 
 ## 7. capture とフルチェック
 
@@ -232,10 +232,18 @@ first-seen / last-seen、出現・消失は記録から導出する。
 
 ## 15. 未決事項・実機確認事項
 
-- プロファイルの SystemDefaults 基準値が取得できるか
-- パッケージ一覧の全ユーザー分取得に管理者権限が要るか。どの列挙が本当に管理者権限を要するか（両ストアのルール、フィルター、NRPT、Appx）
+実機確認済み（2026-12-19、Windows 11 build 26300、管理者・一般ユーザーの2回実行）:
+
+- プロファイルの SystemDefaults 基準値は取得できない（`Get-NetFirewallProfile -PolicyStore SystemDefaults` は「この要求はサポートされていません」）。基準値なしではプロファイルの逸脱管理はできないため、プロファイルは宣言集合管理に寄せる。寄せ方の詳細は未決。
+- 管理者権限が要る列挙はフィルター（`Get-NetFirewallPortFilter` 等）と `Get-AppxPackage -AllUsers` のみ。ルール本体（PersistentStore / SystemDefaults / ActiveStore）、プロファイル、NRPT、Dynamic Keyword は一般ユーザーでも読める。capture を管理者コンソール前提とする決定はこの結果と整合する。
+- PolicyStoreSourceType の実値は Local=593、Dynamic=3 で、GPO/MDM 由来はなかった。Dynamic 3件は ICS ルール（インターネット接続の共有、Group `@ipnathlp.dll,-140`）で、変化検出単位を由来＋Group＋DisplayName＋Direction とすることで対応済み。MDM 由来の実表示は未確認のまま。
+- 分類内訳は 2026-12-16 基準値と完全一致し、旧 capture とのルール名集合も一致した（移行時一回限りの突き合わせは完了）。
+- inbox 逸脱比較ではストアメタデータ（PolicyStoreSource / PolicyStoreSourceType 等、旧実装の excludedProperties 12件）を除外する。除外しないと inbox 全件が未宣言逸脱として報告される（実機で408件の誤検出を確認し修正済み）。
+
+未決事項:
+
 - compaction の閾値
 - 性能・ミュータント予算の具体値と進め方
-- プロファイルの ActiveStore 上書き確認、MDM 由来の PolicyStoreSourceType の実表示、ActiveStore 列挙の管理者権限要否
+- プロファイルの ActiveStore 上書き確認、プロファイル宣言集合管理の形
 
 mockの適切さの担保（2026-12-19決定）: mockが正しくないと実装も正しくならないため、mock自体を検証する。Providerの `Get-NRInventory` が返す inventory の形の契約を `tests/Common/PSNetRules.InventoryShape.ps1` に一元化し、単体テストでは偽cmdletから作った inventory に、実機契約テスト（`contract-tests/PSNetRules.Redesign.Contract.Tests.ps1`、読み取り専用・管理者前提・pwsh）では実cmdletから列挙した inventory に、同一の検証を当てる。どちらかがずれれば対応するスイートが落ちる。検証コードはテスト側に置き、製品コード行数予算を圧迫しない。旧実装との突き合わせは移行時の一回限りの確認であり、常設ゲートにしない。実機確認スクリプト（`contract-tests/Invoke-RedesignRealMachineCheck.ps1`）の手順として置き、管理者実行と一般ユーザー実行の2回分を比べることで権限切り分けも記録する。旧実装削除後は契約テストだけが残る。
