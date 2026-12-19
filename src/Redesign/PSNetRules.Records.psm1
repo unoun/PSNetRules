@@ -32,6 +32,29 @@ function Read-NRRecord {
     }
 }
 
+function Merge-NRTemplateRecord {
+    # Records are chronological: first occurrence sets FirstSeen, each
+    # later occurrence moves LastSeen/Count/Class forward.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [hashtable] $Templates,
+        [Parameter(Mandatory)] [object] $Template,
+        [Parameter(Mandatory)] [string] $Timestamp
+    )
+    $firstSeen = if ($Template.PSObject.Properties['firstSeen']) {
+        $Template.firstSeen } else { $Timestamp }
+    $lastSeen = if ($Template.PSObject.Properties['lastSeen']) {
+        $Template.lastSeen } else { $Timestamp }
+    if (-not $Templates.ContainsKey($Template.key)) {
+        $Templates[$Template.key] = [pscustomobject]@{
+            Key = $Template.key; Class = $Template.class
+            FirstSeen = $firstSeen; LastSeen = $lastSeen; Count = $Template.count }
+    }
+    $Templates[$Template.key].LastSeen = $lastSeen
+    $Templates[$Template.key].Count = $Template.count
+    $Templates[$Template.key].Class = $Template.class
+}
+
 function Get-NRRecordSummary {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
@@ -62,21 +85,8 @@ function Get-NRRecordSummary {
             $last.ExternalKeys = @($item.externalKeys)
         }
         foreach ($template in @($item.templates)) {
-            $firstSeen = if ($template.PSObject.Properties['firstSeen']) {
-                $template.firstSeen } else { $item.timestamp }
-            $lastSeen = if ($template.PSObject.Properties['lastSeen']) {
-                $template.lastSeen } else { $item.timestamp }
-            if (-not $templates.ContainsKey($template.key)) {
-                $templates[$template.key] = [pscustomobject]@{
-                    Key = $template.key; Class = $template.class
-                    FirstSeen = $firstSeen; LastSeen = $lastSeen
-                    Count = $template.count }
-            }
-            # Records are chronological: first occurrence sets FirstSeen,
-            # each later occurrence moves LastSeen/Count/Class forward.
-            $templates[$template.key].LastSeen = $lastSeen
-            $templates[$template.key].Count = $template.count
-            $templates[$template.key].Class = $template.class
+            Merge-NRTemplateRecord -Templates $templates `
+                -Template $template -Timestamp $item.timestamp
         }
     }
     [pscustomobject]@{
@@ -85,6 +95,23 @@ function Get-NRRecordSummary {
         LastDeclarationHash = $last.DeclarationHash
         LastBaselineHash = $last.BaselineHash; LastTimestamp = $last.Timestamp
         LastExternalKeys = $last.ExternalKeys
+    }
+}
+
+function ConvertTo-NRSummaryRecord {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [object] $Summary)
+    [ordered]@{
+        schemaVersion = $script:NRRecordSchemaVersion; type = 'summary'
+        timestamp = $Summary.LastTimestamp; osBuild = $Summary.LastOsBuild
+        lastFullCheck = $Summary.LastFullCheck
+        policyHash = $Summary.LastPolicyHash
+        declarationHash = $Summary.LastDeclarationHash
+        baselineHash = $Summary.LastBaselineHash
+        externalKeys = $Summary.LastExternalKeys
+        templates = @($Summary.Templates.Values | Sort-Object Key | ForEach-Object {
+                [ordered]@{ key = $_.Key; class = $_.Class; count = $_.Count
+                    firstSeen = $_.FirstSeen; lastSeen = $_.LastSeen } })
     }
 }
 
@@ -123,24 +150,7 @@ function Invoke-NRRecordCompaction {
     $summary = Get-NRRecordSummary -Record @($folded | ForEach-Object {
             $_.Record } | Where-Object {
             $_.type -in $script:NRKnownRecordTypes })
-    $summaryRecord = [ordered]@{
-        schemaVersion = $script:NRRecordSchemaVersion
-        type          = 'summary'
-        timestamp     = $summary.LastTimestamp
-        osBuild       = $summary.LastOsBuild
-        templates     = @($summary.Templates.Values | Sort-Object Key |
-            ForEach-Object {
-                [ordered]@{
-                    key = $_.Key; class = $_.Class; count = $_.Count
-                    firstSeen = $_.FirstSeen; lastSeen = $_.LastSeen
-                }
-            })
-    }
-    $summaryRecord.lastFullCheck = $summary.LastFullCheck
-    $summaryRecord.policyHash = $summary.LastPolicyHash
-    $summaryRecord.declarationHash = $summary.LastDeclarationHash
-    $summaryRecord.baselineHash = $summary.LastBaselineHash
-    $summaryRecord.externalKeys = $summary.LastExternalKeys
+    $summaryRecord = ConvertTo-NRSummaryRecord -Summary $summary
     $unknown = @($folded | Where-Object {
             $_.Record.type -notin $script:NRKnownRecordTypes } |
         ForEach-Object { $_.Line })
