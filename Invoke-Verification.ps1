@@ -127,9 +127,11 @@ $null = Invoke-Gate -Name 'PSScriptAnalyzer' -Body {
             -Settings (Join-Path $repositoryRoot 'PSScriptAnalyzerSettings.psd1')
     )
     if ($findings.Count -gt 0) {
-        $findings |
-            Format-Table RuleName, Severity, ScriptName, Line, Message -AutoSize |
-            Out-Host
+        foreach ($finding in $findings) {
+            Write-Information (('  {0}:{1} [{2}/{3}] {4}' -f $finding.ScriptPath,
+                    $finding.Line, $finding.RuleName, $finding.Severity,
+                    $finding.Message)) -InformationAction Continue
+        }
         throw "PSScriptAnalyzer reported $($findings.Count) finding(s)."
     }
     '0 findings'
@@ -140,15 +142,18 @@ $null = Invoke-Gate -Name 'PSComplexity' -Body {
     Import-Module PSComplexity -ErrorAction Stop
     $srcPath = Join-Path $repositoryRoot 'src'
     $measurements = @(Measure-PSComplexity -Path $srcPath -Recurse)
-    $measurements |
-        Sort-Object Cognitive -Descending |
-        Select-Object -First 5 |
-        Format-Table File, Unit, Line, Cyclomatic, Cognitive -AutoSize |
-        Out-Host
-    $maxCyclomatic = ($measurements | Measure-Object Cyclomatic -Maximum).Maximum
-    $maxCognitive = ($measurements | Measure-Object Cognitive -Maximum).Maximum
-    if ($maxCyclomatic -gt 15 -or $maxCognitive -gt 15) {
-        throw "PSComplexity gate failed: max cyclomatic $maxCyclomatic, max cognitive $maxCognitive (limit 15)."
+    $violations = @($measurements |
+            Where-Object { $_.Cyclomatic -gt 15 -or $_.Cognitive -gt 15 } |
+            Sort-Object File, Line)
+    if ($violations.Count -gt 0) {
+        Write-Information 'PSComplexity violations (limit 15):' -InformationAction Continue
+        foreach ($violation in $violations) {
+            Write-Information (('  {0}:{1} {2} cyclomatic={3} cognitive={4}' -f
+                    $violation.File, $violation.Line, $violation.Unit,
+                    $violation.Cyclomatic, $violation.Cognitive)) `
+                -InformationAction Continue
+        }
+        throw "PSComplexity gate failed: $($violations.Count) unit(s) exceed 15."
     }
     'max cyclomatic/cognitive <= 15 (src, recursive)'
 }
@@ -245,9 +250,11 @@ $null = Invoke-Gate -Name 'Budget' -Body {
 
 Write-Information '' -InformationAction Continue
 Write-Information '=== Verification summary ===' -InformationAction Continue
-$gateResults |
-    Format-Table Gate, Result, Seconds, Detail -AutoSize |
-    Out-Host
+foreach ($gateResult in $gateResults) {
+    Write-Information (('  {0}: {1} ({2}s) {3}' -f $gateResult.Gate,
+            $gateResult.Result, $gateResult.Seconds, $gateResult.Detail)) `
+        -InformationAction Continue
+}
 
 $failedGates = @($gateResults | Where-Object Result -eq 'Fail')
 if ($failedGates.Count -gt 0) {
