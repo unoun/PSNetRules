@@ -1,7 +1,5 @@
 # Read-only queries over the latest capture (spec sections 3.1, 14):
-# explain, validate, policy dry-run, and search. Search shares the
-# predicate engine with policy evaluation; its text form is documented
-# in spec section 14.
+# explain, validate, policy dry-run, and search.
 Set-StrictMode -Version Latest
 
 foreach ($moduleName in 'Predicate', 'Policy', 'Classify') {
@@ -14,10 +12,6 @@ $script:NRSearchRegexFields = @{
 }
 $script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'enabled')
 
-<#
-.SYNOPSIS
-    Parses search predicate text into a predicate hashtable.
-#>
 function ConvertFrom-NRSearchText {
     # Form: field=value (equality), field~regex, comma-separated, ANDed.
     # Boolean fields accept true/false. Regex values may contain commas
@@ -55,10 +49,6 @@ function ConvertFrom-NRSearchText {
     $match
 }
 
-<#
-.SYNOPSIS
-    Returns rules matching a search predicate.
-#>
 function Search-NRRule {
     [CmdletBinding()]
     param(
@@ -71,10 +61,6 @@ function Search-NRRule {
     }
 }
 
-<#
-.SYNOPSIS
-    Explains one rule by exact Name.
-#>
 function Get-NRExplain {
     [CmdletBinding()]
     param(
@@ -121,10 +107,6 @@ function Get-NRExplain {
     }
 }
 
-<#
-.SYNOPSIS
-    Validates policies and declarations, returning errors and warnings.
-#>
 function Test-NRConfiguration {
     [CmdletBinding()]
     param(
@@ -167,10 +149,6 @@ function Test-NRConfiguration {
     }
 }
 
-<#
-.SYNOPSIS
-    Lists rules whose disposition would change under new policies.
-#>
 function Get-NRPolicyDryRun {
     [CmdletBinding()]
     param(
