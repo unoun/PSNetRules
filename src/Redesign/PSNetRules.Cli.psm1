@@ -51,8 +51,8 @@ function Initialize-NRConfig {
     if ($PSCmdlet.ShouldProcess($Path.ConfigDir, 'Initialize configuration')) {
         $null = New-Item -ItemType Directory -Path $Path.ConfigDir -Force
         if (-not (Test-Path -LiteralPath $Path.Declarations)) {
-            [ordered]@{ deviations = @(); accepted = @() } | ConvertTo-Json |
-                Set-Content -LiteralPath $Path.Declarations -Encoding utf8
+            Write-NRAtomicFile -Path $Path.Declarations -Content (
+                [ordered]@{ deviations = @(); accepted = @() } | ConvertTo-Json)
         }
     }
     "Initialized $($Path.ConfigDir)"
@@ -191,6 +191,12 @@ function Invoke-NRCommand {
         [hashtable] $InventoryCommand = @{}
     )
     $path = Get-NRConfigPath -ConfigDir (Resolve-NRConfigDir -ConfigDir $ConfigDir)
+    $mutating = $Command -in 'init', 'capture', 'backup'
+    $lock = $null
+    if ($mutating -and -not $WhatIfPreference) {
+        $lock = Enter-NRConfigLock -Path $path.Lock
+    }
+    try {
     if ($Command -eq 'init') {
         New-NRResult 0 (Initialize-NRConfig -Path $path -WhatIf:$WhatIfPreference)
         return
@@ -208,6 +214,10 @@ function Invoke-NRCommand {
         }
     }
     & $script:NRCommandHandlers[$Command] -Ctx $ctx -WhatIf:$WhatIfPreference
+    }
+    finally {
+        if ($lock) { $lock.Dispose() }
+    }
 }
 
 Export-ModuleMember -Function Initialize-NRConfig, Invoke-NRCommand

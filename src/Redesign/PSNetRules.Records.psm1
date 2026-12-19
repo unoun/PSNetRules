@@ -17,7 +17,8 @@ function Add-NRRecord {
     foreach ($key in $Record.Keys) { $line[$key] = $Record[$key] }
     $json = $line | ConvertTo-Json -Compress -Depth 8
     if ($PSCmdlet.ShouldProcess($Path, 'Append record')) {
-        Add-Content -LiteralPath $Path -Value $json -Encoding utf8
+        [System.IO.File]::AppendAllText($Path, $json + "`n",
+            [System.Text.UTF8Encoding]::new($false))
     }
 }
 

@@ -5,7 +5,7 @@
 # writing PSNetRules' own files.
 Set-StrictMode -Version Latest
 
-foreach ($moduleName in 'Classify', 'Template', 'Policy', 'Records') {
+foreach ($moduleName in 'Config', 'Classify', 'Template', 'Policy', 'Records') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
 
@@ -240,8 +240,8 @@ function Invoke-NRCapture {
     $snapshot.policyHash = $policyHash
     $snapshot.declarationHash = $DeclarationHash
     if ($PSCmdlet.ShouldProcess($ConfigPath.ConfigDir, 'Write snapshot and append record')) {
-        $snapshot | ConvertTo-Json -Depth 8 |
-            Set-Content -LiteralPath $ConfigPath.Snapshot -Encoding utf8
+        Write-NRAtomicFile -Path $ConfigPath.Snapshot `
+            -Content ($snapshot | ConvertTo-Json -Depth 8)
         Add-NRRecord -Path $ConfigPath.Records -Record @{
             type            = 'capture'
             timestamp       = $Inventory.capturedAt

@@ -44,3 +44,47 @@ Describe 'Get-NRConfigPath' {
         $paths.BackupDir | Should-Be (Join-Path '/config' 'backups')
     }
 }
+
+Describe 'Enter-NRConfigLock' {
+    It 'excludes another process and names the holder' {
+        $path = Join-Path $TestDrive 'config/.lock'
+        $ready = Join-Path $TestDrive 'ready.txt'
+        $pwsh = (Get-Process -Id $PID).Path
+        $holder = Start-Process -FilePath $pwsh -PassThru -ArgumentList @(
+            '-NoProfile', '-File', "$PSScriptRoot/../Fixtures/Hold-Lock.ps1",
+            '-LockPath', $path, '-ReadyPath', $ready)
+        try {
+            foreach ($attempt in 1..50) {
+                if (Test-Path -LiteralPath $ready) { break }
+                Start-Sleep -Milliseconds 100
+            }
+            Test-Path -LiteralPath $ready | Should-BeTrue
+            $message = try { Enter-NRConfigLock -Path $path }
+                catch { $_.Exception.Message }
+            $message | Should-MatchString 'locked by another'
+            $message | Should-MatchString "pid=$($holder.Id)"
+        }
+        finally {
+            $holder | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+        }
+        $again = Enter-NRConfigLock -Path $path
+        $again.Dispose()
+    }
+}
+
+Describe 'Write-NRAtomicFile' {
+    It 'writes and replaces content without leaving temp files' {
+        $path = Join-Path $TestDrive 'sub/file.json'
+        Write-NRAtomicFile -Path $path -Content '{"a":1}'
+        Get-Content -LiteralPath $path -Raw | Should-Be '{"a":1}'
+        Write-NRAtomicFile -Path $path -Content '{"a":2}'
+        Get-Content -LiteralPath $path -Raw | Should-Be '{"a":2}'
+        @(Get-ChildItem -LiteralPath (Split-Path -Parent $path) -File).Count |
+            Should-Be 1
+    }
+    It 'honors WhatIf' {
+        $path = Join-Path $TestDrive 'whatif/file.json'
+        Write-NRAtomicFile -Path $path -Content 'x' -WhatIf
+        Test-Path -LiteralPath $path | Should-BeFalse
+    }
+}

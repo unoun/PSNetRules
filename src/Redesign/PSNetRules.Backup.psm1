@@ -4,6 +4,8 @@
 # renamed backup is exempt by design.
 Set-StrictMode -Version Latest
 
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking
+
 $script:NRBackupNamePattern = '^backup-\d{8}-\d{6}\.json$'
 
 function Select-NRBackupRule {
@@ -35,11 +37,12 @@ function Export-NRBackup {
         if (-not (Test-Path -LiteralPath $BackupDir)) {
             $null = New-Item -ItemType Directory -Path $BackupDir -Force
         }
-        [ordered]@{
+        $content = [ordered]@{
             schemaVersion = 1
             createdAt     = $Now.ToString('o')
             rules         = @($Rule)
-        } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $path -Encoding utf8
+        } | ConvertTo-Json -Depth 8
+        Write-NRAtomicFile -Path $path -Content $content
     }
     $path
 }

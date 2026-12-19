@@ -247,3 +247,33 @@ Describe 'Invoke-NRCommand joined lines and exit codes' {
             Should-Be 0
     }
 }
+
+Describe 'Invoke-NRCommand locking' {
+    It 'mutating commands fail while the lock is held, read-only do not' {
+        $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
+        $null = Invoke-NRCommand -Command 'capture' -ConfigDir $configDir `
+            -InventoryCommand $script:fake
+        $ready = Join-Path $TestDrive 'lock-ready.txt'
+        $holder = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru `
+            -ArgumentList @('-NoProfile', '-File',
+                "$PSScriptRoot/../Fixtures/Hold-Lock.ps1",
+                '-LockPath', (Join-Path $configDir '.lock'),
+                '-ReadyPath', $ready)
+        foreach ($attempt in 1..50) {
+            if (Test-Path -LiteralPath $ready) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        try {
+            { Invoke-NRCommand -Command 'capture' -ConfigDir $configDir `
+                    -InventoryCommand $script:fake } | Should-Throw '*locked*'
+            { Invoke-NRCommand -Command 'backup' -ConfigDir $configDir } |
+                Should-Throw '*locked*'
+            (Invoke-NRCommand -Command 'report' -ConfigDir $configDir).ExitCode |
+                Should-Be 0
+        }
+        finally { $holder | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue }
+        (Invoke-NRCommand -Command 'backup' -ConfigDir $configDir).ExitCode |
+            Should-Be 0
+    }
+}
