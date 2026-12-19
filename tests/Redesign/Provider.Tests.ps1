@@ -1,5 +1,6 @@
 BeforeAll {
     Import-Module "$PSScriptRoot/../../src/Redesign/PSNetRules.Provider.psm1" -Force
+    . "$PSScriptRoot/../Common/PSNetRules.InventoryShape.ps1"
 
     function New-FakeRule {
         param([string] $Name = 'Rule-A', [object] $Enabled = 'True')
@@ -181,5 +182,76 @@ Describe 'Get-NRDefaultCommandTable invocation' {
             Remove-Variable -Name NRStubCalls -Scope Global `
                 -ErrorAction SilentlyContinue
         }
+    }
+}
+
+Describe 'inventory shape contract' {
+    # The same Test-NRInventoryShape runs against the real provider in
+    # contract-tests/PSNetRules.Redesign.Contract.Tests.ps1. Here it pins
+    # the mock side: fake cmdlets must produce exactly the shape the
+    # implementation consumes, or the unit tests prove nothing.
+    BeforeAll {
+        $script:ShapeCommand = @{
+            Rules           = { param($Store) @(New-FakeRule -Name "Rule-$Store") }
+            Filters         = {
+                param($Kind, $Store)
+                @((New-FakeFilterSet -Name "Rule-$Store")[$Kind])
+            }
+            Profiles        = {
+                @([pscustomobject]@{
+                        Name = 'Private'; Enabled = 'True'
+                        DefaultInboundAction = 'Block'
+                        DefaultOutboundAction = 'Allow'
+                    })
+            }
+            Nrpt            = {
+                @([pscustomobject]@{
+                        Name = '{NRPT}'; Namespace = @('.example')
+                        NameServers = @('0.0.0.0'); DisplayName = 'Block'
+                    })
+            }
+            DynamicKeywords = {
+                @([pscustomobject]@{
+                        Id = '{DK}'; Keyword = 'kw'; Addresses = @('192.0.2.1')
+                    })
+            }
+            Packages        = {
+                @([pscustomobject]@{
+                        Name = 'Contoso.App'
+                        PackageFamilyName = 'Contoso.App_abc'
+                        PackageFullName = 'Contoso.App_1.0.0.0_x64__abc'
+                        Version = '1.0.0.0'
+                    })
+            }
+            ActiveRules     = {
+                @([pscustomobject]@{
+                        Name = 'Gpo-Rule'; Direction = 'Inbound'
+                        Action = 'Allow'; Enabled = 'True'
+                        PolicyStoreSourceType = 'GroupPolicy'
+                    })
+            }
+            OsBuild         = { '26100' }
+        }
+    }
+    It 'holds for an inventory built from fake cmdlets' {
+        $inventory = Get-NRInventory -Command $script:ShapeCommand
+        $violation = Test-NRInventoryShape -Inventory $inventory
+        $violation.Count | Should-Be 0
+    }
+    It 'keeps single-element and empty collections as arrays' {
+        $inventory = Get-NRInventory -Command $script:ShapeCommand
+        $inventory.rules[0].localPort -is [array] | Should-BeTrue
+        $inventory.rules[0].localPort.Count | Should-Be 1
+        $inventory.nrpt[0].namespace -is [array] | Should-BeTrue
+    }
+    It 'reports drift instead of throwing' {
+        $inventory = Get-NRInventory -Command $script:ShapeCommand
+        $inventory.rules[0].localPort = '443'
+        $inventory.Remove('packages')
+        $inventory.rules += $inventory.rules[0]
+        $violation = Test-NRInventoryShape -Inventory $inventory
+        $violation -join "`n" | Should-MatchString 'localPort is not a string array'
+        $violation -join "`n" | Should-MatchString "missing key 'packages'"
+        $violation -join "`n" | Should-MatchString 'duplicate name'
     }
 }

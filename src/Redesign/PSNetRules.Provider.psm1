@@ -14,8 +14,11 @@ function ConvertTo-NRStringArray {
     [CmdletBinding()]
     [OutputType([System.Array])]
     param([AllowNull()] [object] $Value)
-    if ($null -eq $Value) { @(); return }
-    @($Value | ForEach-Object { [string]$_ })
+    # The comma keeps the result an array even for zero or one element, so
+    # the inventory shape (tests/Common/PSNetRules.InventoryShape.ps1) does
+    # not depend on the element count.
+    if ($null -eq $Value) { , @(); return }
+    , @($Value | ForEach-Object { [string]$_ })
 }
 
 function ConvertTo-NRRawRule {
@@ -28,7 +31,7 @@ function ConvertTo-NRRawRule {
     $fields = [ordered]@{}
     foreach ($source in @($Rule) + @($Filter.Values)) {
         foreach ($property in $source.PSObject.Properties) {
-            $fields[$property.Name] = (@(ConvertTo-NRStringArray $property.Value) -join ',')
+            $fields[$property.Name] = (ConvertTo-NRStringArray $property.Value) -join ','
         }
     }
     @{

@@ -212,6 +212,8 @@ The test suites separate module behavior, Windows cmdlet contracts, and real sys
   - `PSNetRules.Tests.ps1` is platform-independent and also runs under PowerShell 7 on non-Windows platforms: the shared setup in `tests/Common/` falls back to the signature-only stub modules under `tests/Stubs/` when the real `NetSecurity` and `DnsClient` modules do not exist. On Windows the real modules are always used, and a failure to load them is an error.
   - `PSNetRules.Windows.Tests.ps1` holds the few tests that require real Windows objects (a `CimInstance`, the Windows security principal). It is part of the unit suite so those module lines stay inside the coverage gate; the runner includes it only on Windows, and its tests skip themselves on other platforms.
 - **Contract** (`contract-tests/`): elevated, read-only checks against installed Windows cmdlet parameters and real native objects.
+  - The redesign suite (`PSNetRules.Redesign.Contract.Tests.ps1`, runner `Run-RedesignContractTests.ps1`, pwsh) applies the inventory shape contract (`tests/Common/PSNetRules.InventoryShape.ps1`) to the inventory enumerated from the real cmdlets. The redesign unit tests apply the identical check to inventories built from fake cmdlets, so the mocks and the real provider are pinned to the same shape from both sides. The legacy contract suite stays separate and is removed with the legacy implementation.
+  - `Invoke-RedesignRealMachineCheck.ps1` is the one-shot real-machine check: run it once elevated and once as a normal user, and compare the two result files. It enumerates, runs the contract and unit tests, exercises every redesign command against a temporary config directory, and performs the one-time cross-check against the legacy capture. It never touches the real configuration directory or changes OS state.
 - **Integration** (`integration-tests/`): guarded create/update/delete tests for temporary Firewall Rules, local NRPT Rules, and Dynamic Keyword Addresses. Firewall Profiles are read-only in this suite. No system changes occur unless `-AllowSystemChanges` is supplied and the confirmation phrase is accepted.
 - **PSScriptAnalyzer**: static PowerShell lint checks.
 - **PSComplexity**: static complexity checks for function maintainability.
@@ -246,6 +248,12 @@ pwsh.exe -NoProfile -File .\tests\Run-UnitTests.ps1
 
 # Contract tests (elevated; run only after Unit tests pass).
 powershell.exe -NoProfile -File .\contract-tests\Run-ContractTests.ps1
+
+# Redesign contract tests (elevated pwsh, read-only).
+pwsh.exe -NoProfile -File .\contract-tests\Run-RedesignContractTests.ps1
+
+# Redesign real-machine check (run elevated, then again as a normal user).
+pwsh.exe -NoProfile -File .\contract-tests\Invoke-RedesignRealMachineCheck.ps1
 
 # Integration tests (elevated; preview only unless explicitly authorized).
 powershell.exe -NoProfile -File .\integration-tests\Run-IntegrationTests.ps1

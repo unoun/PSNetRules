@@ -237,3 +237,5 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - compaction の閾値
 - 性能・ミュータント予算の具体値と進め方
 - プロファイルの ActiveStore 上書き確認、MDM 由来の PolicyStoreSourceType の実表示、ActiveStore 列挙の管理者権限要否
+
+mockの適切さの担保（2026-12-19決定）: mockが正しくないと実装も正しくならないため、mock自体を検証する。Providerの `Get-NRInventory` が返す inventory の形の契約を `tests/Common/PSNetRules.InventoryShape.ps1` に一元化し、単体テストでは偽cmdletから作った inventory に、実機契約テスト（`contract-tests/PSNetRules.Redesign.Contract.Tests.ps1`、読み取り専用・管理者前提・pwsh）では実cmdletから列挙した inventory に、同一の検証を当てる。どちらかがずれれば対応するスイートが落ちる。検証コードはテスト側に置き、製品コード行数予算を圧迫しない。旧実装との突き合わせは移行時の一回限りの確認であり、常設ゲートにしない。実機確認スクリプト（`contract-tests/Invoke-RedesignRealMachineCheck.ps1`）の手順として置き、管理者実行と一般ユーザー実行の2回分を比べることで権限切り分けも記録する。旧実装削除後は契約テストだけが残る。
