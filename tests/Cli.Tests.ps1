@@ -6,7 +6,8 @@ BeforeAll {
             Name = 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'; DisplayName = 'App'
             Group = '@{Contoso.App_1.0.0.0_x64__abcdefghijklmdefghijklm?ms-resource://x}'
             Enabled = 'True'; Direction = 'Outbound'; Action = 'Allow'
-            Profile = 'Any'; Owner = 'S-1-5-18'; InstanceID = 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
+            Profile = 'Any'; Owner = 'S-1-5-18'
+            PackageFamilyName = 'Contoso.App_abcdefghijklm'; InstanceID = 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
         }
         $filter = {
             param($Kind, $Store)

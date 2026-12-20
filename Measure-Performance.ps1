@@ -33,6 +33,7 @@ function Get-SyntheticRule {
         name = $name; displayName = "Rule $Index"; group = ''
         enabled = $true; direction = if ($Index % 2) { 'Outbound' } else { 'Inbound' }
         action = 'Allow'; profile = @('Any'); owner = 'S-1-5-18'
+        packageFamilyName = "Contoso.App$Index`_abc"
         program = if ($Index % 4 -eq 2) { "C:\App$Index\app.exe" } else { 'Any' }
         package = ''; protocol = 'TCP'; localPort = @('443')
         remotePort = @('Any'); remoteAddress = @('Any')

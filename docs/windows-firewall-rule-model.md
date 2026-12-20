@@ -202,6 +202,9 @@ Application Filter と Service Filter は、異なる対象を識別する条件
 | --- | --- | --- |
 | Application | `Program` | 実行ファイルの完全パス |
 | Application | `Package` | パッケージ化された Windows アプリの Package SID |
+| Rule 本体 | `PackageFamilyName` | パッケージ化アプリのファミリー名（capability 形式の絞り込み） |
+| Rule 本体 | `Owner` | そのアカウントから来る／行く通信だけに一致させる所有者 SID |
+| Security | `LocalUser` | 通信の主体（ユーザー、サービス、アプリコンテナ等の SID）の SDDL |
 | Service | `Service` | Windows Service の短いサービス名 |
 
 `Program` は「どの実行ファイルか」、`Service` は「その通信をどの Windows Service として行っているか」を絞り込む。`svchost.exe` のように複数サービスをホストする実行ファイルでは、Service 条件を加えて特定サービスに限定できる。
@@ -219,10 +222,14 @@ flowchart TB
 
 これは Filter 条件の概念図であり、Windows のアプリケーション識別やサービス識別の内部実装を表すものではない。Application identity は Windows Filtering Platform の Application Layer Enforcement（ALE）で扱われる。
 
+`PackageFamilyName` と `Owner` は Filter ではなく Rule 本体のプロパティである。`Package`（Package SID）は Application Filter、`LocalUser` は Security Filter にある。どれも照合条件であり、指定されていれば他の条件と AND で評価される。`LocalUser` の SDDL に含まれる主体はユーザー、サービス、アプリコンテナなどであり、その主体から来る／行くパケットだけが一致する。Firewall CSP では同じ考え方が `App/PackageFamilyName` と `LocalUserAuthorizedList`（アプリコンテナの認可ユーザーの SDDL）として現れる。
+
 参照:
 
 - [Get-NetFirewallApplicationFilter](https://learn.microsoft.com/en-us/powershell/module/netsecurity/get-netfirewallapplicationfilter?view=windowsserver2025-ps)
 - [Get-NetFirewallServiceFilter](https://learn.microsoft.com/en-us/powershell/module/netsecurity/get-netfirewallservicefilter?view=windowsserver2025-ps)
+- [Set-NetFirewallRule — Owner / Package / LocalUser](https://learn.microsoft.com/en-us/powershell/module/netsecurity/set-netfirewallrule?view=windowsserver2025-ps)
+- [Firewall CSP — App/PackageFamilyName、LocalUserAuthorizedList](https://learn.microsoft.com/en-us/windows/client-management/mdm/Firewall-csp)
 - [New-NetFirewallRule — Program / Package / Service](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule?view=windowsserver2025-ps)
 - [Application Layer Enforcement (ALE)](https://learn.microsoft.com/en-us/windows/win32/fwp/application-layer-enforcement--ale-)
 
@@ -285,21 +292,23 @@ Windows Firewall はステートフルである。たとえば、内部 PC か�
 
 ### capability 形式
 
-Name が `-In-Allow-AllCapabilities`、`-Out-Allow-AllCapabilities`、`-In-Allow-ServerCapability`、`-Out-Allow-ServerCapability` のいずれかで終わるルールである。Name の先頭部分は通常、発行者サフィックス付きのパッケージファミリー名に Owner の SID が続いた形をしている。
+Name が `-In-Allow-AllCapabilities`、`-Out-Allow-AllCapabilities`、`-In-Allow-ServerCapability`、`-Out-Allow-ServerCapability` のいずれかで終わるルールである。Name の先頭部分は通常、発行者サフィックス付きのパッケージファミリー名に Owner の SID が続いた形をしているが、Name は識別子であり、照合条件ではない。
 
-この形式では、取得できる Application Filter の `Package` は null、`Program` は `Any` であり、パッケージを特定する照合条件が取得フィルタには現れない。Name の中にあるファミリー名は識別子の一部であって、照合条件ではない。Windows 内部で何を条件に照合しているかは、取得できる情報からは確認できていない。したがって、capability 形式の許可範囲が他の形式と重なるかどうかは未確認であり、重複の根拠にはしない。
+この形式では Application Filter の `Package` は null、`Program` は `Any` であることが多いが、全プログラム・全パッケージ許可ではない。パッケージの絞り込みは Rule 本体の `PackageFamilyName` プロパティに入っており、そのファミリーのパッケージ化アプリの通信に適用される。PSNetRules の `packageFamily` は Name から切り出さず、このプロパティから取る。
 
-発行者サフィックスのない名前もこの形式に現れる。たとえば `windows_ie_ac_001-Out-Allow-AllCapabilities` の `windows_ie_ac_001` はパッケージファミリー名ではなく IE のアプリコンテナ名であり、Description には「Created by IE」とある。パッケージ一覧に存在しないのは当然で、パッケージが削除された残骸とは限らない。
+発行者サフィックスのない値もこの形式に現れる。たとえば `windows_ie_ac_001-Out-Allow-AllCapabilities` の `PackageFamilyName` は `windows_ie_ac_001` であり、通常のパッケージファミリー名ではなく IE のアプリコンテナ名である。Description には「Created by IE」とある。パッケージ一覧に存在しないのは当然で、パッケージが削除された残骸とは限らない。`PackageFamilyName` が空の capability 形式ルールは、絞り込み先が特定できないため由来不明として扱う。
+
+AppContainer Mappings（`HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings`）の Moniker も判断材料になる。Moniker は通常パッケージファミリー名であり、DisplayName を持つ場合がある。パッケージが未インストールで Moniker もなければゴミである確度が高く、Moniker が残っていてもアプリが生きている証明にはならない（IE のアプリコンテナ名のように、実体がなくてもマッピングだけ残る場合がある）。HKCU なので取得できるのは capture ユーザーのマッピングだけであり、別管理者アカウントで capture するとその管理者のマッピングになる。
 
 ### GUID+Package 形式
 
-Name が GUID で、Application Filter の `Package` にパッケージ SID（`S-1-15-2-...`）が入るルールである。こちらは照合条件が明示されており、通信元プロセスがそのパッケージに属していれば一致する。
+Name が GUID で、Application Filter の `Package` にパッケージ SID（`S-1-15-2-...`）が入るルールである。こちらは照合条件が Package SID として明示されており、通信元プロセスがそのパッケージに属していれば一致する。
 
-capability 形式と GUID+Package 形式は、同じパッケージ・同じ方向でも定義が異なる別ルールとして扱う。
+capability 形式と GUID+Package 形式は、同じパッケージ・同じ方向でも定義が異なる別ルールとして扱う。前者は `PackageFamilyName`、後者は Package SID で絞り込むため、許可範囲が同じであるとはみなさず、重複の根拠にはしない。
 
 ### Owner
 
-Rule の `Owner` はルールを作成した主体を示す属性であり、通信の照合条件ではない。代表的な値は次のとおり。
+Rule の `Owner` は照合条件である。公式の説明では、ネットワーク通信を要する Windows Store アプリがネットワーク分離ルールを作り、インストールしたユーザーが Owner になる。そのアカウントから来る／行くことが認証されたパケットだけがルールに一致する。代表的な値は次のとおり。
 
 | Owner | 意味 |
 | --- | --- |
@@ -307,7 +316,9 @@ Rule の `Owner` はルールを作成した主体を示す属性であり、通
 | `S-1-5-21-...` | ユーザーアカウント |
 | `S-1-12-1-...` | ユーザーアカウント（Entra ID 系） |
 
-同じ対象でも Owner が違えば、作成主体の異なる別ルールとして存在し得る。
+同じ対象でも Owner が違えば、適用されるアカウントの範囲が違うため、別ルールとして存在し得る。PSNetRules のテンプレートキーは Owner を SID 値ではなく区分（SYSTEM／ユーザー／null）で入れる。したがって Owner 区分が違えば別テンプレートになるが、異なるユーザー SID どうしは同じ「ユーザー」区分に畳まれる。テンプレート同一性は照合条件の完全一致より粗い。
+
+参照: [Set-NetFirewallRule — Owner](https://learn.microsoft.com/en-us/powershell/module/netsecurity/set-netfirewallrule?view=windowsserver2025-ps)
 
 ## 8. PolicyStore と由来
 
@@ -333,7 +344,7 @@ PSNetRules は OS へ副作用のあることをせず、capture で取得した
 - inbox 系は SystemDefaults との逸脱だけを宣言する差分管理とする。
 - プロファイル、NRPT、Dynamic Keyword は全項目の宣言集合管理とし、宣言照合は PersistentStore に対して行う。ActiveStore との差は report の要約表示に出す。
 - GPO / MDM / Dynamic 由来ルールは見えているが管理せず、削除候補にもしない。
-- 重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name や Owner の違いは重複の判定に使わない。
+- 重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name の違いは重複を妨げないが、Owner は照合条件なので、Owner が違えば条件が違い重複ではない。テンプレートキーは Owner 区分までしか見ないため、同一テンプレートは完全一致の証明ではない。
 
 詳細は `docs/spec.md` と `docs/report-and-declare-formats.md` を参照。
 
@@ -346,5 +357,5 @@ PSNetRules は OS へ副作用のあることをせず、capture で取得した
 - Rule 間は先勝ちではない。明示 Block、Rule の具体性、認証済みバイパスなどの優先順位がある。
 - どの Rule にも一致しない新しい通信は、Profile の DefaultInboundAction / DefaultOutboundAction に従う。標準的な既定値は Inbound Block、Outbound Allow。
 - 既存接続への応答はステートフルな通信追跡の対象であり、新しい通信と同じようには扱わない。
-- capability 形式の照合条件は取得フィルタに現れず、Name 中のファミリー名は照合条件ではない。許可範囲の重なりは未確認。
-- Owner は作成主体を示す属性で、照合条件ではない。
+- capability 形式の絞り込みは Rule 本体の `PackageFamilyName` にあり、Name 中のファミリー名は照合条件ではない。GUID+Package 形式は Package SID で絞り込むため、両形式を重複とはみなさない。
+- Owner は照合条件であり、そのアカウントから来る／行くパケットだけが一致する。テンプレートキーには Owner 区分（SYSTEM／ユーザー／null）で入る。

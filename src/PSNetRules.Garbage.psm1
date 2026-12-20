@@ -122,18 +122,21 @@ function Get-NRDuplicateGarbage {
 function Get-NRCapabilityGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
         [AllowNull()] [object] $Installed,
-        [AllowEmptyCollection()] [array] $AcceptedKey = @())
+        [AllowEmptyCollection()] [array] $AcceptedKey = @(),
+        [AllowNull()] [object] $Moniker = $null)
     if (-not $Installed) {
-        # No publisher suffix: not a package name; unknown origin.
+        $state = if ($null -eq $Moniker) { 'unknown' } elseif ($Moniker) { 'present' } else { 'absent' }
+        $note = @{ unknown = ''; present = '; AppContainer moniker present for capture user'
+            absent = '; no AppContainer moniker for capture user' }[$state]
+        $confidence = @{ unknown = @('high', 'low'); present = @('medium', 'medium'); absent = @('high', 'low') }[$state]
         if ($Rule.packageFamily -match '_[0-9a-z]{13}$') {
-            Get-NRGarbageItem -Rule $Rule -Signal 'package-family-missing' `
-                -Confidence 'high' `
-                -Reason "Package family '$($Rule.packageFamily)' is not installed"
+            Get-NRGarbageItem -Rule $Rule -Signal 'package-family-missing' -Confidence $confidence[0] `
+                -Reason "Package family '$($Rule.packageFamily)' is not installed$note"
         }
-        elseif ($Rule.packageFamily -and $Rule.templateKey -notin $AcceptedKey) {
-            Get-NRGarbageItem -Rule $Rule -Signal 'capability-unknown-origin' `
-                -Confidence 'low' `
-                -Reason "'$($Rule.packageFamily)' is not a package family name; origin unknown"
+        elseif ($Rule.templateKey -notin $AcceptedKey) {
+            $reason = if ($Rule.packageFamily) { "'$($Rule.packageFamily)' is not a package family name; origin unknown$note" }
+                else { 'PackageFamilyName is empty; origin unknown' }
+            Get-NRGarbageItem -Rule $Rule -Signal 'capability-unknown-origin' -Confidence $confidence[1] -Reason $reason
         }
         return
     }
@@ -164,17 +167,19 @@ function Get-NRPackageGarbage {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Package,
-        [AllowEmptyCollection()] [array] $AcceptedKey = @()
+        [AllowEmptyCollection()] [array] $AcceptedKey = @(), [AllowEmptyCollection()] [array] $Mapping = @()
     )
     if ($Package.Count -eq 0) { return }
-    $families = @{}; $names = @{}
+    $families = @{}; $names = @{}; $monikers = @{}
+    foreach ($item in $Mapping) { $monikers[([string]$item.moniker).ToLowerInvariant()] = $true }
     foreach ($item in $Package) {
         $families[([string]$item.familyName).ToLowerInvariant()] = $item
         $names[([string]$item.name).ToLowerInvariant()] = $item
     }
     foreach ($rule in @($Rules)) {
         if ($rule.class -eq 'capability') {
-            Get-NRCapabilityGarbage -Rule $rule -AcceptedKey $AcceptedKey `
+            $moniker = if ($Mapping.Count -eq 0 -or -not $rule.packageFamily) { $null } else { [bool]$monikers[$rule.packageFamily.ToLowerInvariant()] }
+            Get-NRCapabilityGarbage -Rule $rule -AcceptedKey $AcceptedKey -Moniker $moniker `
                 -Installed $families[$rule.packageFamily.ToLowerInvariant()]
         }
         if ($rule.class -eq 'guid-package') {
@@ -283,7 +288,8 @@ function Get-NRGarbage {
     $items = @(
         Get-NRDuplicateGarbage -Rules $rules
         Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages) `
-            -AcceptedKey $AcceptedKey
+            -AcceptedKey $AcceptedKey `
+            -Mapping @(if ($Snapshot.ContainsKey('appContainerMappings')) { $Snapshot.appContainerMappings })
         Get-NRProgramGarbage -Rules $rules -ProgramExists $ProgramExists `
             -OwnerExists $OwnerExists -InterfaceAlias $InterfaceAlias `
             -Service $Service -HnsNetwork $HnsNetwork

@@ -30,10 +30,12 @@ function Get-NRClassAnomaly {
     )
     $anomalies = [System.Collections.Generic.List[string]]::new()
     if ($Class -eq 'capability') {
-        if ($Rule['program'] -match $script:NRAbsolutePathPattern) { $anomalies.Add('absolute-program') }
-        if ($Rule['action'] -eq 'Block') { $anomalies.Add('block-action') }
-        if ($Rule['localPort'] -and $Rule['localPort'] -ne 'Any') { $anomalies.Add('specific-port') }
-        if ([string]$Rule['owner'] -notmatch '^(S-1-5-18|S-1-5-21-(\d+-){3}\d+|S-1-12-1-(\d+-)+\d+)$') { $anomalies.Add('unexpected-owner') }
+        $check = [ordered]@{ 'absolute-program' = $Rule['program'] -match $script:NRAbsolutePathPattern
+            'block-action' = $Rule['action'] -eq 'Block'
+            'specific-port' = [bool]($Rule['localPort'] -and $Rule['localPort'] -ne 'Any')
+            'unexpected-owner' = [string]$Rule['owner'] -notmatch '^(S-1-5-18|S-1-5-21-(\d+-){3}\d+|S-1-12-1-(\d+-)+\d+)$'
+            'missing-package-family' = -not [string]$Rule['packageFamily'] }
+        foreach ($name in $check.Keys) { if ($check[$name]) { $anomalies.Add($name) } }
     }
     if ($Class -eq 'guid-package' -and $Rule['program'] -ne 'Any') {
         $anomalies.Add('program-not-any')

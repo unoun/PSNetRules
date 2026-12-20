@@ -23,10 +23,11 @@ BeforeAll {
 
 Describe 'ConvertFrom-NRSearchText' {
     It 'parses equality, regex, and boolean conditions' {
-        $match = ConvertFrom-NRSearchText -Text 'direction=Inbound,program~Dropbox,enabled=true'
+        $match = ConvertFrom-NRSearchText -Text 'direction=Inbound,program~Dropbox,enabled=true,packageFamily~Contoso'
         $match.direction | Should-Be 'Inbound'
         $match.programRegex | Should-Be 'Dropbox'
         $match.enabled | Should-BeTrue
+        $match.packageFamilyRegex | Should-Be 'Contoso'
     }
     It 'parses empty text as match-all' {
         (ConvertFrom-NRSearchText -Text '').Count | Should-Be 0
@@ -62,7 +63,7 @@ Describe 'Get-NRExplain' {
     It 'explains a captured rule' {
         $rule = New-Rule @{ name = 'App-Out-Allow-AllCapabilities'
             class = 'capability'; program = 'C:\evil.exe'; localPort = '4444'
-            owner = 'S-1-5-18' }
+            owner = 'S-1-5-18'; packageFamily = 'Contoso.App_abcdefghijklm' }
         $snapshot = @{ rules = @($rule) }
         $summary = [pscustomobject]@{ Templates = @{
                 $rule.templateKey = [pscustomobject]@{

@@ -16,7 +16,7 @@ function ConvertTo-NRProgramTemplate {
     ($normalized -join '\').ToLowerInvariant()
 }
 function Get-NROwnerKind {
-    # Owner enters identity as a category, never as a raw SID.
+    # Owner is a matching condition; identity holds its category only.
     [CmdletBinding()] [OutputType([string])]
     param([AllowNull()] [AllowEmptyString()] [string] $Owner)
     if (-not $Owner) { 'none'; return }

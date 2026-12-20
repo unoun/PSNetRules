@@ -45,6 +45,7 @@ function ConvertTo-NRRawRule {
         action         = [string]$Rule.Action
         profile        = ConvertTo-NRStringArray $Rule.Profile
         owner          = [string]$Rule.Owner
+        packageFamilyName = [string]$Rule.PackageFamilyName
         program        = [string]$Filter.application.Program
         package        = [string]$Filter.application.Package
         protocol       = [string]$Filter.port.Protocol
@@ -115,6 +116,9 @@ function Get-NRDefaultCommandTable {
                 Get-HnsNetwork -ErrorAction Stop | ForEach-Object { [string]$_.Id }
             }
         }
+        AppContainerMappings = { Get-ChildItem 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings' -ErrorAction Ignore |
+            ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction Ignore } } # HKCU: capture user only
+        CurrentUser     = { [System.Security.Principal.WindowsIdentity]::GetCurrent().Name }
     }
 }
 function Get-NRExternalRule {
@@ -166,8 +170,10 @@ function Get-NRInventory {
                 ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source $_ })
         externalRules   = @(Get-NRExternalRule -Command $Command)
         interfaces      = @(Get-NRInventoryName -Command $Command -Key Interfaces)
-        services        = @(Get-NRInventoryName -Command $Command -Key Services)
-        hnsNetworks     = @(Get-NRInventoryName -Command $Command -Key HnsNetworks)
+        services        = @(Get-NRInventoryName -Command $Command -Key Services); hnsNetworks = @(Get-NRInventoryName -Command $Command -Key HnsNetworks)
+        appContainerMappings = @(if ($Command.ContainsKey('AppContainerMappings')) {
+                & $Command.AppContainerMappings | ForEach-Object { @{ moniker = [string]$_.Moniker; displayName = [string]$_.DisplayName } } })
+        appContainerUser = "$(if ($Command.ContainsKey('CurrentUser')) { & $Command.CurrentUser })"
         packages        = @(& $Command.Packages | ForEach-Object {
                 @{
                     name       = [string]$_.Name

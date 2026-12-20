@@ -3,6 +3,7 @@ BeforeAll {
     $script:rule = @{
         name = 'Microsoft.Foo-Out-Allow-AllCapabilities'; group = 'Foo Group'
         owner = 'S-1-5-18'; program = 'Any'; displayName = 'Foo'
+        packageFamily = 'Microsoft.Foo_abcdefghijklm'
         inSystemDefaults = $false; hasPackage = $true; enabled = $true
         direction = 'Outbound'; action = 'Allow'; class = 'capability'
         protocol = 'Any'; profile = 'Any'
@@ -38,6 +39,10 @@ Describe 'Test-NRPredicate' {
         Test-NRPredicate -Rule $script:rule -Match @{ programRegex = '^Any$' } | Should-BeTrue
         Test-NRPredicate -Rule $script:rule -Match @{ displayNameRegex = '^Foo$' } |
             Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ packageFamilyRegex = 'microsoft\.foo' } |
+            Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ packageFamilyRegex = 'Bar' } |
+            Should-BeFalse
     }
     It 'matches boolean conditions' {
         Test-NRPredicate -Rule $script:rule -Match @{ inSystemDefaults = $false } |

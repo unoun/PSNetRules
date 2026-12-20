@@ -16,8 +16,8 @@ BeforeAll {
         $rule
     }
     function New-Snapshot {
-        param([array] $Rules, [array] $Packages = @())
-        @{ rules = $Rules; packages = $Packages }
+        param([array] $Rules, [array] $Packages = @(), [array] $Mappings = @())
+        @{ rules = $Rules; packages = $Packages; appContainerMappings = $Mappings }
     }
     $script:exists = { param($Path) $true }
     $script:missing = { param($Path) $false }
@@ -108,7 +108,8 @@ Describe 'Get-NRGarbage package signals' {
             name = "Microsoft.WindowsCalculator_8wekyb3d8bbwe$user-Out-Allow-AllCapabilities"
             displayName = 'Calculator'; group = ''; enabled = $true
             direction = 'Outbound'; action = 'Allow'; profile = @('Any')
-            owner = $user; program = 'Any'; package = ''; protocol = 'Any'
+            owner = $user; packageFamilyName = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+            program = 'Any'; package = ''; protocol = 'Any'
             localPort = @('Any'); remotePort = @('Any')
             remoteAddress = @('Any'); interfaceAlias = @('Any')
             service = 'Any'; fields = [ordered]@{ Enabled = 'True' }
@@ -129,7 +130,8 @@ Describe 'Get-NRGarbage package signals' {
                 name = "Contoso.App_abcdefghijklm$owner-Out-Allow-AllCapabilities"
                 displayName = 'Contoso'; group = ''; enabled = $true
                 direction = 'Outbound'; action = 'Allow'; profile = @('Any')
-                owner = $owner; program = 'Any'; package = ''; protocol = 'Any'
+                owner = $owner; packageFamilyName = 'Contoso.App_abcdefghijklm'
+                program = 'Any'; package = ''; protocol = 'Any'
                 localPort = @('Any'); remotePort = @('Any')
                 remoteAddress = @('Any'); interfaceAlias = @('Any')
                 service = 'Any'
@@ -497,6 +499,7 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
         $items.Count | Should-Be 1
         $items[0].Signal | Should-Be 'capability-unknown-origin'
         $items[0].Confidence | Should-Be 'low'
+        $items[0].Reason | Should-Be "'windows_ie_ac_001' is not a package family name; origin unknown"
         @(Get-NRGarbage -Snapshot (New-Snapshot @($rule) $packages) `
                 -AcceptedKey @('t-ie') `
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
@@ -505,6 +508,52 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
                 -AcceptedKey @('other') `
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
             Should-Be 1
+        $empty = New-Rule @{ name = 'Empty-Out-Allow-AllCapabilities'
+            class = 'capability'; templateKey = 't-empty'; direction = 'Outbound'
+            packageFamily = ''
+            fields = [ordered]@{ Name = 'empty'; Protocol = 'Any' } }
+        $emptyItems = @(Get-NRGarbage -Snapshot (New-Snapshot @($empty) $packages) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $emptyItems.Count | Should-Be 1
+        $emptyItems[0].Signal | Should-Be 'capability-unknown-origin'
+        $emptyItems[0].Reason | Should-Be 'PackageFamilyName is empty; origin unknown'
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($empty) $packages) `
+                -AcceptedKey @('t-empty') `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+    }
+    It 'uses AppContainer monikers as garbage judging material' {
+        $packages = @(@{ name = 'Contoso.App'
+                familyName = 'Contoso.App_abcdefghijklm'
+                fullName = 'x'; version = '1.0.0.0' })
+        $gone = New-Rule @{ name = 'Gone-Out-Allow-AllCapabilities'
+            class = 'capability'; templateKey = 't-gone'; direction = 'Outbound'
+            packageFamily = 'Microsoft.Copilot_8wekyb3d8bbwe'
+            fields = [ordered]@{ Name = 'gone'; Protocol = 'Any' } }
+        $ie = New-Rule @{ name = 'windows_ie_ac_001-Out-Allow-AllCapabilities'
+            class = 'capability'; templateKey = 't-ie2'; direction = 'Outbound'
+            packageFamily = 'windows_ie_ac_001'
+            fields = [ordered]@{ Name = 'ie2'; Protocol = 'TCP' } }
+        $mappings = @(@{ moniker = 'windows_ie_ac_001'; displayName = '' }
+            @{ moniker = 'Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe'; displayName = 'Copilot' })
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($gone, $ie) $packages $mappings) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 2
+        $goneItem = @($items | Where-Object Signal -eq 'package-family-missing')[0]
+        $goneItem.Confidence | Should-Be 'high'
+        $goneItem.Reason | Should-MatchString 'no AppContainer moniker for capture user'
+        $ieItem = @($items | Where-Object Signal -eq 'capability-unknown-origin')[0]
+        $ieItem.Confidence | Should-Be 'medium'
+        $ieItem.Reason | Should-MatchString 'AppContainer moniker present for capture user'
+        $withMoniker = @(Get-NRGarbage -Snapshot (New-Snapshot @($gone) $packages @(
+                    @{ moniker = 'Microsoft.Copilot_8wekyb3d8bbwe'; displayName = 'Copilot' })) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $withMoniker[0].Confidence | Should-Be 'medium'
+        $bare = New-Snapshot @($gone) $packages; $bare.Remove('appContainerMappings')
+        $bareItems = @(Get-NRGarbage -Snapshot $bare `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $bareItems[0].Confidence | Should-Be 'high'
+        $bareItems[0].Reason | Should-NotMatchString 'AppContainer'
     }
 }
 Describe 'Get-NRGarbage existence inventories' {

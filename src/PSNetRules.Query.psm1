@@ -7,6 +7,7 @@ foreach ($moduleName in 'Predicate', 'Policy', 'Classify', 'Declaration') {
 $script:NRSearchRegexFields = @{
     name = 'nameRegex'; group = 'groupRegex'; owner = 'ownerRegex'
     program = 'programRegex'; displayName = 'displayNameRegex'
+    packageFamily = 'packageFamilyRegex'
 }
 $script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'enabled')
 function ConvertFrom-NRSearchText {

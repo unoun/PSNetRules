@@ -9,7 +9,7 @@ BeforeAll {
         $raw = @{
             name = 'Inbox-Rule'; displayName = 'Inbox'; group = '@FirewallAPI.dll,-1'
             enabled = $true; direction = 'Inbound'; action = 'Allow'
-            profile = @('Any'); owner = ''; program = '%SystemRoot%\system32\svchost.exe'
+            profile = @('Any'); owner = ''; packageFamilyName = ''; program = '%SystemRoot%\system32\svchost.exe'
             package = ''; protocol = 'TCP'; localPort = @('3389'); remotePort = @('Any')
             remoteAddress = @('Any'); interfaceAlias = @('Any'); service = 'TermService'
             fields = [ordered]@{ Enabled = 'True'; Protocol = 'TCP' }
@@ -24,6 +24,8 @@ BeforeAll {
             rules = $Rules; systemDefaults = $Defaults
             profiles = @(); activeProfiles = @(@{ name = 'Public' })
             nrpt = @(); dynamicKeywords = @(); packages = @()
+            appContainerMappings = @(@{ moniker = 'Contoso.App_abc'; displayName = 'App' })
+            appContainerUser = 'PC\user'
         }
     }
     $script:policies = Merge-NRPolicy -UserPolicy @() -DefaultPolicy @(Get-NRDefaultPolicy)
@@ -35,37 +37,38 @@ Describe 'Get-NRHash and Get-NRPackageFamily' {
         Get-NRHash -Text 'abc' | Should-NotBe (Get-NRHash -Text 'abd')
         (Get-NRHash -Text '').Length | Should-Be 64
     }
-    It 'derives family from capability name and resource group' {
-        Get-NRPackageFamily -Raw (New-RawRule @{ name = 'Contoso.App_abc-Out-Allow-AllCapabilities' }) |
-            Should-Be 'Contoso.App_abc'
+    It 'takes family from PackageFamilyName, not the capability name' {
+        # The Name prefix may carry the owner SID and need not equal the
+        # matching condition; only the property counts.
+        $user = 'S-1-5-21-3060133473-1990824124-3245160750-1001'
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = "Microsoft.WindowsCalculator_8wekyb3d8bbwe$user-Out-Allow-AllCapabilities"
+                owner = $user
+                packageFamilyName = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe' }) |
+            Should-Be 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = 'Renamed-Out-Allow-AllCapabilities'
+                packageFamilyName = 'Contoso.App_abcdefghijklm' }) |
+            Should-Be 'Contoso.App_abcdefghijklm'
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = 'windows_ie_ac_001-Out-Allow-AllCapabilities'
+                packageFamilyName = 'windows_ie_ac_001' }) |
+            Should-Be 'windows_ie_ac_001'
+    }
+    It 'keeps an empty PackageFamilyName empty for capability rules' {
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = 'Contoso.App_abc-Out-Allow-AllCapabilities'
+                packageFamilyName = '' }) | Should-Be ''
+        Get-NRPackageFamily -Raw (New-RawRule @{
+                name = 'Contoso.App_abc-In-Allow-ServerCapability'
+                packageFamilyName = $null }) | Should-Be ''
+    }
+    It 'derives family from the resource group for GUID rules' {
         Get-NRPackageFamily -Raw (New-RawRule @{
                 name  = '{11111111-1111-1111-1111-111111111111}'
                 group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
             }) | Should-Be 'Contoso.App'
         Get-NRPackageFamily -Raw (New-RawRule) | Should-Be ''
-    }
-    It 'strips the owner SID from capability names' {
-        $user = 'S-1-5-21-3060133473-1990824124-3245160750-1001'
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = "Microsoft.WindowsCalculator_8wekyb3d8bbwe$user-Out-Allow-AllCapabilities"
-                owner = $user }) |
-            Should-Be 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = 'Microsoft.Copilot_8wekyb3d8bbweS-1-5-18-Out-Allow-AllCapabilities'
-                owner = 'S-1-5-18' }) |
-            Should-Be 'Microsoft.Copilot_8wekyb3d8bbwe'
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = "Contoso.App_abc$user-In-Allow-ServerCapability"
-                owner = '' }) |
-            Should-Be 'Contoso.App_abc'
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = 'Contoso.App_abc-Out-Allow-AllCapabilities'
-                owner = 'abc' }) |
-            Should-Be 'Contoso.App_'
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = 'windows_ie_ac_001-Out-Allow-AllCapabilities'
-                owner = 'S-1-5-21-1-2-3-1001' }) |
-            Should-Be 'windows_ie_ac_001'
     }
 }
 
@@ -158,6 +161,7 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
             New-RawRule
             New-RawRule @{
                 name = 'Contoso.App_abc-Out-Allow-AllCapabilities'; direction = 'Outbound'
+                packageFamilyName = 'Contoso.App_abc'
                 program = 'Any'; localPort = @('Any')
             }
             New-RawRule @{
@@ -174,6 +178,8 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         $snapshot.classCounts['capability'] | Should-Be 1
         $snapshot.classCounts['residual'] | Should-Be 1
         $snapshot.activeProfiles[0].name | Should-Be 'Public'
+        $snapshot.appContainerMappings[0].moniker | Should-Be 'Contoso.App_abc'
+        $snapshot.appContainerUser | Should-Be 'PC\user'
         $inbox = $snapshot.rules | Where-Object { $_.class -eq 'inbox' }
         $inbox.disposition | Should-Be 'deviation'
         $inbox.deviation.EnabledDiffers | Should-BeTrue
@@ -183,9 +189,10 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         $capability.deviation | Should-BeNull
         $snapshot.baselineHash.Length | Should-Be 64
         $withoutActive = $script:inventory.Clone()
-        $withoutActive.Remove('activeProfiles')
-        (Get-NRSnapshot -Inventory $withoutActive -Policy $script:policies `
-                -FullCheck $false).activeProfiles.Count | Should-Be 0
+        $withoutActive.Remove('activeProfiles'); $withoutActive.Remove('appContainerMappings')
+        $bare = Get-NRSnapshot -Inventory $withoutActive -Policy $script:policies -FullCheck $false
+        $bare.activeProfiles.Count | Should-Be 0
+        $bare.appContainerMappings.Count | Should-Be 0
     }
     It 'writes snapshot and appends a record, escalating to full check' {
         $dir = Join-Path $TestDrive 'config'

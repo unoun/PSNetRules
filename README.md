@@ -85,7 +85,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 search -Match 'class=capability' -Json
 ```
 
-`search` の述語は `field=value`（等値）と `field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形である。同じ述語は `garbage -Match` と `backup -Match` でも使える。
+`search` の述語は `field=value`（等値）と `field~regex`（正規表現、name・group・owner・program・displayName・packageFamily のみ）をカンマ区切りで AND する形である。同じ述語は `garbage -Match` と `backup -Match` でも使える。
 
 ## コマンド一覧
 

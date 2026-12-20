@@ -21,9 +21,12 @@
 #     profiles, activeProfiles, nrpt, dynamicKeywords, externalRules
 #     (arrays), interfaces / services / hnsNetworks (string arrays of
 #     existing names garbage signals check against; empty = unknown),
-#     packages (array).
+#     packages (array), appContainerMappings (array of moniker/
+#     displayName; capture user's HKCU mappings, empty = unknown),
+#     appContainerUser (string, capture user).
 #   raw rule: hashtable with exactly the keys name, displayName, group,
-#     enabled, direction, action, profile, owner, program, package,
+#     enabled, direction, action, profile, owner, packageFamilyName,
+#     program, package,
 #     protocol, localPort, remotePort, remoteAddress, interfaceAlias,
 #     service, fields. Strings are never $null (empty string instead),
 #     enabled is [bool], direction is Inbound/Outbound, action is
@@ -137,12 +140,14 @@ function Test-NRRawRuleShape {
         [Parameter(Mandatory)] [string] $Path
     )
     $key = 'name', 'displayName', 'group', 'enabled', 'direction', 'action',
-        'profile', 'owner', 'program', 'package', 'protocol', 'localPort',
+        'profile', 'owner', 'packageFamilyName', 'program', 'package',
+        'protocol', 'localPort',
         'remotePort', 'remoteAddress', 'interfaceAlias', 'service', 'fields'
     $kind = @{
         name = 'nonEmptyString'; displayName = 'string'; group = 'string'
         enabled = 'bool'; direction = 'string'; action = 'string'
-        profile = 'stringArray'; owner = 'string'; program = 'string'
+        profile = 'stringArray'; owner = 'string'; packageFamilyName = 'string'
+        program = 'string'
         package = 'string'; protocol = 'string'; localPort = 'stringArray'
         remotePort = 'stringArray'; remoteAddress = 'stringArray'
         interfaceAlias = 'stringArray'; service = 'string'; fields = 'dictionary'
@@ -187,7 +192,8 @@ function Test-NRInventoryShape {
     param([Parameter(Mandatory)] [AllowNull()] [object] $Inventory)
     $key = 'capturedAt', 'osBuild', 'rules', 'systemDefaults', 'profiles',
         'activeProfiles', 'nrpt', 'dynamicKeywords', 'externalRules',
-        'interfaces', 'services', 'hnsNetworks', 'packages'
+        'interfaces', 'services', 'hnsNetworks', 'packages',
+        'appContainerMappings', 'appContainerUser'
     $kind = @{
         capturedAt = 'nonEmptyString'; osBuild = 'nonEmptyString'
         rules = 'array'; systemDefaults = 'array'; profiles = 'array'
@@ -195,6 +201,7 @@ function Test-NRInventoryShape {
         nrpt = 'array'; dynamicKeywords = 'array'; externalRules = 'array'
         interfaces = 'stringArray'; services = 'stringArray'
         hnsNetworks = 'stringArray'; packages = 'array'
+        appContainerMappings = 'array'; appContainerUser = 'string'
     }
     $violation = [System.Collections.Generic.List[string]]::new()
     $shapeViolation = Get-NRShapeViolation -Value $Inventory -Path 'inventory' `
@@ -291,6 +298,11 @@ function Test-NRInventoryShape {
             }
         }
         @{
+            Name = 'appContainerMappings'
+            Key  = 'moniker', 'displayName'
+            Kind = @{ moniker = 'nonEmptyString'; displayName = 'string' }
+        }
+        @{
             Name = 'packages'
             Key  = 'name', 'familyName', 'fullName', 'version'
             Kind = @{
@@ -327,20 +339,29 @@ function Test-NRInventoryShape {
 }
 
 function Test-NRPackageFamilyShape {
-    # Capability rule names carry the owner SID between the package
-    # family name and the -In/Out-Allow-... suffix. The derived
-    # packageFamily must never retain that SID, or installed packages
-    # look missing to garbage detection.
+    # packageFamily comes from the rule's PackageFamilyName property,
+    # never from the Name (whose prefix may carry the owner SID). When
+    # the captured fields carry the property, the two must agree, and
+    # the value must not end in an owner SID.
     [CmdletBinding()]
     [OutputType([System.Array])]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
     $violation = [System.Collections.Generic.List[string]]::new()
     foreach ($item in $Record) {
-        if ($item['class'] -eq 'capability' -and
-            $item['packageFamily'] -match 'S-1-\d+(-\d+)+$') {
+        if ($item['class'] -ne 'capability') { continue }
+        if ($item['packageFamily'] -match 'S-1-\d+(-\d+)+$') {
             $violation.Add(
                 "capability rule '$($item['name'])' packageFamily " +
                 "'$($item['packageFamily'])' still contains an owner SID.")
+        }
+        $fields = $item['fields']
+        if ($fields -is [System.Collections.IDictionary] -and
+            $fields.Contains('PackageFamilyName') -and
+            [string]$fields['PackageFamilyName'] -ne [string]$item['packageFamily']) {
+            $violation.Add(
+                "capability rule '$($item['name'])' packageFamily " +
+                "'$($item['packageFamily'])' differs from PackageFamilyName " +
+                "'$($fields['PackageFamilyName'])'.")
         }
     }
     , $violation.ToArray()

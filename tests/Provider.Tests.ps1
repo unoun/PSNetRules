@@ -8,6 +8,7 @@ BeforeAll {
             Name = $Name; DisplayName = "Display $Name"; Group = 'Group-A'
             Enabled = $Enabled; Direction = 'Inbound'; Action = 'Allow'
             Profile = @('Private', 'Public'); Owner = 'S-1-5-18'
+            PackageFamilyName = 'Contoso.App_abcdefghijklm'
         }
     }
     function New-FakeFilterSet {
@@ -28,6 +29,7 @@ Describe 'ConvertTo-NRRawRule' {
         $raw.name | Should-Be 'Rule-A'
         $raw.enabled | Should-BeTrue
         $raw.program | Should-Be 'C:\App\app.exe'
+        $raw.packageFamilyName | Should-Be 'Contoso.App_abcdefghijklm'
         $raw.localPort | Should-BeCollection @('443')
         $raw.profile | Should-BeCollection @('Private', 'Public')
         $raw.fields['Protocol'] | Should-Be 'TCP'
@@ -88,7 +90,7 @@ Describe 'Get-NRInventory' {
     }
     It 'exposes a default command table with every enumeration' {
         $table = Get-NRDefaultCommandTable
-        foreach ($key in 'Rules', 'Filters', 'Profiles', 'ActiveProfiles', 'Nrpt', 'DynamicKeywords', 'Packages', 'OsBuild') {
+        foreach ($key in 'Rules', 'Filters', 'Profiles', 'ActiveProfiles', 'Nrpt', 'DynamicKeywords', 'Packages', 'OsBuild', 'AppContainerMappings', 'CurrentUser') {
             $table[$key] | Should-HaveType [scriptblock]
         }
     }
@@ -262,6 +264,10 @@ Describe 'inventory shape contract' {
                         PolicyStoreSourceType = 'GroupPolicy'
                     })
             }
+            AppContainerMappings = {
+                @([pscustomobject]@{ Moniker = 'Contoso.App_abc'; DisplayName = 'App' })
+            }
+            CurrentUser     = { 'PC\user' }
             OsBuild         = { '26100' }
         }
     }
@@ -269,6 +275,9 @@ Describe 'inventory shape contract' {
         $inventory = Get-NRInventory -Command $script:ShapeCommand
         $violation = Test-NRInventoryShape -Inventory $inventory
         $violation.Count | Should-Be 0
+        $inventory.appContainerMappings[0].moniker | Should-Be 'Contoso.App_abc'
+        $inventory.appContainerMappings[0].displayName | Should-Be 'App'
+        $inventory.appContainerUser | Should-Be 'PC\user'
     }
     It 'keeps single-element and empty collections as arrays' {
         $inventory = Get-NRInventory -Command $script:ShapeCommand

@@ -25,14 +25,8 @@ function Get-NRPackageFamily {
     [CmdletBinding()] [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Raw)
     if ($Raw.name -match $script:NRCapabilitySuffix) {
-        # Capability names are <family><owner SID>-In/Out-Allow-...;
-        # the SID is not part of the package family name.
-        $family = $Raw.name -replace $script:NRCapabilitySuffix, ''
-        if ($Raw.owner -and $family.EndsWith($Raw.owner)) {
-            $family = $family.Substring(0, $family.Length - $Raw.owner.Length)
-        }
-        else { $family = $family -replace 'S-1-\d+(-\d+)+$', '' }
-        $family
+        # PackageFamilyName, not the Name prefix, is the condition.
+        [string]$Raw.packageFamilyName
         return
     }
     if ($Raw.group -match $script:NRResourceRefPattern) {
@@ -191,9 +185,10 @@ function Get-NRSnapshot {
         dynamicKeywords = @($Inventory.dynamicKeywords)
         packages        = @($Inventory.packages)
         externalRules   = @(if ($Inventory.ContainsKey('externalRules')) { $Inventory.externalRules })
-        interfaces      = @(if ($Inventory.ContainsKey('interfaces')) { $Inventory.interfaces })
-        services        = @(if ($Inventory.ContainsKey('services')) { $Inventory.services })
+        interfaces      = @(if ($Inventory.ContainsKey('interfaces')) { $Inventory.interfaces }); services = @(if ($Inventory.ContainsKey('services')) { $Inventory.services })
         hnsNetworks     = @(if ($Inventory.ContainsKey('hnsNetworks')) { $Inventory.hnsNetworks })
+        appContainerMappings = @(if ($Inventory.ContainsKey('appContainerMappings')) { $Inventory.appContainerMappings })
+        appContainerUser = [string]$Inventory['appContainerUser']
     }
 }
 function Invoke-NRCapture {

@@ -85,7 +85,7 @@ Describe 'real inventory shape contract' {
         $violation = Test-NRInventoryShape -Inventory $script:Inventory
         $violation.Count | Should-Be 0 -Because ($violation -join '; ')
     }
-    It 'derives capability package families without owner SIDs' {
+    It 'takes capability package families from PackageFamilyName' {
         $record = @($script:Inventory.rules | ForEach-Object {
                 ConvertTo-NRRuleRecord -Raw $_ -InSystemDefaults $false })
         $violation = Test-NRPackageFamilyShape -Record $record

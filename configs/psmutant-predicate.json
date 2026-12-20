@@ -36,7 +36,7 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Predicate.psm1:19:100 -> 99": "A 99ms vs 100ms regex match timeout is not observable through predicate results; both bound catastrophic backtracking the same way.",
-    "src/PSNetRules.Predicate.psm1:19:100 -> 101": "A 101ms vs 100ms regex match timeout is not observable through predicate results; both bound catastrophic backtracking the same way."
+    "src/PSNetRules.Predicate.psm1:20:100 -> 99": "A 99ms vs 100ms regex match timeout is not observable through predicate results; both bound catastrophic backtracking the same way.",
+    "src/PSNetRules.Predicate.psm1:20:100 -> 101": "A 101ms vs 100ms regex match timeout is not observable through predicate results; both bound catastrophic backtracking the same way."
   }
 }

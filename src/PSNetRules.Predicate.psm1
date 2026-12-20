@@ -7,6 +7,7 @@ $script:NRPredicateFields = [ordered]@{
     ownerRegex        = @{ RuleKey = 'owner'; Kind = 'regex' }
     programRegex      = @{ RuleKey = 'program'; Kind = 'regex' }
     displayNameRegex  = @{ RuleKey = 'displayName'; Kind = 'regex' }
+    packageFamilyRegex = @{ RuleKey = 'packageFamily'; Kind = 'regex' }
     inSystemDefaults  = @{ RuleKey = 'inSystemDefaults'; Kind = 'boolean' }
     hasPackage        = @{ RuleKey = 'hasPackage'; Kind = 'boolean' }
     enabled           = @{ RuleKey = 'enabled'; Kind = 'boolean' }
