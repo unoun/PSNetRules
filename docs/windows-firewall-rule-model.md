@@ -299,7 +299,7 @@ Name が `-In-Allow-AllCapabilities`、`-Out-Allow-AllCapabilities`、`-In-Allow
 
 この形式では Application Filter の `Package` は null、`Program` は `Any` であることが多いが、全プログラム・全パッケージ許可ではない。パッケージの絞り込みは Rule 本体の `PackageFamilyName` プロパティに入っており、そのファミリーのパッケージ化アプリの通信に適用される。PSNetRules の `packageFamily` は Name から切り出さず、このプロパティから取る。
 
-発行者サフィックスのない値もこの形式に現れる。たとえば `windows_ie_ac_001-Out-Allow-AllCapabilities` の `PackageFamilyName` は `windows_ie_ac_001` であり、通常のパッケージファミリー名ではなく IE のアプリコンテナ名である。Description には「Created by IE」とある。パッケージ一覧に存在しないのは当然で、パッケージが削除された残骸とは限らない。`PackageFamilyName` が空の capability 形式ルールは、絞り込み先が特定できないため由来不明として扱う。
+発行者サフィックスのない値もこの形式に現れる。たとえば `windows_ie_ac_001-Out-Allow-AllCapabilities` の `PackageFamilyName` は `windows_ie_ac_001` であり、通常のパッケージファミリー名ではなく IE のアプリコンテナ名である。Description には「Created by IE」とある。パッケージ一覧に存在しないのは当然で、パッケージが削除された残骸とは限らない。名前だけ capability 形式で `PackageFamilyName` が空のルールは、capability クラスには分類されず、他の述語に当たらなければ residual として通常の報告対象になる。
 
 AppContainer Mappings（`HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings`）の Moniker も判断材料になる。Moniker は通常パッケージファミリー名であり、DisplayName を持つ場合がある。パッケージが未インストールで Moniker もなければゴミである確度が高く、Moniker が残っていてもアプリが生きている証明にはならない（IE のアプリコンテナ名のように、実体がなくてもマッピングだけ残る場合がある）。HKCU なので取得できるのは capture ユーザーのマッピングだけであり、別管理者アカウントで capture するとその管理者のマッピングになる。
 
@@ -343,7 +343,7 @@ ActiveStore のルールには由来を示す `PolicyStoreSourceType` が付く�
 
 PSNetRules は OS へ副作用のあることをせず、capture で取得した snapshot と宣言ファイル（`declarations.json`）を照合して report を出す。OS 上の変更は、提示されたコマンド文字列をユーザーが手動で実行する。
 
-- ルールは分類（inbox、capability、GUID+Package、GUID+Program、HNS、residual）と分類ポリシーで処分（`ignore` / `deviation` / `manage` / `report`）を決める。
+- ルールのクラス（inbox、capability、guid-package、guid-program、hns、residual）、異常判定、処分（`ignore` / `deviation` / `manage` / `report`）は分類ポリシーの JSON で決める。デフォルトの定義は同梱の `src/default-policies.json` が正本である。
 - inbox 系は SystemDefaults との逸脱だけを宣言する差分管理とする。
 - プロファイル、NRPT、Dynamic Keyword は全項目の宣言集合管理とし、宣言照合は PersistentStore に対して行う。ActiveStore との差は report の要約表示に出す。
 - GPO / MDM / Dynamic 由来ルールは見えているが管理せず、削除候補にもしない。

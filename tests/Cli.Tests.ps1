@@ -85,7 +85,7 @@ Describe 'Invoke-NRCommand' {
         (Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir).Output |
             Should-Be 'Configuration is valid.'
         (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun).Output |
-            Should-Be 'No disposition changes.'
+            Should-Be 'No disposition or class changes.'
         $backup = Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir `
             -Name 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
         $backup.Output | Should-MatchString 'Backed up 1 rules'
@@ -139,7 +139,7 @@ Describe 'Invoke-NRCommand' {
         } | ConvertTo-Json -Depth 5 | Set-Content `
             -LiteralPath (Join-Path $script:configDir 'policies.json')
         $result = Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir
-        $result.Output | Should-MatchString 'ignore \(capability\) -> report \(all\)'
+        $result.Output | Should-MatchString 'ignore \(capability\) -> report \(all\); class capability -> capability'
         (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun).Output |
             Should-Be $result.Output
         (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir `

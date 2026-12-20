@@ -496,3 +496,49 @@ Describe 'report capability delta values' {
         }
     }
 }
+
+Describe 'Get-NRSeverity' {
+    It 'is silent when declared' {
+        $rule = @{ direction = 'Inbound'; action = 'Allow'; enabled = $true; program = 'Any'; localPort = '32683' }
+        Get-NRSeverity -Rule $rule -Disposition 'report' -Declared $true -IsNew $true |
+            Should-Be 'none'
+    }
+    It 'summarizes ignored rules' {
+        $rule = @{ direction = 'Inbound'; action = 'Allow'; enabled = $true; program = 'Any'; localPort = 'Any' }
+        Get-NRSeverity -Rule $rule -Disposition 'ignore' -Declared $false -IsNew $true |
+            Should-Be 'summary'
+    }
+    It 'flags new inbound allow' {
+        $rule = @{ direction = 'Inbound'; action = 'Allow'; enabled = $true; program = 'C:\x.exe'; localPort = 'Any' }
+        Get-NRSeverity -Rule $rule -Disposition 'report' -Declared $false -IsNew $true |
+            Should-Be 'attention'
+    }
+    It 'flags any-program specific-port inbound' {
+        $rule = @{ direction = 'Inbound'; action = 'Allow'; enabled = $true; program = 'Any'; localPort = '32683' }
+        Get-NRSeverity -Rule $rule -Disposition 'report' -Declared $false -IsNew $false |
+            Should-Be 'attention'
+    }
+    It 'does not flag disabled or Block any-program inbound' {
+        foreach ($override in @(@{ enabled = $false; action = 'Allow' },
+                @{ enabled = $true; action = 'Block' })) {
+            $rule = @{ direction = 'Inbound'; program = 'Any'; localPort = '32683' } + $override
+            Get-NRSeverity -Rule $rule -Disposition 'report' -Declared $false -IsNew $true |
+                Should-Be 'summary'
+        }
+    }
+    It 'does not flag inbound any-program any-port when not new' {
+        $rule = @{ direction = 'Inbound'; action = 'Allow'; enabled = $true; program = 'Any'; localPort = 'Any' }
+        Get-NRSeverity -Rule $rule -Disposition 'report' -Declared $false -IsNew $false |
+            Should-Be 'summary'
+    }
+    It 'does not flag outbound any-program specific-port' {
+        $rule = @{ direction = 'Outbound'; action = 'Allow'; enabled = $true; program = 'Any'; localPort = '32683' }
+        Get-NRSeverity -Rule $rule -Disposition 'report' -Declared $false -IsNew $false |
+            Should-Be 'summary'
+    }
+    It 'summarizes the rest' {
+        $rule = @{ direction = 'Outbound'; action = 'Allow'; enabled = $true; program = 'Any'; localPort = 'Any' }
+        Get-NRSeverity -Rule $rule -Disposition 'report' -Declared $false -IsNew $true |
+            Should-Be 'summary'
+    }
+}

@@ -2,21 +2,16 @@
 # and garbage filtering (spec sections 3 and 14).
 Set-StrictMode -Version Latest
 $script:NRPredicateFields = [ordered]@{
-    nameRegex         = @{ RuleKey = 'name'; Kind = 'regex' }
-    groupRegex        = @{ RuleKey = 'group'; Kind = 'regex' }
-    ownerRegex        = @{ RuleKey = 'owner'; Kind = 'regex' }
-    programRegex      = @{ RuleKey = 'program'; Kind = 'regex' }
-    displayNameRegex  = @{ RuleKey = 'displayName'; Kind = 'regex' }
-    packageFamilyRegex = @{ RuleKey = 'packageFamily'; Kind = 'regex' }
-    inSystemDefaults  = @{ RuleKey = 'inSystemDefaults'; Kind = 'boolean' }
-    hasPackage        = @{ RuleKey = 'hasPackage'; Kind = 'boolean' }
-    enabled           = @{ RuleKey = 'enabled'; Kind = 'boolean' }
-    direction         = @{ RuleKey = 'direction'; Kind = 'equality' }
-    action            = @{ RuleKey = 'action'; Kind = 'equality' }
-    class             = @{ RuleKey = 'class'; Kind = 'equality' }
-    protocol          = @{ RuleKey = 'protocol'; Kind = 'equality' }
-    profile           = @{ RuleKey = 'profile'; Kind = 'equality' }
-}
+    nameRegex = @{ RuleKey = 'name'; Kind = 'regex' }; groupRegex = @{ RuleKey = 'group'; Kind = 'regex' }
+    ownerRegex = @{ RuleKey = 'owner'; Kind = 'regex' }; programRegex = @{ RuleKey = 'program'; Kind = 'regex' }
+    displayNameRegex = @{ RuleKey = 'displayName'; Kind = 'regex' }; packageFamilyRegex = @{ RuleKey = 'packageFamily'; Kind = 'regex' }
+    localPortRegex = @{ RuleKey = 'localPort'; Kind = 'regex' }; inSystemDefaults = @{ RuleKey = 'inSystemDefaults'; Kind = 'boolean' }
+    hasPackage = @{ RuleKey = 'hasPackage'; Kind = 'boolean' }; hasPackageFamily = @{ RuleKey = 'hasPackageFamily'; Kind = 'boolean' }
+    enabled = @{ RuleKey = 'enabled'; Kind = 'boolean' }; direction = @{ RuleKey = 'direction'; Kind = 'equality' }
+    action = @{ RuleKey = 'action'; Kind = 'equality' }; class = @{ RuleKey = 'class'; Kind = 'equality' }
+    protocol = @{ RuleKey = 'protocol'; Kind = 'equality' }; profile = @{ RuleKey = 'profile'; Kind = 'equality' }
+    localPort = @{ RuleKey = 'localPort'; Kind = 'equality' }; interfaceAlias = @{ RuleKey = 'interfaceAlias'; Kind = 'equality' }
+    service = @{ RuleKey = 'service'; Kind = 'equality' } }
 $script:NRRegexTimeout = [System.TimeSpan]::FromMilliseconds(100)
 function Get-NRCompiledRegex {
     [CmdletBinding()] [OutputType([regex])]
@@ -24,34 +19,42 @@ function Get-NRCompiledRegex {
     $options = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
     [regex]::new($Pattern, $options, $script:NRRegexTimeout)
 }
-function Test-NRPredicateSpec {
-    # Returns a list of validation error strings; empty means valid.
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Match)
-    $errors = [System.Collections.Generic.List[string]]::new()
-    foreach ($field in $Match.Keys) {
-        if (-not $script:NRPredicateFields.Contains($field)) {
-            $errors.Add("unknown predicate field '$field'")
-            continue
-        }
-        if ($script:NRPredicateFields[$field].Kind -eq 'regex') {
-            try {
-                $null = Get-NRCompiledRegex -Pattern ([string]$Match[$field])
-            }
-            catch {
-                $errors.Add("invalid regular expression for '$field': $($_.Exception.Message)")
-            }
-        }
+function Test-NRPredicateFieldSpec {
+    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Field,
+        [AllowNull()] [object] $Value)
+    if ($Field -eq 'not') {
+        # 'not' holds when the nested match does not.
+        if ($Value -isnot [hashtable]) { "'not' needs a nested match object" }
+        else { Test-NRPredicateSpec -Match $Value }
+        return
     }
-    $errors.ToArray()
+    if (-not $script:NRPredicateFields.Contains($Field)) {
+        "unknown predicate field '$Field'"; return
+    }
+    if ($script:NRPredicateFields[$Field].Kind -ne 'regex') { return }
+    try { $null = Get-NRCompiledRegex -Pattern ([string]$Value) }
+    catch { "invalid regular expression for '$Field': $($_.Exception.Message)" }
+}
+function Test-NRPredicateSpec {
+    # Validation error strings; empty means valid.
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Match)
+    foreach ($field in $Match.Keys) {
+        Test-NRPredicateFieldSpec -Field $field -Value $Match[$field]
+    }
 }
 function Get-NRConditionResult {
-    # Per-condition verdicts, used by explain and by Test-NRPredicate.
-    # The predicate is assumed validated by Test-NRPredicateSpec.
+    # Per-condition verdicts for explain; predicate assumed validated.
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [hashtable] $Match
     )
     foreach ($field in $Match.Keys) {
+        if ($field -eq 'not') {
+            $nested = Test-NRPredicate -Rule $Rule -Match $Match[$field]
+            [pscustomobject]@{ Field = 'not'; Expected = $Match[$field]
+                Actual = $nested; Matched = -not $nested }
+            continue
+        }
         $spec = $script:NRPredicateFields[$field]
         $actual = $Rule[$spec.RuleKey]
         $expected = $Match[$field]
@@ -85,9 +88,13 @@ function Test-NRPredicate {
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [hashtable] $Match
     )
-    # Direct evaluation without verdict objects: capture runs this for
-    # every rule against every policy, and object creation dominated.
+    # Direct evaluation: capture runs this for every rule and policy.
     foreach ($field in $Match.Keys) {
+        if ($field -eq 'not') {
+            if (Test-NRPredicate -Rule $Rule -Match $Match[$field]) {
+                $false; return
+            } else { continue }
+        }
         $spec = $script:NRPredicateFields[$field]
         $matched = Test-NRCondition -Kind $spec.Kind `
             -Actual $Rule[$spec.RuleKey] -Expected $Match[$field]

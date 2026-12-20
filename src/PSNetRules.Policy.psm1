@@ -1,103 +1,133 @@
-# Classification policy: ordered match/disposition data (spec section 3).
-# The bundled defaults are referenced, never copied into the config
+# Classification policy: ordered match/class/disposition/anomaly data
+# (spec sections 2 and 3). default-policies.json is the canonical
+# default class/anomaly definition, referenced, never copied.
 Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Predicate.psm1') -DisableNameChecking
 $script:NRDispositions = @('ignore', 'deviation', 'manage', 'report')
 $script:NRBaselines = @('systemDefaults')
-function ConvertTo-NRPolicy {
-    # Boundary conversion from parsed JSON to the internal invariant shape:
-    # hashtable with id/match/disposition and optional baseline.
+function ConvertTo-NRMatch {
+    # Parsed JSON match object to hashtable; 'not' nests a match.
     [CmdletBinding()] [OutputType([hashtable])]
     param([Parameter(Mandatory)] [object] $InputObject)
     $match = @{}
-    foreach ($property in $InputObject.match.PSObject.Properties) {
-        $match[$property.Name] = $property.Value
+    foreach ($property in $InputObject.PSObject.Properties) {
+        $match[$property.Name] = if ($property.Name -eq 'not') {
+            ConvertTo-NRMatch -InputObject $property.Value
+        } else { $property.Value }
     }
-    $policy = @{
-        id          = [string]$InputObject.id
-        match       = $match
-        disposition = [string]$InputObject.disposition
-        baseline    = $null
-    }
-    if ($InputObject.PSObject.Properties['baseline']) {
-        $policy.baseline = [string]$InputObject.baseline
+    $match
+}
+function ConvertTo-NRPolicy {
+    # Boundary conversion from parsed JSON. Without class a policy only
+    # decides the disposition; class comes from a later class policy.
+    [CmdletBinding()] [OutputType([hashtable])]
+    param([Parameter(Mandatory)] [object] $InputObject)
+    $known = 'id', 'class', 'match', 'disposition', 'baseline', 'anomalies'
+    $policy = @{ id = [string]$InputObject.id; class = $null; baseline = $null
+        match = ConvertTo-NRMatch -InputObject $InputObject.match
+        disposition = [string]$InputObject.disposition; anomalies = @()
+        unknownKeys = @($InputObject.PSObject.Properties.Name |
+            Where-Object { $_ -notin $known }) }
+    foreach ($key in 'class', 'baseline') {
+        if ($InputObject.PSObject.Properties[$key]) {
+            $policy[$key] = [string]$InputObject.$key } }
+    if ($InputObject.PSObject.Properties['anomalies']) {
+        $policy.anomalies = @($InputObject.anomalies | ForEach-Object {
+                @{ name = [string]$_.name
+                    match = ConvertTo-NRMatch -InputObject $_.match } })
     }
     $policy
 }
 function Read-NRPolicyFile {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
     $parsed = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
-    $policies = foreach ($item in @($parsed.policies)) {
-        ConvertTo-NRPolicy -InputObject $item
-    }
     $disabled = @()
     if ($parsed.PSObject.Properties['disabledDefaultIds']) {
         $disabled = @($parsed.disabledDefaultIds)
     }
-    [pscustomobject]@{
-        Policies           = @($policies)
-        DisabledDefaultIds = $disabled
-    }
+    [pscustomobject]@{ DisabledDefaultIds = $disabled
+        Policies = @($parsed.policies | ForEach-Object {
+                ConvertTo-NRPolicy -InputObject $_ }) }
 }
 function Get-NRDefaultPolicy {
     [CmdletBinding()] param()
-    $path = Join-Path $PSScriptRoot 'default-policies.json'
-    (Read-NRPolicyFile -Path $path).Policies
-}
+    (Read-NRPolicyFile (Join-Path $PSScriptRoot 'default-policies.json')).Policies }
 function Merge-NRPolicy {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $UserPolicy,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $DefaultPolicy,
-        [AllowEmptyCollection()] [array] $DisabledDefaultId = @()
-    )
+        [AllowEmptyCollection()] [array] $DisabledDefaultId = @())
     $userIds = @($UserPolicy | ForEach-Object { $_.id })
-    $keptDefaults = foreach ($policy in $DefaultPolicy) {
-        if ($policy.id -notin $userIds -and $policy.id -notin $DisabledDefaultId) {
-            $policy
+    @($UserPolicy) + @($DefaultPolicy | Where-Object {
+            $_.id -notin $userIds -and $_.id -notin $DisabledDefaultId })
+}
+function Test-NRPolicyMatchSpec {
+    # Predicate errors for a policy/anomaly match. Class is policy
+    # output, not a match input; search etc. can still filter by it.
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Match)
+    if ($Match.ContainsKey('class')) { "'class' cannot be used in a policy match" }
+    if ($Match['not'] -is [hashtable]) {
+        Test-NRPolicyMatchSpec -Match $Match['not']
+    }
+    Test-NRPredicateSpec -Match $Match
+}
+function Test-NRPolicyItemError {
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Item)
+    foreach ($key in @($Item['unknownKeys'])) {
+        if ($key) { "policy '$($Item.id)': unknown key '$key'" }
+    }
+    if ($Item.disposition -notin $script:NRDispositions) {
+        "policy '$($Item.id)': unknown disposition '$($Item.disposition)'"
+    }
+    if ($Item.disposition -eq 'deviation' -and
+        $Item.baseline -notin $script:NRBaselines) {
+        "policy '$($Item.id)': unsupported baseline '$($Item.baseline)'"
+    }
+    if ($null -ne $Item['class'] -and -not $Item['class']) {
+        "policy '$($Item.id)': class must not be empty"
+    }
+    foreach ($specError in Test-NRPolicyMatchSpec -Match $Item.match) {
+        "policy '$($Item.id)': $specError"
+    }
+    Test-NRPolicyAnomalyError -Item $Item
+}
+function Test-NRPolicyAnomalyError {
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Item)
+    $names = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($anomaly in @($Item['anomalies'])) {
+        if (-not $anomaly) { continue }
+        if (-not $Item['class']) { "policy '$($Item.id)': anomalies need a class" }
+        if (-not $anomaly.name -or -not $names.Add($anomaly.name)) {
+            "policy '$($Item.id)': anomaly names must be unique and non-empty"
+        }
+        foreach ($specError in Test-NRPolicyMatchSpec -Match $anomaly.match) {
+            "policy '$($Item.id)' anomaly '$($anomaly.name)': $specError"
         }
     }
-    @($UserPolicy) + @($keptDefaults)
 }
 function Test-NRPolicySet {
-    # Returns validation error strings; empty means valid. Covers unknown
-    # predicate fields, invalid regexes, duplicate ids, unknown dispositions
-    # and baselines, and disabled ids that name no default.
+    # Validation errors; empty means valid: duplicate ids, per-item
+    # shape, disabled ids naming no default.
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
         [AllowEmptyCollection()] [array] $DefaultPolicy = @(),
-        [AllowEmptyCollection()] [array] $DisabledDefaultId = @()
-    )
-    $errors = [System.Collections.Generic.List[string]]::new()
+        [AllowEmptyCollection()] [array] $DisabledDefaultId = @())
     $seenIds = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($item in $Policy) {
-        if (-not $seenIds.Add($item.id)) {
-            $errors.Add("duplicate policy id '$($item.id)'")
-        }
-        if ($item.disposition -notin $script:NRDispositions) {
-            $errors.Add("policy '$($item.id)': unknown disposition '$($item.disposition)'")
-        }
-        if ($item.disposition -eq 'deviation' -and $item.baseline -notin $script:NRBaselines) {
-            $errors.Add("policy '$($item.id)': unsupported baseline '$($item.baseline)'")
-        }
-        foreach ($specError in Test-NRPredicateSpec -Match $item.match) {
-            $errors.Add("policy '$($item.id)': $specError")
-        }
+        if (-not $seenIds.Add($item.id)) { "duplicate policy id '$($item.id)'" }
+        Test-NRPolicyItemError -Item $item
     }
     $defaultIds = @($DefaultPolicy | ForEach-Object { $_.id })
     foreach ($disabledId in $DisabledDefaultId) {
         if ($disabledId -notin $defaultIds) {
-            $errors.Add("disabledDefaultIds names unknown default policy '$disabledId'")
+            "disabledDefaultIds names unknown default policy '$disabledId'"
         }
     }
-    $errors.ToArray()
 }
 function Test-NRConditionImplied {
-    # Whether matching the later condition guarantees matching the
-    # earlier one, for the cases decidable without a regex solver:
-    # identical values, a universal earlier regex, an earlier literal
-    # regex contained in the later pattern, and anchored literal
-    # prefixes. Anything else is treated as not implied, so the
-    # warning never claims unreachability it cannot prove.
+    # Whether the later condition guarantees the earlier one, where
+    # decidable without a regex solver. Else not implied: the warning
+    # never claims unreachability it cannot prove.
     [CmdletBinding()] [OutputType([bool])]
     param([Parameter(Mandatory)] [string] $Field,
         [AllowNull()] [object] $Earlier, [AllowNull()] [object] $Later)
@@ -111,9 +141,8 @@ function Test-NRConditionImplied {
     $false
 }
 function Get-NRPolicyShadow {
-    # How an earlier policy relates to a later one: 'shadow' when it
-    # always wins, the boolean field name when it covers one side of a
-    # split the later policy leaves open, or $null.
+    # 'shadow' when the earlier policy always wins, the boolean field
+    # name when it covers one side of a split, or $null.
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Earlier,
         [Parameter(Mandatory)] [hashtable] $Later)
     $splitField = $null
@@ -127,64 +156,83 @@ function Get-NRPolicyShadow {
     }
     if ($splitField) { $splitField } else { 'shadow' }
 }
+function Test-NRBooleanCovered {
+    [CmdletBinding()] [OutputType([bool])]
+    param([hashtable] $Covered, [string] $Field)
+    [bool]($Covered["$Field=True"] -and $Covered["$Field=False"])
+}
 function Get-NRUnreachablePolicy {
-    # A policy is unreachable when an earlier policy always wins over
-    # it, or when two earlier policies split a boolean field both ways
-    # with otherwise-implied conditions, covering every later match.
-    [CmdletBinding()]
-    [OutputType([array])]
+    # Unreachable when an earlier policy always wins, or two split a
+    # boolean both ways. A disposition-only policy cannot shadow a
+    # later class policy: the class is still decided there.
+    [CmdletBinding()] [OutputType([array])]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy)
     $unreachable = [System.Collections.Generic.List[string]]::new()
     for ($later = 1; $later -lt $Policy.Count; $later++) {
         $coveredBoolean = @{}
         for ($earlier = 0; $earlier -lt $later; $earlier++) {
-            $shadow = Get-NRPolicyShadow -Earlier $Policy[$earlier] -Later $Policy[$later]
+            if ($Policy[$later]['class'] -and
+                -not $Policy[$earlier]['class']) { continue }
+            $shadow = Get-NRPolicyShadow -Earlier $Policy[$earlier] `
+                -Later $Policy[$later]
             if ($shadow -eq 'shadow') { $unreachable.Add($Policy[$later].id) }
             elseif ($shadow) {
                 $coveredBoolean["$shadow=$($Policy[$earlier].match[$shadow])"] = $true
-                if ($coveredBoolean["$shadow=True"] -and
-                    $coveredBoolean["$shadow=False"]) {
-                    $unreachable.Add($Policy[$later].id)
-                }
+                if (Test-NRBooleanCovered $coveredBoolean $shadow) {
+                    $unreachable.Add($Policy[$later].id) }
             }
         }
     }
     @($unreachable | Select-Object -Unique)
 }
+function Get-NRPolicyAnomaly {
+    [CmdletBinding()] param([AllowNull()] [hashtable] $Item,
+        [Parameter(Mandatory)] [hashtable] $Rule)
+    if (-not $Item) { return }
+    @($Item['anomalies']) | Where-Object {
+        $_ -and (Test-NRPredicate -Rule $Rule -Match $_.match)
+    } | ForEach-Object { $_.name }
+}
 function Get-NRDisposition {
-    # First matching policy wins; no match means report. The result carries
-    # per-policy verdicts up to the match so explain can show its work.
+    # First match: disposition. First class-bearing match: class and
+    # anomalies. No match: report/residual. Verdicts carried for explain.
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
-        [switch] $Explain
-    )
+        [switch] $Explain)
     $evaluated = [System.Collections.Generic.List[object]]::new()
+    $dispositionItem = $null; $classItem = $null
     foreach ($item in $Policy) {
         $matched = Test-NRPredicate -Rule $Rule -Match $item.match
         if ($Explain) {
-            $evaluated.Add([pscustomobject]@{
-                    PolicyId   = $item.id
-                    Matched    = $matched
-                    Conditions = @(Get-NRConditionResult -Rule $Rule -Match $item.match)
-                })
+            $evaluated.Add([pscustomobject]@{ PolicyId = $item.id
+                    Matched = $matched; Conditions = @(
+                        Get-NRConditionResult -Rule $Rule -Match $item.match) })
         }
-        if ($matched) {
-            [pscustomobject]@{
-                PolicyId    = $item.id
-                Disposition = $item.disposition
-                Baseline    = $item.baseline
-                Evaluated   = $evaluated.ToArray()
-            }
-            return
-        }
+        if ($matched -and -not $dispositionItem) { $dispositionItem = $item }
+        if ($matched -and -not $classItem -and $item['class']) {
+            $classItem = $item }
+        if ($dispositionItem -and $classItem) { break }
     }
-    [pscustomobject]@{
-        PolicyId    = $null
-        Disposition = 'report'
-        Baseline    = $null
-        Evaluated   = $evaluated.ToArray()
-    }
+    New-NRDispositionResult $dispositionItem $classItem $Rule $evaluated
 }
-Export-ModuleMember -Function Read-NRPolicyFile, Get-NRDefaultPolicy, Merge-NRPolicy,
-    Test-NRPolicySet, Get-NRUnreachablePolicy, Get-NRDisposition
+function New-NRDispositionResult {
+    [CmdletBinding()] param([AllowNull()] [hashtable] $DispositionItem,
+        [AllowNull()] [hashtable] $ClassItem,
+        [Parameter(Mandatory)] [hashtable] $Rule,
+        [Parameter(Mandatory)] [object] $Evaluated)
+    $result = [pscustomobject]@{ PolicyId = $null; Disposition = 'report'
+        Baseline = $null; Class = 'residual'; ClassPolicyId = $null
+        Anomalies = @(Get-NRPolicyAnomaly -Item $ClassItem -Rule $Rule)
+        Evaluated = $Evaluated.ToArray() }
+    if ($DispositionItem) {
+        $result.PolicyId = $DispositionItem.id
+        $result.Disposition = $DispositionItem.disposition
+        $result.Baseline = $DispositionItem.baseline }
+    if ($ClassItem) {
+        $result.Class = $ClassItem['class']
+        $result.ClassPolicyId = $ClassItem.id }
+    $result
+}
+Export-ModuleMember -Function Read-NRPolicyFile, Get-NRDefaultPolicy,
+    Merge-NRPolicy, Test-NRPolicySet, Get-NRUnreachablePolicy, Get-NRDisposition

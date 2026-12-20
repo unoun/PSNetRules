@@ -5,6 +5,8 @@ BeforeAll {
         owner = 'S-1-5-18'; program = 'Any'; displayName = 'Foo'
         packageFamily = 'Microsoft.Foo_abcdefghijklm'
         inSystemDefaults = $false; hasPackage = $true; enabled = $true
+        hasPackageFamily = $true; localPort = 'Any'
+        interfaceAlias = 'Wi-Fi'; service = 'Any'
         direction = 'Outbound'; action = 'Allow'; class = 'capability'
         protocol = 'Any'; profile = 'Any'
     }
@@ -21,6 +23,16 @@ Describe 'Test-NRPredicateSpec' {
     }
     It 'does not compile non-regex condition values' {
         @(Test-NRPredicateSpec -Match @{ direction = '([' }).Count | Should-Be 0
+    }
+    It 'validates negation' {
+        @(Test-NRPredicateSpec -Match @{ not = @{ action = 'Block' } }).Count |
+            Should-Be 0
+        Test-NRPredicateSpec -Match @{ not = 'Block' } |
+            Should-BeCollection @("'not' needs a nested match object")
+        Test-NRPredicateSpec -Match @{ not = @{ nonsense = 1 } } |
+            Should-BeCollection @("unknown predicate field 'nonsense'")
+        Test-NRPredicateSpec -Match @{ not = @{ nameRegex = '([' } } |
+            Should-BeLikeString "*invalid regular expression for 'nameRegex'*"
     }
     It 'reports invalid regular expressions' {
         $errors = @(Test-NRPredicateSpec -Match @{ nameRegex = '([' })
@@ -50,6 +62,10 @@ Describe 'Test-NRPredicate' {
         Test-NRPredicate -Rule $script:rule -Match @{ inSystemDefaults = $true } |
             Should-BeFalse
         Test-NRPredicate -Rule $script:rule -Match @{ hasPackage = $true } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ hasPackageFamily = $true } |
+            Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ hasPackageFamily = $false } |
+            Should-BeFalse
         Test-NRPredicate -Rule $script:rule -Match @{ enabled = $true } | Should-BeTrue
         Test-NRPredicate -Rule $script:rule -Match @{ enabled = $false } | Should-BeFalse
     }
@@ -60,6 +76,30 @@ Describe 'Test-NRPredicate' {
         Test-NRPredicate -Rule $script:rule -Match @{ class = 'capability' } | Should-BeTrue
         Test-NRPredicate -Rule $script:rule -Match @{ protocol = 'Any' } | Should-BeTrue
         Test-NRPredicate -Rule $script:rule -Match @{ profile = 'Any' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ localPort = 'Any' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ localPort = '443' } | Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{ localPortRegex = '^(?!Any$).+$' } |
+            Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{ interfaceAlias = 'Wi-Fi' } |
+            Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ service = 'Any' } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ service = 'TermService' } |
+            Should-BeFalse
+    }
+    It 'negates a nested match' {
+        Test-NRPredicate -Rule $script:rule -Match @{ not = @{ action = 'Block' } } |
+            Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{ not = @{ action = 'Allow' } } |
+            Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{
+            direction = 'Outbound'; not = @{ action = 'Block' }
+        } | Should-BeTrue
+        Test-NRPredicate -Rule $script:rule -Match @{
+            direction = 'Outbound'; not = @{ action = 'Allow'; enabled = $true }
+        } | Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{
+            not = @{ not = @{ action = 'Allow' } }
+        } | Should-BeTrue
     }
     It 'combines conditions with AND' {
         $match = @{ nameRegex = 'Foo'; direction = 'Outbound' }
@@ -88,5 +128,18 @@ Describe 'Get-NRConditionResult' {
         $byField['nameRegex'].Expected | Should-Be 'Foo'
         $byField['direction'].Matched | Should-BeFalse
         $byField['direction'].Actual | Should-Be 'Outbound'
+    }
+}
+
+Describe 'Get-NRConditionResult negation' {
+    It 'reports the negation verdict' {
+        $results = @(Get-NRConditionResult -Rule $script:rule -Match @{
+                not = @{ action = 'Block' }
+            })
+        $results.Count | Should-Be 1
+        $results[0].Field | Should-Be 'not'
+        $results[0].Actual | Should-BeFalse
+        $results[0].Matched | Should-BeTrue
+        $results[0].Expected['action'] | Should-Be 'Block'
     }
 }

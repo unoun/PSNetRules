@@ -1,34 +1,96 @@
 {
   "policies": [
     {
-      "baseline": "systemDefaults",
-      "disposition": "deviation",
       "id": "inbox",
+      "class": "inbox",
       "match": {
         "inSystemDefaults": true
-      }
+      },
+      "disposition": "deviation",
+      "baseline": "systemDefaults"
     },
     {
-      "disposition": "ignore",
       "id": "capability",
+      "class": "capability",
       "match": {
-        "nameRegex": "-(In|Out)-Allow-(AllCapabilities|ServerCapability)$"
-      }
+        "nameRegex": "-(In|Out)-Allow-(AllCapabilities|ServerCapability)$",
+        "hasPackageFamily": true
+      },
+      "disposition": "ignore",
+      "anomalies": [
+        {
+          "name": "absolute-program",
+          "match": {
+            "programRegex": "^[A-Za-z]:\\\\"
+          }
+        },
+        {
+          "name": "block-action",
+          "match": {
+            "action": "Block"
+          }
+        },
+        {
+          "name": "specific-port",
+          "match": {
+            "localPortRegex": "^(?!Any$).+$"
+          }
+        },
+        {
+          "name": "unexpected-owner",
+          "match": {
+            "not": {
+              "ownerRegex": "^(S-1-5-18|S-1-5-21-(\\d+-){3}\\d+|S-1-12-1-(\\d+-)+\\d+)$"
+            }
+          }
+        }
+      ]
     },
     {
-      "disposition": "ignore",
       "id": "guid-package",
+      "class": "guid-package",
       "match": {
-        "hasPackage": true,
-        "nameRegex": "^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$"
-      }
+        "nameRegex": "^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$",
+        "hasPackage": true
+      },
+      "disposition": "ignore",
+      "anomalies": [
+        {
+          "name": "program-not-any",
+          "match": {
+            "not": {
+              "programRegex": "^Any$"
+            }
+          }
+        }
+      ]
     },
     {
-      "disposition": "ignore",
+      "id": "guid-program",
+      "class": "guid-program",
+      "match": {
+        "nameRegex": "^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$",
+        "programRegex": "^[A-Za-z]:\\\\"
+      },
+      "disposition": "report"
+    },
+    {
       "id": "hns",
+      "class": "hns",
       "match": {
         "nameRegex": "^HNS Container Networking"
-      }
+      },
+      "disposition": "ignore",
+      "anomalies": [
+        {
+          "name": "no-interface",
+          "match": {
+            "interfaceAlias": "Any",
+            "programRegex": "^Any$",
+            "service": "Any"
+          }
+        }
+      ]
     }
   ]
 }

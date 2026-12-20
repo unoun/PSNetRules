@@ -63,7 +63,8 @@ Describe 'Get-NRExplain' {
     It 'explains a captured rule' {
         $rule = New-Rule @{ name = 'App-Out-Allow-AllCapabilities'
             class = 'capability'; program = 'C:\evil.exe'; localPort = '4444'
-            owner = 'S-1-5-18'; packageFamily = 'Contoso.App_abcdefghijklm' }
+            owner = 'S-1-5-18'; packageFamily = 'Contoso.App_abcdefghijklm'
+            hasPackageFamily = $true }
         $snapshot = @{ rules = @($rule) }
         $summary = [pscustomobject]@{ Templates = @{
                 $rule.templateKey = [pscustomobject]@{
@@ -132,7 +133,7 @@ Describe 'Get-NRPolicyDryRun' {
                 (New-Rule)
                 (New-Rule @{ name = 'App-Out-Allow-AllCapabilities'
                         class = 'capability'; disposition = 'ignore'
-                        policyId = 'capability' })
+                        policyId = 'capability'; hasPackageFamily = $true })
             ) }
         $changed = @(Get-NRPolicyDryRun -Snapshot $snapshot -Policy $script:policies)
         $changed.Count | Should-Be 0

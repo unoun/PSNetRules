@@ -115,6 +115,7 @@ Describe 'Get-NRGarbage package signals' {
             service = 'Any'; fields = [ordered]@{ Enabled = 'True' }
         }
         $record = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $false
+        $record.class = 'capability'; $record.templateKey = 'capability|Outbound|calculator'
         $record.packageFamily |
             Should-Be 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
         $packages = @(@{ name = 'Microsoft.WindowsCalculator'
@@ -137,7 +138,10 @@ Describe 'Get-NRGarbage package signals' {
                 service = 'Any'
                 fields = [ordered]@{ Enabled = 'True'; Owner = $owner }
             }
-            ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $false
+            $converted = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $false
+            $converted.class = 'capability'
+            $converted.templateKey = "capability|Outbound|$($converted.ownerKind)"
+            $converted
         }
         $records[0].templateKey | Should-NotBe $records[1].templateKey
         $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abcdefghijklm'

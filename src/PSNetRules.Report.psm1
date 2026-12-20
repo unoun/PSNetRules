@@ -1,9 +1,24 @@
 # Report generation (spec sections 5, 11, 14): attention items shown
 # individually, everything else as summary counts. Each attention item
 Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Classify.psm1') -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Template.psm1') -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking
+function Get-NRSeverity {
+    # Report tiers: attention (individual), summary (counts), none (silent).
+    [CmdletBinding()] [OutputType([string])]
+    param([Parameter(Mandatory)] [hashtable] $Rule,
+        [Parameter(Mandatory)] [string] $Disposition,
+        [Parameter(Mandatory)] [bool] $Declared,
+        [Parameter(Mandatory)] [bool] $IsNew)
+    if ($Declared) { 'none'; return }
+    if ($Disposition -eq 'ignore') { 'summary'; return }
+    # Only an enabled Allow opens anything.
+    $opens = $Rule['enabled'] -and $Rule['action'] -eq 'Allow' -and
+        $Rule['direction'] -eq 'Inbound'
+    if ($opens -and ($IsNew -or ($Rule['program'] -eq 'Any' -and
+                $Rule['localPort'] -ne 'Any'))) { 'attention'; return }
+    'summary'
+}
 function Get-NRAttentionItem {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [string] $Kind,
@@ -343,4 +358,4 @@ function Format-NRReport {
     }
     $lines -join "`n"
 }
-Export-ModuleMember -Function Get-NRReport, Format-NRReport
+Export-ModuleMember -Function Get-NRSeverity, Get-NRReport, Format-NRReport

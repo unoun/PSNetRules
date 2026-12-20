@@ -128,10 +128,11 @@ function Invoke-NRPolicyCommand {
             -Policy $Ctx.State.Policy)
     $lines = foreach ($item in $changed) {
         "$($item.Name): $($item.FromDisposition) ($($item.FromPolicy)) -> " +
-            "$($item.ToDisposition) ($($item.ToPolicy))" }
+            "$($item.ToDisposition) ($($item.ToPolicy)); " +
+            "class $($item.Class) -> $($item.ToClass)" }
     New-NRResult 0 $(if ($Ctx.Options.Json) {
             $changed | ConvertTo-Json -Depth $script:NRJsonDepth }
-        elseif ($lines) { $lines -join "`n" } else { 'No disposition changes.' })
+        elseif ($lines) { $lines -join "`n" } else { 'No disposition or class changes.' })
 }
 function Invoke-NRSearchCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)

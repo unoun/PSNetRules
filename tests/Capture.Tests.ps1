@@ -73,11 +73,15 @@ Describe 'Get-NRHash and Get-NRPackageFamily' {
 }
 
 Describe 'ConvertTo-NRRuleRecord' {
-    It 'classifies and builds a template key' {
+    It 'normalizes a raw rule; class waits for policy evaluation' {
         $record = ConvertTo-NRRuleRecord -Raw (New-RawRule) -InSystemDefaults $true
-        $record.class | Should-Be 'inbox'
-        $record.templateKey | Should-MatchString '^inbox\|Inbound\|Allow\|TCP\|3389\|'
+        $record.class | Should-Be 'residual'
+        $record.templateKey | Should-BeNull
+        $record.hasPackageFamily | Should-BeFalse
         $record.fieldsHash.Length | Should-Be 64
+        $withFamily = ConvertTo-NRRuleRecord -InSystemDefaults $false -Raw (New-RawRule @{
+                packageFamilyName = 'Contoso.App_abcdefghijklm' })
+        $withFamily.hasPackageFamily | Should-BeTrue
     }
 }
 

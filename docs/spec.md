@@ -19,33 +19,35 @@
 
 ## 2. ルールの分類
 
-capture した Firewall ルールは、述語によって次のクラスに分類する。
+capture した Firewall ルールは、分類ポリシー（3節）の述語によってクラスに分類する。デフォルトのクラス定義の正本は同梱の `src/default-policies.json` であり、下表はその要約である。表とデフォルトポリシーのクラス・異常定義が一致することはテストで固定する。
 
 | クラス | 述語 |
 | --- | --- |
 | inbox | SystemDefaults に同名ルールが存在する |
-| capability | Name が `-In-Allow-AllCapabilities` / `-Out-Allow-AllCapabilities` / `-In-Allow-ServerCapability` / `-Out-Allow-ServerCapability` で終わる |
-| GUID+Package | Name が GUID 形式で、Package SID がある |
-| GUID+Program | Name が GUID 形式で、Program が絶対パス |
-| HNS | Name が `HNS Container Networking` で始まる |
+| capability | Name が `-In-Allow-AllCapabilities` / `-Out-Allow-AllCapabilities` / `-In-Allow-ServerCapability` / `-Out-Allow-ServerCapability` で終わり、かつ `PackageFamilyName` が入っている |
+| guid-package | Name が GUID 形式で、Package SID がある |
+| guid-program | Name が GUID 形式で、Program が絶対パス |
+| hns | Name が `HNS Container Networking` で始まる |
 | residual | 上記のいずれにも当たらない（例: MSI Center） |
 
-- これは生成元の証明ではなく、述語による切り分けである。将来 OS が新形式を出したらresidualに落ちる。
-- capability 系の `packageFamily` は、Name の先頭部分から切り出さず、Rule 本体の `PackageFamilyName` プロパティから取る。Name は識別子であり照合条件ではない。`PackageFamilyName` が空または null の場合は `packageFamily` も空とし、Name から補わない。GUID+Package 系の `packageFamily` は従来どおり Group のリソース参照から取るパッケージ名である。
-- residualクラスは無視しない。GUID+Program 系もデフォルトでは無視しない。
+- これは生成元の証明ではなく、述語による切り分けである。将来 OS が新形式を出したら residual に落ちる。
+- capability クラスは名前の形式と `PackageFamilyName` の両方が要る。片方だけのルール（名前だけ capability 形式で `PackageFamilyName` が空、または `PackageFamilyName` だけあって名前が違うもの）は capability クラスではなく、他の述語に当たらなければ residual になる。異常としてではなく、通常のルールとして報告対象になる。
+- capability 系の `packageFamily` は、Name の先頭部分から切り出さず、Rule 本体の `PackageFamilyName` プロパティから取る。Name は識別子であり照合条件ではない。`PackageFamilyName` が空または null の場合は `packageFamily` も空とし、Name から補わない。guid-package 系の `packageFamily` は Group のリソース参照から取るパッケージ名である。
+- residual クラスは無視しない。guid-program 系もデフォルトでは無視しない。
 
 ## 3. 分類ポリシー
 
-分類と処分は設定データ（ポリシー）で決め、実装にパターンを埋め込まない。
+分類・異常判定・処分は設定データ（ポリシー）で決め、実装にパターンを埋め込まない。
 
-- ポリシーは順序付きリストで、各項目は「マッチ条件」と「処分」の組である。先に当たったものが勝つ。
-- マッチ条件はフィールド単位の AND とする。対象は Name・Group・Owner・Program・DisplayName・PackageFamily（`packageFamilyRegex`）の正規表現、Package の有無、SystemDefaults 所属、Enabled の真偽、Direction・Action・クラス・Protocol・Profile の等値である。
-- 処分の語彙は `ignore` / `deviation` / `manage` / `report` とし、その意味論だけをエンジンに持つ。どのルールにどの処分を当てるかはデータで決める。
-- デフォルトポリシーは同梱の設定ファイルとして配る。capability 系・GUID+Package 系・HNS を `ignore` とするのはデフォルトポリシーであり、コードではない。ユーザーポリシーを前に置くことで上書きでき、デフォルトポリシー自体を無効化もできる。
-- inbox 系のデフォルトは `deviation` 処分で、基準線は SystemDefaults とする。
+- ポリシーは順序付きリストで、各項目は `id`・`class`（任意）・`match`（マッチ条件）・`disposition`（処分）・`anomalies`（任意）・`baseline`（任意）を持つ。処分は最初に当たった項目で決まる。クラスと異常判定は、最初に当たった `class` を持つ項目で決まる。`class` のない項目は処分だけを上書きし、クラスは後続の当たった項目から取るので、処分の上書きで identity（テンプレートキー）は変わらない。どの項目にも当たらなければ処分は `report`、`class` を持つ項目に当たらなければクラスは `residual` とする。
+- マッチ条件はフィールド単位の AND とする。対象は Name・Group・Owner・Program・DisplayName・PackageFamily・LocalPort の正規表現（`nameRegex` 等）、Package・PackageFamilyName の有無（`hasPackage`・`hasPackageFamily`）、SystemDefaults 所属、Enabled の真偽、Direction・Action・Protocol・Profile・LocalPort・InterfaceAlias・Service の等値である。`not` キーにマッチ条件を入れ子にすると、その否定になる。クラスはポリシー評価の出力なので、ポリシーのマッチ条件には使えない（検証エラー）。capture 済みルールの絞り込み（search・backup・garbage の `-Match`）では `class` の等値が使える。
+- 処分の語彙は `ignore` / `deviation` / `manage` / `report` とし、その意味論だけをエンジンに持つ。どのルールにどのクラス・処分・異常判定を当てるかはデータで決める。
+- デフォルトポリシーは同梱の設定ファイル `src/default-policies.json` として配り、デフォルトのクラス定義と異常定義の正本とする。capability・guid-package・hns を `ignore` とするのはデフォルトポリシーであり、コードではない。ユーザーポリシーを前に置くことで上書きでき、デフォルトポリシー自体を ID で無効化もできる。同じ ID のユーザーポリシーはデフォルト項目全体（クラス・異常判定を含む）を置き換える。
+- inbox のデフォルトは `deviation` 処分で、基準線は SystemDefaults とする。
 
 ```json
 { "id": "inbox",
+  "class": "inbox",
   "match": { "inSystemDefaults": true },
   "disposition": "deviation",
   "baseline": "systemDefaults" }
@@ -56,24 +58,31 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 
 ### 3.1 ポリシーの安全性と説明可能性
 
-- 検証時に正規表現をコンパイルし、無効な正規表現はエラー位置を示す。未知のフィールド名、重複したポリシー ID は検証エラーとする。
-- 到達不能なポリシー（前のポリシーに常に先を越されるもの）は警告する。検出は、条件の部分集合、全体にマッチする正規表現、リテラルな正規表現の包含、真偽フィールドの両値による被覆までとし、証明できないものは警告しない。
+- 検証時に正規表現をコンパイルし、無効な正規表現はエラー位置を示す。未知のポリシー項目キー、未知の述語フィールド名、重複したポリシー ID、空の `class`、`class` のない項目の `anomalies`、重複・空の異常名、ポリシーのマッチ条件への `class` 使用は検証エラーとする。
+- 到達不能なポリシー（前のポリシーに常に先を越されるもの）は警告する。処分だけの項目は、後続の `class` を持つ項目のクラス判定を妨げないので、その項目を到達不能とはしない。検出は、条件の部分集合、全体にマッチする正規表現、リテラルな正規表現の包含、真偽フィールドの両値による被覆までとし、証明できないものは警告しない。
 - 正規表現マッチにはタイムアウトを付け、壊滅的バックトラッキングで固まらないようにする。
 - あるルールについて、どのポリシーに当たり、各条件がどう判定され、どの処分になり、異常チェックで何が引っかかったかを説明できること（explain 相当）。
-- ポリシー変更の dry-run として、最新 capture に適用した場合に処分が変わるルールの一覧を事前に表示できること。
+- ポリシー変更の dry-run として、最新 capture に適用した場合に処分またはクラスが変わるルールの一覧を事前に表示できること。
 
 ### 3.2 ignore 対象の異常検出
 
 `ignore` は「通常報告から外す」ことであって「見ない」ことではない。
-名前のパターンは誰でも名乗れるため、ignore 対象クラスでも、そのクラスらしくない属性は異常として報告する。
+名前のパターンは誰でも名乗れるため、ignore 対象クラスでも、そのクラスらしくない属性は異常として報告する。異常判定はクラスを決めたポリシー項目の `anomalies`（名前とマッチ条件の組）で表し、実装に埋め込まない。デフォルトの異常定義は次のとおりで、正本は `src/default-policies.json` である。
 
-- 例: capability 形式の名前なのに Program に絶対パスがある、Action が Block である、特定ポートだけ開いている、Owner が想定外である、`PackageFamilyName` が空である（`missing-package-family`）。capability 形式で想定する Owner は SYSTEM（S-1-5-18）またはユーザー SID（S-1-5-21-…、S-1-12-1-…）とし、それ以外（Owner なし、Everyone、LocalService、パッケージ SID 等）は異常として報告する。
+| クラス | 異常 | 条件 |
+| --- | --- | --- |
+| capability | `absolute-program` | Program に絶対パスがある |
+| capability | `block-action` | Action が Block である |
+| capability | `specific-port` | LocalPort が特定ポートである |
+| capability | `unexpected-owner` | Owner が SYSTEM（S-1-5-18）でもユーザー SID（S-1-5-21-…、S-1-12-1-…）でもない |
+| guid-package | `program-not-any` | Program が Any でない |
+| hns | `no-interface` | InterfaceAlias・Program・Service のいずれでも絞られていない |
 
 ## 4. identity（テンプレートキー）
 
 ルールの同一性は Name ではなくテンプレートキーで判断する。
 テンプレートキーは、クラス、Direction、Action、Protocol、ポート、RemoteAddress の範囲区分、Profile 集合、Owner 区分、対象の正規化形から構成する。
-対象は GUID+Program 系では Program パス、Package 系ではパッケージファミリー名である。
+対象は guid-program では Program パス、パッケージ系ではパッケージファミリー名である。
 
 - パス正規化は、純粋なバージョン番号だけのセグメント（例: `158.0.4370.61`）と、WindowsApps のパッケージフルネーム部分だけを `*` に置換する。それ以外は触らない。`Office16` のような数字混じりのセグメントは置換しない。
 - 大文字小文字は同一視する。環境変数は展開形に寄せる。
@@ -155,13 +164,13 @@ first-seen / last-seen、出現・消失は記録から導出する。
 
 クラスごとの信号:
 
-- capability 系: `PackageFamilyName` のパッケージファミリーがインストールされていない（発行者サフィックス付きの値だけを対象とする。サフィックスのない値と、空の `PackageFamilyName` は、由来不明として低確信度で報告し、宣言ファイルに宣言があれば報告しない）、Owner のユーザー SID が存在しない、Group 内のバージョンがインストール済みバージョンと違う、同一ファミリー・方向・Owner 区分の重複
-- GUID+Package 系: リソース参照のパッケージ名・バージョンがインストール済みに無い／古い、完全重複（名前以外全フィールド一致。WSA の Inbound / Outbound 各ペアが該当）
-- HNS: 名前内のネットワーク GUID や InterfaceAlias が現存しない。InterfaceAlias が複数値の場合は各値を個別に確認し、1つでも現存すれば（Any を含む場合も）現存と判定し、全て現存しない場合だけ候補にする
-- inbox 系: 未宣言の逸脱（`inbox-deviation`）、対応サービスが無い（`service-missing`）。削除推奨はせず報告のみとする。これらの信号は `garbage` の候補一覧（テキスト・`-Json`）には出るが、削除コマンドを持たないため `garbage -Commands` の削除コマンド列には含まれない
-- GUID+Program 系・residual: Program 実体が無い、同一テンプレートの旧バージョン、完全重複。Program=Any でポートだけ開いているものはゴミではなく要確認とする
+- capability: `PackageFamilyName` のパッケージファミリーがインストールされていない（発行者サフィックス付きの値だけを対象とする。サフィックスのない値は、由来不明として低確信度で報告し、宣言ファイルに宣言があれば報告しない）、Owner のユーザー SID が存在しない、Group 内のバージョンがインストール済みバージョンと違う、同一ファミリー・方向・Owner 区分の重複
+- guid-package: リソース参照のパッケージ名・バージョンがインストール済みに無い／古い、完全重複（名前以外全フィールド一致。WSA の Inbound / Outbound 各ペアが該当）
+- hns: 名前内のネットワーク GUID や InterfaceAlias が現存しない。InterfaceAlias が複数値の場合は各値を個別に確認し、1つでも現存すれば（Any を含む場合も）現存と判定し、全て現存しない場合だけ候補にする
+- inbox: 未宣言の逸脱（`inbox-deviation`）、対応サービスが無い（`service-missing`）。削除推奨はせず報告のみとする。これらの信号は `garbage` の候補一覧（テキスト・`-Json`）には出るが、削除コマンドを持たないため `garbage -Commands` の削除コマンド列には含まれない
+- guid-program・residual: Program 実体が無い、同一テンプレートの旧バージョン、完全重複。Program=Any でポートだけ開いているものはゴミではなく要確認とする
 
-重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name の違いは重複を妨げない。Owner は照合条件なので、Owner が違えば条件が違い重複ではない。ただしテンプレートキーは Owner 区分までしか見ないため、同一テンプレートの複数インスタンスは重複候補として報告するにとどめ、完全一致の証明とはしない。capability 形式（`PackageFamilyName` で絞り込む）と GUID+Package 形式（Package SID で絞り込む）は定義が異なるため、重複とはみなさない。
+重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name の違いは重複を妨げない。Owner は照合条件なので、Owner が違えば条件が違い重複ではない。ただしテンプレートキーは Owner 区分までしか見ないため、同一テンプレートの複数インスタンスは重複候補として報告するにとどめ、完全一致の証明とはしない。capability 形式（`PackageFamilyName` で絞り込む）と guid-package 形式（Package SID で絞り込む）は定義が異なるため、重複とはみなさない。
 同一テンプレートの複数インスタンスでは、バージョンで新旧が決まる場合だけ最新を示す。バージョンがない場合は新旧を断定せず、重複相手の名前と Group（あれば）を併記する。
 
 ファミリーの存在確認にはパッケージ一覧の capture が要る。全ユーザー分の取得（`Get-AppxPackage -AllUsers`）には管理者権限が要る。
@@ -171,8 +180,8 @@ AppContainer Mappings の Moniker は、`package-family-missing` と `capability
 
 ## 11. 報告の重大度
 
-- **要確認**（個別表示）: residual・GUID+Program 系の新規 Inbound Allow、未宣言の inbox 逸脱、ignore 対象クラスの異常属性、宣言した逸脱が戻された、Program=Any で特定ポートの Inbound（未宣言のもの）
-- **要約表示**（件数と代表例）: Outbound の新規テンプレート件数、capability 系の件数の前回 capture からの増減、SystemDefaults ベースライン自体の変更（前回 capture のベースラインハッシュとの比較）。前回 capture がなければ増減・変更は主張しない
+- **要確認**（個別表示）: residual・guid-program の新規 Inbound Allow、未宣言の inbox 逸脱、ignore 対象クラスの異常属性、宣言した逸脱が戻された、Program=Any で特定ポートの Inbound（未宣言のもの）
+- **要約表示**（件数と代表例）: Outbound の新規テンプレート件数、capability の件数の前回 capture からの増減、SystemDefaults ベースライン自体の変更（前回 capture のベースラインハッシュとの比較）。前回 capture がなければ増減・変更は主張しない
 - **別レポート**: ゴミ候補。diff に混ぜず、掃除したいときに見る
 
 ## 12. バックアップ
@@ -228,9 +237,9 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 - `garbage [-ConfigDir <path>] [-Match <述語>] [-Commands] [-Json]`: ゴミ候補の別レポート。`-Match` は候補ルールへの述語絞り込みで、検出自体は全ルールを文脈として行う。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。`-Json` では候補一覧を JSON で出す。inbox 系の報告のみ信号（`inbox-deviation`、`service-missing`）は候補一覧には出るが、`-Commands` には含まれない。各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Group・Program または Package・理由を PowerShell コメント行として付け、GUID 名でも消してよいか判断できるようにする。候補一覧にも同じ判断材料（Group を含む）を添える。
 - `explain [-ConfigDir <path>] -Name <ルール名>`: そのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を JSON で出す。`-Name` はルールの Name（完全一致）で必須である。snapshot に無い名前は、宣言と記録から答える。
 - `validate [-ConfigDir <path>] [-Json]`: 設定・ポリシー・宣言の検証。到達不能ポリシーの警告もここで行う。`-Json` では `Errors` / `Warnings` / `Valid` を出す。
-- `policy [-ConfigDir <path>] [-Json] [-DryRun]`: 現在のポリシーを最新 capture へ適用したら処分が変わるルールの一覧を出す。`-Json` では変更一覧を JSON で出す。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
+- `policy [-ConfigDir <path>] [-Json] [-DryRun]`: 現在のポリシーを最新 capture へ適用したら処分またはクラスが変わるルールの一覧を出す。`-Json` では変更一覧を JSON で出す。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
 - `backup [-ConfigDir <path>] [-Name <ルール名>] [-TemplateKey <キー>] [-Garbage] [-Match <述語>] [-WhatIf]`: 対象ルールの全情報をバックアップファイルへ JSON 出力する。対象指定は名前（`-Name`）、テンプレート（`-TemplateKey`）、ゴミ候補一括（`-Garbage`）、述語（`-Match`）で、複数指定した場合は和集合とする。
-- `search [-ConfigDir <path>] [-Match <述語>] [-Json]`: ポリシーのマッチ条件と同じ述語エンジンを使う。`-Json` では一致ルールを JSON で出す。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName・packageFamily のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・enabled）は `true`／`false` を取る。search では空文字列は全件一致とし、backup と garbage では `-Match` 省略・空文字列を述語指定なしとする。正規表現値にカンマは含められない。
+- `search [-ConfigDir <path>] [-Match <述語>] [-Json]`: ポリシーのマッチ条件と同じ述語エンジンを使う。`-Json` では一致ルールを JSON で出す。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName・packageFamily のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・hasPackageFamily・enabled）は `true`／`false` を取る。search では空文字列は全件一致とし、backup と garbage では `-Match` 省略・空文字列を述語指定なしとする。正規表現値にカンマは含められない。
 - `declare [-ConfigDir <path>] [-InputFile <path>] [-WhatIf]`: 宣言 JSON を標準入力か `-InputFile` のファイルから受け取り、宣言ファイルにマージする。受け入れる形式は、種別付き宣言オブジェクト1件、その配列、`report -Json` の出力全体の3つである。report 形式では `Attention` の各項目の `Declaration` のうち `null` でないものだけを取り込み、1件もなければエラーとする。`Summary` は取り込まない。同じ identity の宣言が既にある場合、内容が同じなら無変更、違うなら差分を表示して置き換える。マージ結果は検証を通してから、ロック下で原子的に書き込む。壊れた入力は受け付けない。これは自分の宣言ファイルの書き換えであり、OS への副作用ではない。入力形式の詳細は `docs/report-and-declare-formats.md` に定める。
 
 共通事項:

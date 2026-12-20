@@ -1,7 +1,7 @@
 # Read-only queries over the latest capture (spec sections 3.1, 14):
 # explain, validate, policy dry-run, and search.
 Set-StrictMode -Version Latest
-foreach ($moduleName in 'Predicate', 'Policy', 'Classify', 'Declaration') {
+foreach ($moduleName in 'Predicate', 'Policy', 'Declaration') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
 $script:NRSearchRegexFields = @{
@@ -9,7 +9,7 @@ $script:NRSearchRegexFields = @{
     program = 'programRegex'; displayName = 'displayNameRegex'
     packageFamily = 'packageFamilyRegex'
 }
-$script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'enabled')
+$script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'hasPackageFamily', 'enabled')
 function ConvertFrom-NRSearchText {
     # Form: field=value (equality), field~regex, comma-separated, ANDed.
     # Boolean fields accept true/false. Regex values may contain commas
@@ -93,7 +93,7 @@ function Get-NRExplain {
         Found             = $true
         Rule              = $rule
         Disposition       = $disposition
-        Anomalies         = @(Get-NRClassAnomaly -Class $rule.class -Rule $rule)
+        Anomalies         = @($disposition.Anomalies)
         DeclaredDeviation = $declared
         FirstSeen         = $firstSeen
         LastSeen          = $lastSeen
@@ -127,10 +127,12 @@ function Get-NRPolicyDryRun {
     foreach ($rule in @($Snapshot['rules'])) {
         $next = Get-NRDisposition -Rule $rule -Policy $Policy
         if ($next.Disposition -ne $rule.disposition -or
-            $next.PolicyId -ne $rule.policyId) {
+            $next.PolicyId -ne $rule.policyId -or
+            $next.Class -ne $rule.class) {
             [pscustomobject]@{
                 Name            = $rule.name
                 Class           = $rule.class
+                ToClass         = $next.Class
                 FromDisposition = $rule.disposition
                 FromPolicy      = $rule.policyId
                 ToDisposition   = $next.Disposition

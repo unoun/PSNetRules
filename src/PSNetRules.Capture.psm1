@@ -1,7 +1,7 @@
 # Capture post-processing (spec sections 2, 4, 7, 8): normalize an
 # enumerated inventory into rule records, classify them, apply policy,
 Set-StrictMode -Version Latest
-foreach ($moduleName in 'Config', 'Classify', 'Template', 'Policy', 'Records') {
+foreach ($moduleName in 'Config', 'Template', 'Policy', 'Records') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
 $script:NRSnapshotSchemaVersion = 1
@@ -47,6 +47,7 @@ function ConvertTo-NRRuleRecord {
         group            = $Raw.group
         inSystemDefaults = $InSystemDefaults
         hasPackage       = [bool]$Raw.package
+        hasPackageFamily = [bool]$Raw.packageFamilyName
         enabled          = [bool]$Raw.enabled
         direction        = $Raw.direction
         action           = $Raw.action
@@ -64,9 +65,8 @@ function ConvertTo-NRRuleRecord {
         service          = $Raw.service
         fields           = $Raw.fields
     }
-    $record.class = Get-NRRuleClass -Name $Raw.name -InSystemDefaults $InSystemDefaults `
-        -Program $Raw.program -Package $Raw.package
-    $record.templateKey = Get-NRTemplateKey -Rule $record
+    # Class/template key wait for policy evaluation in Get-NRSnapshot.
+    $record.class = 'residual'; $record.templateKey = $null
     $fieldText = foreach ($key in $Raw.fields.Keys) { "$key=$($Raw.fields[$key])" }
     $record.fieldsHash = Get-NRHash -Text ($fieldText -join "`n")
     $record
@@ -148,9 +148,11 @@ function Get-NRSnapshot {
         $record = ConvertTo-NRRuleRecord -Raw $raw `
             -InSystemDefaults $baselineByName.ContainsKey($raw.name)
         $disposition = Get-NRDisposition -Rule $record -Policy $Policy
+        $record.class = $disposition.Class
+        $record.templateKey = Get-NRTemplateKey -Rule $record
         $record.policyId = $disposition.PolicyId
         $record.disposition = $disposition.Disposition
-        $record.anomalies = @(Get-NRClassAnomaly -Class $record.class -Rule $record)
+        $record.anomalies = @($disposition.Anomalies)
         $record.deviation = $null
         if ($disposition.Disposition -eq 'deviation') {
             $record.deviation = Get-NRDeviation -Rule $record `
