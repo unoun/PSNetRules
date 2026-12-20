@@ -187,6 +187,21 @@ Describe 'Get-NRGarbage program, owner, interface, inbox' {
         @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
             Should-Be 0
+        $rule.interfaceAlias = 'vEthernet (Gone),vEthernet (Default Switch)'
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists `
+                -InterfaceAlias @('vEthernet (Default Switch)')).Count |
+            Should-Be 0
+        $rule.interfaceAlias = 'Any,vEthernet (Gone)'
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists `
+                -InterfaceAlias @('vEthernet (Default Switch)')).Count |
+            Should-Be 0
+        $rule.interfaceAlias = 'vEthernet (Gone),vEthernet (AlsoGone)'
+        $allMissing = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists `
+                -InterfaceAlias @('vEthernet (Default Switch)'))
+        $allMissing[0].Signal | Should-Be 'interface-missing'
     }
     It 'reports inbox deviation without a removal command' {
         $rule = New-Rule @{ class = 'inbox'

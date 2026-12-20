@@ -193,8 +193,9 @@ function Get-NRExistenceGarbage {
                 $Rule.ownerKind -eq 'user' -and -not (& $Check.OwnerExists $Rule.owner) },
             { "Owner SID '$($Rule.owner)' does not exist" }))
     $signals.Add(@('interface-missing', 'medium', { $Rule.class -eq 'hns' -and
-                $Check.InterfaceAlias.Count -gt 0 -and $Rule.interfaceAlias -ne 'Any' -and
-                $Rule.interfaceAlias -notin $Check.InterfaceAlias },
+                $Check.InterfaceAlias.Count -gt 0 -and -not @(
+                    $Rule.interfaceAlias -split ',' | ForEach-Object { $_.Trim() } |
+                        Where-Object { $_ -eq 'Any' -or $_ -in $Check.InterfaceAlias }) },
             { "Interface '$($Rule.interfaceAlias)' does not exist" }))
     $signals.Add(@('hns-network-missing', 'medium', { $Rule.class -eq 'hns' -and
                 $Check.HnsNetwork.Count -gt 0 -and

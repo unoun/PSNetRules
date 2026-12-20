@@ -158,7 +158,7 @@ first-seen / last-seen、出現・消失は記録から導出する。
 
 - capability 系: パッケージファミリーがインストールされていない、Owner のユーザー SID が存在しない、Group 内のバージョンがインストール済みバージョンと違う、同一ファミリー・方向・Owner の重複、GUID+Package 形式との世代重複
 - GUID+Package 系: リソース参照のパッケージ名・バージョンがインストール済みに無い／古い、capability 形式との重複、完全重複（名前以外全フィールド一致。WSA の Inbound / Outbound 各ペアが該当）
-- HNS: 名前内のネットワーク GUID や InterfaceAlias が現存しない
+- HNS: 名前内のネットワーク GUID や InterfaceAlias が現存しない。InterfaceAlias が複数値の場合は各値を個別に確認し、1つでも現存すれば（Any を含む場合も）現存と判定し、全て現存しない場合だけ候補にする
 - inbox 系: 未宣言の逸脱、対応サービスや機能が無い。削除推奨はせず報告のみとする
 - GUID+Program 系・残余: Program 実体が無い、同一テンプレートの旧バージョン、完全重複。Program=Any でポートだけ開いているものはゴミではなく要確認とする
 
