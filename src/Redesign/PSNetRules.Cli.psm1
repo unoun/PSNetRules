@@ -124,7 +124,6 @@ function Invoke-NRValidateCommand {
 }
 function Invoke-NRPolicyCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)
-    if (-not $Ctx.Options.DryRun) { throw 'policy requires -DryRun.' }
     $changed = @(Get-NRPolicyDryRun -Snapshot (Assert-NRSnapshot $Ctx.State) `
             -Policy $Ctx.State.Policy)
     $lines = foreach ($item in $changed) {
@@ -182,6 +181,22 @@ function Invoke-NRDeclareCommand {
         -WhatIf:$WhatIfPreference
     New-NRResult 0 $output
 }
+$script:NRHelpText = @(
+    'Usage: PSNetRules.Next.ps1 <command> [options]'
+    'Commands:'
+    '  init [-WhatIf]'
+    '  capture [-Full] [-WhatIf]'
+    '  report [-Json]'
+    '  garbage [-Match <predicate>] [-Commands] [-Json]'
+    '  explain -Name <ruleName>'
+    '  validate [-Json]'
+    '  policy [-Json] [-DryRun]'
+    '  backup [-Name <ruleName>] [-TemplateKey <key>] [-Garbage] [-Match <predicate>] [-WhatIf]'
+    '  search [-Match <predicate>] [-Json]'
+    '  declare [-InputFile <path>] [-WhatIf]'
+    'Common option: -ConfigDir <path> (all commands)'
+    'Exit codes: 0 = nothing needs attention, 1 = attention items, 2 = error.'
+) -join "`n"
 $script:NRCommandHandlers = @{
     capture = 'Invoke-NRCaptureCommand'; report = 'Invoke-NRReportCommand'
     garbage = 'Invoke-NRReportCommand'; explain = 'Invoke-NRExplainCommand'
@@ -191,17 +206,16 @@ $script:NRCommandHandlers = @{
 }
 function Invoke-NRCommand {
     [CmdletBinding(SupportsShouldProcess)] param(
-        [Parameter(Mandatory)] [string] $Command,
-        [AllowEmptyString()] [string] $ConfigDir = '',
-        [AllowEmptyString()] [string] $Name = '',
-        [AllowEmptyString()] [string] $Match = '',
-        [AllowEmptyString()] [string] $TemplateKey = '',
-        [switch] $Json, [switch] $Full, [switch] $Commands,
-        [switch] $DryRun, [switch] $Garbage,
+        [AllowEmptyString()] [string] $Command = '', [AllowEmptyString()] [string] $ConfigDir = '',
+        [AllowEmptyString()] [string] $Name = '', [AllowEmptyString()] [string] $Match = '',
+        [AllowEmptyString()] [string] $TemplateKey = '', [switch] $Json, [switch] $Full,
+        [switch] $Commands, [switch] $DryRun, [switch] $Garbage,
         [AllowEmptyString()] [string] $InputFile = '',
-        [AllowEmptyString()] [string] $DeclarationInput = '',
-        [hashtable] $InventoryCommand = @{}
-    )
+        [AllowEmptyString()] [string] $DeclarationInput = '', [hashtable] $InventoryCommand = @{})
+    if (-not $Command) { return New-NRResult 0 $script:NRHelpText }
+    if ($Command -ne 'init' -and -not $script:NRCommandHandlers.ContainsKey($Command)) {
+        return New-NRResult 2 "Unknown command '$Command'.`n`n$script:NRHelpText"
+    }
     $path = Get-NRConfigPath -ConfigDir (Resolve-NRConfigDir -ConfigDir $ConfigDir)
     $mutating = $Command -in 'init', 'capture', 'backup', 'declare'
     $lock = $null
@@ -213,19 +227,12 @@ function Invoke-NRCommand {
         New-NRResult 0 (Initialize-NRConfig -Path $path -WhatIf:$WhatIfPreference)
         return
     }
-    if (-not $script:NRCommandHandlers.ContainsKey($Command)) {
-        throw "Unknown command '$Command'."
-    }
-    $ctx = @{
-        Command = $Command; Path = $path; State = Get-NRState -Path $path
-        Options = @{
-            Name = $Name; Match = $Match; TemplateKey = $TemplateKey
+    $ctx = @{ Command = $Command; Path = $path; State = Get-NRState -Path $path
+        Options = @{ Name = $Name; Match = $Match; TemplateKey = $TemplateKey
             Json = [bool]$Json; Full = [bool]$Full; Commands = [bool]$Commands
             DryRun = [bool]$DryRun; Garbage = [bool]$Garbage
             InventoryCommand = $InventoryCommand
-            InputFile = $InputFile; DeclarationInput = $DeclarationInput
-        }
-    }
+            InputFile = $InputFile; DeclarationInput = $DeclarationInput } }
     & $script:NRCommandHandlers[$Command] -Ctx $ctx -WhatIf:$WhatIfPreference
     }
     finally {

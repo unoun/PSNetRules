@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     Runs, in order: PSScriptAnalyzer (zero findings), PSComplexity
-    (cyclomatic and cognitive at most 15, including src/Redesign), the
+    (cyclomatic and cognitive at most 15, including src/Redesign),
+    markdownlint over README.md and the redesign documents, the
     redesign Pester suite with its coverage target, the legacy Pester
     suite with its coverage target, every PSMutant redesign shard under
     configs/ (all 13 operators, break 100, one process per shard), and
@@ -188,6 +189,26 @@ $null = Invoke-Gate -Name 'PSComplexity' -Body {
         throw "PSComplexity gate failed: $($violations.Count) unit(s) exceed 15."
     }
     'max cyclomatic/cognitive <= 15 (src, recursive)'
+}
+
+# --- markdownlint: README and the redesign documents, config in
+# .markdownlint.yaml. Pinned so a new rule cannot break the gate. ---
+$null = Invoke-Gate -Name 'markdownlint' -Body {
+    $npx = Get-Command npx -ErrorAction Stop
+    Push-Location $repositoryRoot
+    try {
+        $output = @(& $npx.Source --yes 'markdownlint-cli2@0.25.0' `
+                'docs/redesign-spec.md' 'docs/report-and-declare-formats.md' `
+                'README.md' 2>&1)
+        if ($LASTEXITCODE -ne 0) {
+            foreach ($line in $output) {
+                Write-Information ([string]$line) -InformationAction Continue
+            }
+            throw "markdownlint exited with code $LASTEXITCODE."
+        }
+    }
+    finally { Pop-Location }
+    '0 issues (README.md, docs/redesign-spec.md, docs/report-and-declare-formats.md)'
 }
 
 # --- Redesign Pester suite with coverage, plus its time budget. ---

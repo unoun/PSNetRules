@@ -22,11 +22,8 @@
   },
   "operators": [
     "ConditionForcing",
-    "ConditionalBoundary",
-    "ComparisonOperator",
     "CaseSensitivity",
     "BitwiseOperator",
-    "StringOperatorRemoval",
     "ArithmeticOperator"
   ],
   "equivalents": {

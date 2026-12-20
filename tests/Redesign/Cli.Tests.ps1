@@ -93,11 +93,10 @@ Describe 'Invoke-NRCommand' {
             Should-Throw
         { Invoke-NRCommand -Command 'explain' -ConfigDir $script:configDir } |
             Should-Throw
-        { Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir } |
-            Should-Throw
-        $message = try { Invoke-NRCommand -Command 'nosuch' -ConfigDir $script:configDir }
-            catch { $_.Exception.Message }
-        $message | Should-MatchString "Unknown command 'nosuch'" 
+        $unknown = Invoke-NRCommand -Command 'nosuch' -ConfigDir $script:configDir
+        $unknown.ExitCode | Should-Be 2
+        $unknown.Output | Should-MatchString "Unknown command 'nosuch'"
+        $unknown.Output | Should-MatchString 'Usage: PSNetRules.Next.ps1'
     }
     It 'validate reports invalid declarations with exit code 1' {
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $script:configDir
@@ -134,8 +133,10 @@ Describe 'Invoke-NRCommand' {
             disabledDefaultIds = @()
         } | ConvertTo-Json -Depth 5 | Set-Content `
             -LiteralPath (Join-Path $script:configDir 'policies.json')
-        $result = Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun
+        $result = Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir
         $result.Output | Should-MatchString 'ignore \(capability\) -> report \(all\)'
+        (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun).Output |
+            Should-Be $result.Output
         (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir `
                 -DryRun -Json).Output | Should-MatchString '"ToPolicy": "all"'
     }
@@ -216,9 +217,6 @@ Describe 'Invoke-NRCommand exact outputs' {
         $message = try { Invoke-NRCommand -Command 'explain' -ConfigDir $script:configDir }
             catch { $_.Exception.Message }
         $message | Should-MatchString 'explain requires'
-        $message = try { Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir }
-            catch { $_.Exception.Message }
-        $message | Should-MatchString 'policy requires -DryRun'
         # Inject a failing enumeration: without it, capture succeeds on a
         # real Windows machine and only throws where the cmdlets are
         # absent, which made this test environment-dependent.
@@ -284,6 +282,25 @@ Describe 'Invoke-NRCommand joined lines and exit codes' {
     }
 }
 
+Describe 'Invoke-NRCommand help' {
+    It 'shows help without a command and for an unknown command' {
+        $help = Invoke-NRCommand
+        $help.ExitCode | Should-Be 0
+        foreach ($command in 'init', 'capture', 'report', 'garbage', 'explain',
+            'validate', 'policy', 'backup', 'search', 'declare') {
+            $help.Output | Should-MatchString "  $command "
+        }
+        foreach ($option in '-ConfigDir', '-Json', '-WhatIf', '-Full',
+            '-Commands', '-Match', '-Name', '-TemplateKey', '-Garbage',
+            '-InputFile', '-DryRun') {
+            $help.Output | Should-MatchString ([regex]::Escape($option))
+        }
+        $unknown = Invoke-NRCommand -Command 'nosuch'
+        $unknown.ExitCode | Should-Be 2
+        $unknown.Output | Should-MatchString "Unknown command 'nosuch'"
+        $unknown.Output | Should-MatchString '  declare '
+    }
+}
 Describe 'Invoke-NRCommand locking' {
     It 'mutating commands fail while the lock is held, read-only do not' {
         $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -329,6 +346,26 @@ Describe 'declare command' {
                 -InputFile $file).Output | Should-MatchString 'Added accepted'
         (Invoke-NRCommand -Command 'validate' -ConfigDir $configDir).ExitCode |
             Should-Be 0
+    }
+    It 'accepts report -Json output as declare input' {
+        $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
+        $reportJson = '{"Attention":[{"Kind":"undeclared-nrpt",' +
+            '"Name":".web.nhk","Detail":"d","Snippet":"",' +
+            '"Command":"","Declaration":{"kind":"nrpt",' +
+            '"namespace":[".web.nhk"],"nameServers":["0.0.0.0"]}}],' +
+            '"Summary":{},"ExitCode":1}'
+        $whatIf = Invoke-NRCommand -Command 'declare' `
+            -ConfigDir $configDir -DeclarationInput $reportJson -WhatIf
+        $whatIf.Output | Should-MatchString 'Added nrpt'
+        (Get-Content -LiteralPath (Join-Path $configDir 'declarations.json') `
+                -Raw) | Should-NotMatchString 'web\.nhk'
+        $result = Invoke-NRCommand -Command 'declare' `
+            -ConfigDir $configDir -DeclarationInput $reportJson
+        $result.ExitCode | Should-Be 0
+        $result.Output | Should-MatchString 'Added nrpt'
+        (Get-Content -LiteralPath (Join-Path $configDir 'declarations.json') `
+                -Raw) | Should-MatchString 'web\.nhk'
     }
 }
 

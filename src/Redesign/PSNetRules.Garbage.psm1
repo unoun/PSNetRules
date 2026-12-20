@@ -15,9 +15,9 @@ function Get-NRGarbageDetail {
         $parts.Add([string]$Rule.displayName)
     }
     $state = if ($Rule.enabled) { 'enabled' } else { 'disabled' }
-    $traffic = @($Rule.direction, $Rule.action, $state, $Rule.protocol,
-        $Rule.localPort) | Where-Object { $_ }
+    $traffic = @($Rule.direction, $Rule.action, $state, $Rule.protocol, $Rule.localPort) | Where-Object { $_ }
     $parts.Add($traffic -join ' ')
+    if ($Rule.group) { $parts.Add("group $($Rule.group)") }
     if ($Rule.program -and $Rule.program -ne 'Any') {
         $parts.Add([string]$Rule.program)
     }
@@ -30,12 +30,9 @@ function Get-NRGarbageDetail {
     $parts -join '; '
 }
 function Get-NRGarbageItem {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [string] $Signal,
-        [Parameter(Mandatory)] [string] $Confidence,
-        [Parameter(Mandatory)] [string] $Reason
-    )
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
+        [Parameter(Mandatory)] [string] $Signal, [Parameter(Mandatory)] [string] $Confidence,
+        [Parameter(Mandatory)] [string] $Reason)
     [pscustomobject]@{
         Name       = $Rule.name
         Class      = $Rule.class
@@ -79,17 +76,20 @@ function Get-NRExactDuplicate {
         }
     }
 }
+function Get-NRDuplicateLabel {
+    [CmdletBinding()] [OutputType([string])] param([Parameter(Mandatory)] [hashtable] $Rule)
+    if ($Rule.group) { "'$($Rule.name)' (group $($Rule.group))" } else { "'$($Rule.name)'" }
+}
 function Get-NRSupersededGroup {
     [CmdletBinding()] param([Parameter(Mandatory)] [array] $Group)
-    $entries = @($Group | ForEach-Object {
-            @{ rule = $_; version = Get-NRProgramVersion -Rule $_ } })
+    $entries = @($Group | ForEach-Object { @{ rule = $_; version = Get-NRProgramVersion -Rule $_ } })
     $max = ($entries.version | Sort-Object -Descending | Select-Object -First 1)
     # Only a version difference identifies the newer instance.
     if ($max -eq [version]'0.0') {
-        $reason = "Template has $($Group.Count) instances with no version to order them"
         foreach ($rule in $Group[1..($Group.Count - 1)]) {
-            Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' `
-                -Confidence 'medium' -Reason $reason
+            $others = @($Group | Where-Object name -ne $rule.name | ForEach-Object { Get-NRDuplicateLabel -Rule $_ })
+            Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' -Confidence 'medium' -Reason (
+                "Template has $($Group.Count) instances with no version to order them; duplicates: $($others -join ', ')")
         }
         return
     }
@@ -101,10 +101,8 @@ function Get-NRSupersededGroup {
     }
 }
 function Get-NRSuperseded {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [hashtable] $Groups,
-        [Parameter(Mandatory)] [hashtable] $ExactNames
-    )
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Groups,
+        [Parameter(Mandatory)] [hashtable] $ExactNames)
     foreach ($key in $Groups.Keys) {
         $group = @($Groups[$key] | Where-Object { -not $ExactNames[$_.name] })
         if ($group.Count -gt 1 -and $group[0].class -ne 'inbox') {

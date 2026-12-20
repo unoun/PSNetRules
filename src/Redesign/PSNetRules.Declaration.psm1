@@ -290,42 +290,42 @@ function Merge-NRDeclarationEntry {
     "Replaced $kind declaration '$identity': $($diff -join '; ')"
 }
 function Invoke-NRDeclare {
-    [CmdletBinding(SupportsShouldProcess)] param( [Parameter(Mandatory)] [string] $Path,
-        [Parameter(Mandatory)] [AllowEmptyString()] [string] $InputText,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $PolicyId
-    )
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string] $InputText, [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $PolicyId)
     if (-not $InputText.Trim()) { throw 'declare needs declaration JSON on stdin or -InputFile.' }
-    $parsed = $InputText | ConvertFrom-Json -ErrorAction Stop
-    $incoming = @($parsed | ForEach-Object {
-            ConvertTo-NRDeclarationEntry -InputObject $_
-        })
+    $source = Get-NRDeclareSource -Parsed ($InputText | ConvertFrom-Json -ErrorAction Stop)
+    $incoming = @($source | ForEach-Object { ConvertTo-NRDeclarationEntry -InputObject $_ })
     $current = Read-NRDeclarationFile -Path $Path
     $sections = [ordered]@{}
     foreach ($kind in $script:NRDeclarationSection.Keys) {
         $sections[$script:NRDeclarationSection[$kind]] =
-            [System.Collections.Generic.List[object]]::new()
-        foreach ($entry in @(Get-NRDeclarationSection -Declaration $current -Kind $kind)) {
-            $sections[$script:NRDeclarationSection[$kind]].Add($entry)
-        }
+            [System.Collections.Generic.List[object]]::new([object[]]@(
+                    Get-NRDeclarationSection -Declaration $current -Kind $kind))
     }
     $lines = foreach ($entry in $incoming) {
-        Merge-NRDeclarationEntry -Entry $entry -List $sections[$script:NRDeclarationSection[$entry.kind]]
-    }
-    $merged = [pscustomobject]@{
-        Deviations = @($sections.deviations); Accepted = @($sections.accepted)
+        Merge-NRDeclarationEntry -Entry $entry -List $sections[$script:NRDeclarationSection[$entry.kind]] }
+    $merged = [pscustomobject]@{ Deviations = @($sections.deviations); Accepted = @($sections.accepted)
         Profiles = @($sections.profiles); Nrpt = @($sections.nrpt)
-        DynamicKeywords = @($sections.dynamicKeywords)
-    }
+        DynamicKeywords = @($sections.dynamicKeywords) }
     $errors = @(Get-NRDeclarationError -Declaration $merged -PolicyId $PolicyId)
     if ($errors.Count -gt 0) { throw ($errors -join '; ') }
     if ($PSCmdlet.ShouldProcess($Path, 'Merge declarations')) {
         $output = [ordered]@{}
         foreach ($section in $sections.Keys) { $output[$section] = @($sections[$section]) }
-        Write-NRAtomicFile -Path $Path -Content ($output | ConvertTo-Json -Depth 6)
-    }
+        Write-NRAtomicFile -Path $Path -Content ($output | ConvertTo-Json -Depth 6) }
     $lines -join "`n"
 }
-Export-ModuleMember -Function Get-NRFieldTable, ConvertTo-NRDeclaredSetEntry,
-    Get-NRDeclarationIdentity, ConvertTo-NRDeclarationEntry, Read-NRDeclarationFile,
-    Get-NRDeclarationSection, Get-NRDeclarationError, Get-NRDeclarationDiff,
-    Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField
+function Get-NRDeclareSource {
+    # Report form contributes each Attention item's Declaration.
+    [CmdletBinding()] param([AllowNull()] [object] $Parsed)
+    $attention = if ($Parsed) { $Parsed.PSObject.Properties['Attention'] }
+    if (-not $attention) { return , @($Parsed) }
+    $source = @($attention.Value | ForEach-Object {
+            $declaration = $_.PSObject.Properties['Declaration']
+            if ($declaration) { $declaration.Value } } | Where-Object { $null -ne $_ })
+    if ($source.Count -eq 0) { throw 'declare input has no Declaration to import.' }
+    , $source
+}
+Export-ModuleMember -Function Get-NRFieldTable, ConvertTo-NRDeclaredSetEntry, Get-NRDeclarationIdentity,
+    ConvertTo-NRDeclarationEntry, Read-NRDeclarationFile, Get-NRDeclarationSection, Get-NRDeclarationError,
+    Get-NRDeclarationDiff, Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField

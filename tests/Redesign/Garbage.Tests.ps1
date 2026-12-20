@@ -215,14 +215,15 @@ Describe 'Get-NRGarbage program, owner, interface, inbox' {
 
 Describe 'Format-NRGarbage' {
     It 'formats text, commands, and empty' {
-        $rule = New-Rule @{ class = 'guid-program'; program = 'C:\Gone\app.exe' }
+        $rule = New-Rule @{ class = 'guid-program'; program = 'C:\Gone\app.exe'
+            group = 'Contoso Group' }
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
                 -ProgramExists $script:missing -OwnerExists $script:exists)
         Format-NRGarbage -Item $items | Should-MatchString 'program-missing'
         Format-NRGarbage -Item $items |
-            Should-MatchString 'Rule One; Inbound Allow enabled TCP 5353'
+            Should-MatchString 'Rule One; Inbound Allow enabled TCP 5353; group Contoso Group'
         Format-NRGarbage -Item $items -Commands | Should-Be (
-            "# [high] program-missing; Rule One; Inbound Allow enabled TCP 5353; " +
+            "# [high] program-missing; Rule One; Inbound Allow enabled TCP 5353; group Contoso Group; " +
             "C:\Gone\app.exe; Program 'C:\Gone\app.exe' does not exist`n" +
             "Remove-NetFirewallRule -Name 'Rule1'")
         Format-NRGarbage -Item @() | Should-Be 'No garbage candidates.'
@@ -424,11 +425,11 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
     It 'reports duplication without claiming a newest when versions tie' {
         $a = New-Rule @{ name = 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
             class = 'capability'; templateKey = 't1'; direction = 'Outbound'
-            packageFamily = 'Contoso.App_abcdefghijklm'
+            packageFamily = 'Contoso.App_abcdefghijklm'; group = 'Microsoft 365 (Office)'
             fields = [ordered]@{ Name = 'a'; Group = 'Microsoft 365 (Office)' } }
         $b = New-Rule @{ name = 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'
             class = 'capability'; templateKey = 't1'; direction = 'Outbound'
-            packageFamily = 'Contoso.App_abcdefghijklm'
+            packageFamily = 'Contoso.App_abcdefghijklm'; group = 'Copilot'
             fields = [ordered]@{ Name = 'b'; Group = 'Copilot' } }
         $packages = @(@{ name = 'Contoso.App'
                 familyName = 'Contoso.App_abcdefghijklm'
@@ -439,8 +440,26 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
         $items[0].Signal | Should-Be 'superseded-version'
         $items[0].Name | Should-Be $b.name
         $items[0].Reason | Should-Be (
-            'Template has 2 instances with no version to order them')
+            'Template has 2 instances with no version to order them; duplicates: ' +
+            "'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities' " +
+            '(group Microsoft 365 (Office))')
+        $items[0].Detail | Should-MatchString 'group Copilot'
         $items[0].Reason | Should-NotMatchString 'newest'
+    }
+    It 'names every duplicate opponent, with group when present' {
+        $rules = foreach ($name in '{A}', '{B}', '{C}') {
+            New-Rule @{ name = $name; class = 'guid-program'; templateKey = 't1'
+                group = if ($name -eq '{B}') { 'Group B' } else { '' }
+                fields = [ordered]@{ Name = $name; Protocol = $name } }
+        }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rules)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 2
+        ($items | Where-Object Name -eq '{B}').Reason | Should-Be (
+            "Template has 3 instances with no version to order them; duplicates: '{A}', '{C}'")
+        ($items | Where-Object Name -eq '{C}').Reason | Should-Be (
+            "Template has 3 instances with no version to order them; duplicates: " +
+            "'{A}', '{B}' (group Group B)")
     }
     It 'claims a newest only when a version orders the instances' {
         $old = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'

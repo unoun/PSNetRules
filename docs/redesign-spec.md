@@ -24,7 +24,7 @@
 capture した Firewall ルールは、述語によって次のクラスに分類する。
 
 | クラス | 述語 |
-|---|---|
+| --- | --- |
 | inbox | SystemDefaults に同名ルールが存在する |
 | capability | Name が `-In-Allow-AllCapabilities` / `-Out-Allow-AllCapabilities` / `-In-Allow-ServerCapability` / `-Out-Allow-ServerCapability` で終わる |
 | GUID+Package | Name が GUID 形式で、Package SID がある |
@@ -159,11 +159,11 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - capability 系: パッケージファミリーがインストールされていない（発行者サフィックス付きの名前だけを対象とする。サフィックスのない名前はパッケージ名ではないため、由来不明として低確信度で報告し、宣言ファイルに宣言があれば報告しない）、Owner のユーザー SID が存在しない、Group 内のバージョンがインストール済みバージョンと違う、同一ファミリー・方向・Owner の重複
 - GUID+Package 系: リソース参照のパッケージ名・バージョンがインストール済みに無い／古い、完全重複（名前以外全フィールド一致。WSA の Inbound / Outbound 各ペアが該当）
 - HNS: 名前内のネットワーク GUID や InterfaceAlias が現存しない。InterfaceAlias が複数値の場合は各値を個別に確認し、1つでも現存すれば（Any を含む場合も）現存と判定し、全て現存しない場合だけ候補にする
-- inbox 系: 未宣言の逸脱、対応サービスや機能が無い。削除推奨はせず報告のみとする
+- inbox 系: 未宣言の逸脱（`inbox-deviation`）、対応サービスが無い（`service-missing`）。削除推奨はせず報告のみとする。これらの信号は `garbage` の候補一覧（テキスト・`-Json`）には出るが、削除コマンドを持たないため `garbage -Commands` の削除コマンド列には含まれない
 - GUID+Program 系・残余: Program 実体が無い、同一テンプレートの旧バージョン、完全重複。Program=Any でポートだけ開いているものはゴミではなく要確認とする
 
 重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name や Owner の違いは重複の判定に使わない。capability 形式と GUID+Package 形式は定義が異なるため、重複とはみなさない。
-同一テンプレートの複数インスタンスでは、バージョンで新旧が決まる場合だけ最新を示す。バージョンがない、または同点の場合は、重複していることだけを表示し、新旧は断定しない。
+同一テンプレートの複数インスタンスでは、バージョンで新旧が決まる場合だけ最新を示す。バージョンがない場合は新旧を断定せず、重複相手の名前と Group（あれば）を併記する。
 
 ファミリーの存在確認にはパッケージ一覧の capture が要る。全ユーザー分の取得（`Get-AppxPackage -AllUsers`）には管理者権限が要る。
 存在確認の対象（インターフェース名、サービス名、HNS ネットワーク GUID）も capture 時に snapshot へ記録し、garbage は snapshot だけで判定する。記録がない・空の場合は不明として、その信号は出さない。HNS ネットワーク一覧は `Get-HnsNetwork` が使える環境でのみ取得する。
@@ -212,7 +212,7 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - PowerShell では値の出力とスコープの終了を区別する。`return <expr>` は ReturnValue 演算子（`return $null` への変異）の対象になるが、関数の最後の値出力に return は必須ではない。早期終了には return を使い、値の出力はパイプラインで行う形を基本とする。ただし意図しない出力が混ざらないよう注意する。
 - null の扱いは境界で確定し、内部では不変条件を前提にする。各関数がそれぞれ null を確認するのではなく、入口で不変条件を確立する。ただし null 自体が有効な業務上の値の場合は、境界で排除せず値として扱う。
 
-既存の品質ゲートは今まで通り維持する。PSComplexity（Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（カスタムルール含む）、Pester カバレッジ99%を基準とする。ファイル分割に伴い、カバレッジ対象パスと複雑度測定対象は複数ファイル対応に広げる。pwsh 前提になるため、PSScriptAnalyzer の設定に PowerShell 5.1 前提のルールがあれば見直す。
+既存の品質ゲートは今まで通り維持する。PSComplexity（Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（カスタムルール含む）、Pester カバレッジ99%を基準とする。README と再設計文書（本仕様書と `docs/report-and-declare-formats.md`）は markdownlint（設定は `.markdownlint.yaml`）で検査し、違反0件を基準とする。ファイル分割に伴い、カバレッジ対象パスと複雑度測定対象は複数ファイル対応に広げる。pwsh 前提になるため、PSScriptAnalyzer の設定に PowerShell 5.1 前提のルールがあれば見直す。
 
 予算の根拠: 代表ロジック（分類述語・ポリシー評価・テンプレートキー正規化・重大度判定）145行のスパイクでは、全13演算子でミュータント96件（約0.66件/行）、全体63秒（約0.56秒/件）、ピーク RSS 約437MBだった。150件シャードでもメモリは十分収まり、600〜800件全体でも直列で約10分程度の見込みであることから、上記のシャード上限と全体20分を予算とする。
 
@@ -220,23 +220,26 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 
 ## 14. コマンド体系
 
-- `init`: 設定ディレクトリと空の宣言ファイルを作る。デフォルトポリシーはコピーせず参照する。初回だけ使う。
-- `capture [-Full]`: 管理者コンソールで実行する。snapshot 上書き、記録追記、compaction、バックアップ保持判定まで行い、最後に件数サマリを出す。
-- `report`: 旧 diff の後継。要確認と要約表示を出す。各項目には次の一手として、宣言用 JSON スニペットか実行用コマンド文字列を添える。
-- `garbage [-Match <述語>]`: ゴミ候補の別レポート。`-Match` は候補ルールへの述語絞り込みで、検出自体は全ルールを文脈として行う。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Program または Package・理由を PowerShell コメント行として付け、GUID 名でも消してよいか判断できるようにする。候補一覧にも同じ判断材料を添える。
-- `explain <Name>`: そのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を出す。引数はルールの Name（完全一致）を想定する。snapshot に無い名前は、宣言と記録から答える。
-- `validate`: 設定・ポリシー・宣言の検証。到達不能ポリシーの警告もここで行う。
-- `policy -DryRun`: ポリシー変更時に、最新 capture へ適用したら処分が変わるルールの一覧を出す。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
-- `backup [-Match <述語>]`: 対象ルールの全情報を JSON 出力する。対象指定は名前、テンプレート、ゴミ候補一括、述語で、複数指定した場合は和集合とする。
-- `declare [-InputFile <path>]`: 種別付き宣言 JSON（1件または配列）を標準入力かファイルから受け取り、宣言ファイルにマージする。同じ identity の宣言が既にある場合、内容が同じなら無変更、違うなら差分を表示して置き換える。マージ結果は検証を通してから、ロック下で原子的に書き込む。壊れた入力は受け付けない。これは自分の宣言ファイルの書き換えであり、OS への副作用ではない。report の `-Json` 出力の要確認項目は構造化された宣言オブジェクト（`Declaration`）を持ち、そのまま declare に渡せる。テキスト表示では同じ内容をスニペットとして添える。
-- `search`: ポリシーのマッチ条件と同じ述語エンジンを使う。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・enabled）は `true`／`false` を取る。search では空文字列は全件一致とし、backup と garbage では `-Match` 省略・空文字列を述語指定なしとする。正規表現値にカンマは含められない。
+コマンドなしで呼び出すと、全コマンドと主要オプションの一覧（ヘルプ）を出して終了コード0で終わる。不明なコマンドでも、不明である旨とヘルプを出して終了コード2で終わる。各コマンドのオプションは次のとおりで、`-ConfigDir <path>` は全コマンド共通である（各行にも明記する）。
+
+- `init [-ConfigDir <path>] [-WhatIf]`: 設定ディレクトリと空の宣言ファイルを作る。デフォルトポリシーはコピーせず参照する。初回だけ使う。
+- `capture [-ConfigDir <path>] [-Full] [-WhatIf]`: 管理者コンソールで実行する。`-Full` は inbox 系の全フィールド照合を強制する。snapshot 上書き、記録追記、compaction、バックアップ保持判定まで行い、最後に件数サマリを出す。
+- `report [-ConfigDir <path>] [-Json]`: 旧 diff の後継。要確認（Attention）と要約（Summary）を出す。各項目には次の一手として、宣言用 JSON スニペット（`Snippet`、構造化形は `Declaration`）か実行用コマンド文字列（`Command`）を添える。`-Json` では `Attention` / `Summary` / `ExitCode` を持つオブジェクトを出す。出力形式の詳細は `docs/report-and-declare-formats.md` に定める。
+- `garbage [-ConfigDir <path>] [-Match <述語>] [-Commands] [-Json]`: ゴミ候補の別レポート。`-Match` は候補ルールへの述語絞り込みで、検出自体は全ルールを文脈として行う。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。`-Json` では候補一覧を JSON で出す。inbox 系の報告のみ信号（`inbox-deviation`、`service-missing`）は候補一覧には出るが、`-Commands` には含まれない。各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Group・Program または Package・理由を PowerShell コメント行として付け、GUID 名でも消してよいか判断できるようにする。候補一覧にも同じ判断材料（Group を含む）を添える。
+- `explain [-ConfigDir <path>] -Name <ルール名>`: そのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を JSON で出す。`-Name` はルールの Name（完全一致）で必須である。snapshot に無い名前は、宣言と記録から答える。
+- `validate [-ConfigDir <path>] [-Json]`: 設定・ポリシー・宣言の検証。到達不能ポリシーの警告もここで行う。`-Json` では `Errors` / `Warnings` / `Valid` を出す。
+- `policy [-ConfigDir <path>] [-Json] [-DryRun]`: 現在のポリシーを最新 capture へ適用したら処分が変わるルールの一覧を出す。`-Json` では変更一覧を JSON で出す。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
+- `backup [-ConfigDir <path>] [-Name <ルール名>] [-TemplateKey <キー>] [-Garbage] [-Match <述語>] [-WhatIf]`: 対象ルールの全情報をバックアップファイルへ JSON 出力する。対象指定は名前（`-Name`）、テンプレート（`-TemplateKey`）、ゴミ候補一括（`-Garbage`）、述語（`-Match`）で、複数指定した場合は和集合とする。
+- `search [-ConfigDir <path>] [-Match <述語>] [-Json]`: ポリシーのマッチ条件と同じ述語エンジンを使う。`-Json` では一致ルールを JSON で出す。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・enabled）は `true`／`false` を取る。search では空文字列は全件一致とし、backup と garbage では `-Match` 省略・空文字列を述語指定なしとする。正規表現値にカンマは含められない。
+- `declare [-ConfigDir <path>] [-InputFile <path>] [-WhatIf]`: 宣言 JSON を標準入力か `-InputFile` のファイルから受け取り、宣言ファイルにマージする。受け入れる形式は、種別付き宣言オブジェクト1件、その配列、`report -Json` の出力全体の3つである。report 形式では `Attention` の各項目の `Declaration` のうち `null` でないものだけを取り込み、1件もなければエラーとする。`Summary` は取り込まない。同じ identity の宣言が既にある場合、内容が同じなら無変更、違うなら差分を表示して置き換える。マージ結果は検証を通してから、ロック下で原子的に書き込む。壊れた入力は受け付けない。これは自分の宣言ファイルの書き換えであり、OS への副作用ではない。入力形式の詳細は `docs/report-and-declare-formats.md` に定める。
 
 旧コマンドとの対応: capture→capture、diff→report、validate→validate、adopt / unmanage→廃止（宣言の手編集＋スニペット提示＋declare による取り込み）、generate→廃止（コマンド文字列の提示に置換）、search→述語共用形で存続。
 
 共通事項:
 
-- 全コマンド共通で `-ConfigDir` を受ける。
-- report 系は `-Json` 出力を持ち、終了コードは 0=要確認なし、1=要確認あり、2=エラーとする。
+- 全コマンド共通で `-ConfigDir <path>` を受ける。
+- `-Json` を持つコマンド（report、garbage、validate、policy、search）は JSON 出力に切り替える。explain は常時 JSON 出力である。
+- 終了コードは 0=要確認なし、1=要確認あり、2=エラーとする。コマンドなしのヘルプ表示は0、不明なコマンドのヘルプ表示は2とする。
 - `-WhatIf` は自分のファイルを変更する操作（init、capture、backup、declare、compaction、バックアップ保持削除）にだけ付ける。
 
 ## 15. 未決事項

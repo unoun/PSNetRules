@@ -1,0 +1,8 @@
+# markdownlint configuration for README.md and the redesign documents
+# (docs/redesign-spec.md, docs/report-and-declare-formats.md), checked by
+# Invoke-Verification.ps1. All rules are on except the ones below.
+default: true
+# MD013 (line length): the Japanese documents write each paragraph as a
+# single line and rely on soft wrapping; an 80-column limit would force
+# mid-sentence breaks that hurt diffs without improving readability.
+MD013: false

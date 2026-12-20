@@ -12,7 +12,7 @@
       1. Elevated (administrator) pwsh - the full check: environment,
          enumeration privilege probe, redesign contract tests, redesign
          unit tests, init/capture/report/garbage/explain/search/
-         validate/policy -DryRun/backup against a temporary config
+         validate/policy/backup against a temporary config
          directory, classification counts, and the one-time cross-check
          against the legacy implementation.
       2. Normal (non-elevated) pwsh - the same script; steps that need
@@ -281,7 +281,7 @@ Invoke-CheckStep 'CLI report, garbage, explain, search, validate, policy, backup
     Invoke-CheckProcess -Argument @('-File', $cliPath, 'validate',
         '-ConfigDir', $configDir)
     Invoke-CheckProcess -Argument @('-File', $cliPath, 'policy',
-        '-ConfigDir', $configDir, '-DryRun')
+        '-ConfigDir', $configDir)
     Invoke-CheckProcess -Argument @('-File', $cliPath, 'backup',
         '-ConfigDir', $configDir, '-Garbage')
     $declareInput = Join-Path $workDir 'declare-input.json'

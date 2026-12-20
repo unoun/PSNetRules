@@ -13,25 +13,12 @@
     ./PSNetRules.Next.ps1 declare -InputFile declaration.json
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param(
-    [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('init', 'capture', 'report', 'garbage', 'explain',
-        'validate', 'policy', 'backup', 'search', 'declare')]
-    [string] $Command,
-    [string] $ConfigDir = '',
-    [string] $Name = '',
-    [string] $Match = '',
-    [string] $TemplateKey = '',
-    [switch] $Json,
-    [switch] $Full,
-    [switch] $Commands,
-    [switch] $DryRun,
-    [switch] $Garbage,
-    [string] $InputFile = ''
-)
+param([Parameter(Position = 0)] [string] $Command = '', [string] $ConfigDir = '',
+    [string] $Name = '', [string] $Match = '', [string] $TemplateKey = '',
+    [switch] $Json, [switch] $Full, [switch] $Commands, [switch] $DryRun,
+    [switch] $Garbage, [string] $InputFile = '')
 
-Import-Module (Join-Path $PSScriptRoot 'src/Redesign/PSNetRules.Cli.psm1') `
-    -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'src/Redesign/PSNetRules.Cli.psm1') -DisableNameChecking
 
 try {
     $result = Invoke-NRCommand -Command $Command -ConfigDir $ConfigDir `

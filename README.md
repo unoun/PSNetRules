@@ -1,298 +1,156 @@
 # PSNetRules
 
-PSNetRules is a Windows PowerShell 5.1 CLI for capturing, reviewing, validating, and generating changes to local Windows Firewall and DNS Client NRPT configuration. Run `.\PSNetRules.ps1` without a command to display command help.
+PSNetRules は、Windows ファイアウォールと NRPT（DNS Client の名前解決ポリシー）の現状を記録し、宣言した意図との差分だけを報告する pwsh 用 CLI である。目的は2つある。
 
-## Scope
+- 意図しない通信許可の検出: 新しく現れた Inbound Allow など、確認すべき変化を要確認として出す。
+- 棚卸しの手間削減: 既知のルール（inbox 系、capability 系など）は分類ポリシーと宣言で静かにし、変化がない日は報告がほぼ空になるようにする。
 
-PSNetRules manages these local resources:
+PSNetRules 自身は OS へ副作用のある操作をしない。書き換えるのは自分の設定ファイルだけであり、ルールの削除や変更は、提示されたコマンド文字列をユーザーが判断して手動で実行する。
 
-- Firewall Rules in `PersistentStore`, including each Rule and its seven associated Filter types.
-- Firewall Dynamic Keyword Addresses in `PersistentStore`.
-- The `Domain`, `Private`, and `Public` Firewall Profiles in `PersistentStore`.
-- Local NRPT rules returned by `Get-DnsClientNrptRule`.
+仕様の詳細は `docs/redesign-spec.md`、report 出力・declare 入力・宣言ファイルの形式は `docs/report-and-declare-formats.md` に定める。
 
-It does not manage GPO policy, `ActiveStore` as a whole, IPsec rule sets, DNS client/server interface settings, static routes, QoS, or Port Proxy.
+## 要件
 
-## Management model
+- PowerShell 7（pwsh）。
+- `capture` は管理者コンソールで実行する（フィルタ列挙と全ユーザー分のパッケージ一覧に管理者権限が要る）。それ以外のコマンドは通常コンソールでよい。
+- 検証（`Invoke-Verification.ps1`）には Pester、PSScriptAnalyzer、PSComplexity、PSMutant と、markdownlint 用の `npx` が要る。
 
-Firewall Rules are managed selectively. The other three resource collections—Firewall Profiles, Dynamic Keyword Addresses, and NRPT Rules—use whole-collection desired state.
+コマンドなしで実行すると全コマンドと主要オプションのヘルプを出し、終了コード0で終わる。不明なコマンドでもヘルプを出し、終了コード2で終わる。終了コードは 0=要確認なし、1=要確認あり、2=エラーである。
 
-During `capture`, PSNetRules records all current `PersistentStore` Firewall Rules in the Snapshot and builds a comparison inventory against `SystemDefaults`:
+## ユースケースとワークフロー
 
-- A current Rule whose Name also exists in `SystemDefaults` and whose comparable Rule and Filter properties match exactly is `DefaultExcluded`. It is not adopted automatically.
-- A Rule without an exact same-Name match is a `NewCandidate`. Review it with `diff` and explicitly adopt it when it should be managed.
-- An inconclusive comparison is reported as `ComparisonInconclusive`; it is not treated as a confirmed default match.
-- An adopted Rule remains managed even if it later becomes identical to a `SystemDefaults` Rule.
-- Rules recorded in `excludedFirewallRules` remain excluded from management and are not deleted by a generated plan.
-
-The comparison covers the Rule and its seven Filter objects. Identity, PolicyStore provenance, and runtime-status metadata are excluded from the comparison. The Snapshot stores each normalized comparison property as a `Value` field; complex-value canonicalization is performed only when required during comparison. Snapshot and State sidecars use schema version 1. Snapshot comparison fields do not store precomputed `Canonical` strings.
-
-## Files
-
-For a desired-state file named `network-rules.json`, PSNetRules maintains these related files in the same directory:
-
-| File | Purpose |
-|---|---|
-| `network-rules.json` | Desired state. `firewallRules` contains adopted Rules; `excludedFirewallRules` records Rules explicitly excluded from management. Profiles, Dynamic Keyword Addresses, and NRPT Rules represent their complete desired local collections. |
-| `network-rules.snapshot.json` | Latest captured local configuration and the `PersistentStore` / `SystemDefaults` comparison inventories used to classify Firewall Rules. |
-| `network-rules.state.json` | Adopted Firewall Rule Names and the mapping from each NRPT logical ID to its Windows-generated Name. |
-| `backups/` | Backups created before `adopt`, `unmanage`, and generated-plan execution. |
-
-The example configuration and JSON Schemas are in `examples/` and `schema/`. `network-rules.schema.json`, `snapshot.schema.json`, and `state.schema.json` describe the Desired Configuration and the two sidecar files respectively.
-
-## Requirements
-
-- Windows with the inbox `NetSecurity` and `DnsClient` PowerShell modules.
-- Windows PowerShell 5.1 for the CLI and generated scripts.
-- Administrator privileges for `capture` and for executing a generated change script.
-- Pester 6.x for the Pester suites.
-
-`diff`, `validate`, `adopt`, `unmanage`, `generate`, and `search` do not require elevation. `diff` reads the saved Snapshot; it does not query Windows. Run `capture` after the local configuration may have changed.
-
-## Initial setup
-
-From the repository root, run the following in an elevated Windows PowerShell 5.1 session:
+### 初回導入: 現状を受け入れる
 
 ```powershell
-.\PSNetRules.ps1 capture
+.\PSNetRules.Next.ps1 init             # 設定ディレクトリと空の宣言ファイルを作る
+.\PSNetRules.Next.ps1 capture          # 管理者コンソールで現在のルールを記録する
+.\PSNetRules.Next.ps1 report           # 要確認と要約を見る
+.\PSNetRules.Next.ps1 report -Json | .\PSNetRules.Next.ps1 declare -WhatIf
+.\PSNetRules.Next.ps1 report -Json | .\PSNetRules.Next.ps1 declare
+.\PSNetRules.Next.ps1 report           # 要確認が消えたことを確認する
 ```
 
-On the first capture, PSNetRules creates `network-rules.json` with an empty `firewallRules` collection, while capturing the current Profiles, Dynamic Keyword Addresses, NRPT Rules, and all `PersistentStore` Firewall Rules into the Snapshot. It also creates the State sidecar.
+`declare` は `report -Json` の出力全体を受け取り、各要確認項目の `Declaration`（現状を受け入れる宣言）を宣言ファイルへ取り込む。`Declaration` がない項目は飛ばし、1件もなければエラーになる。`-WhatIf` は書き込まずに、追加・置き換えの内容だけを表示する。受け入れたくない項目がある場合は、全体を渡さず、宣言オブジェクト1件またはその配列だけを標準入力か `-InputFile <path>` で渡す。
 
-Review the candidates, then adopt the Rules that should be managed:
+### 日常の棚卸し: 要確認だけ見る
 
 ```powershell
-.\PSNetRules.ps1 diff
-.\PSNetRules.ps1 adopt -New -WhatIf
-.\PSNetRules.ps1 adopt -New
-.\PSNetRules.ps1 validate
+.\PSNetRules.Next.ps1 capture          # 管理者コンソール
+.\PSNetRules.Next.ps1 report
 ```
 
-`capture` refreshes the Snapshot and managed-name inventory. It does not overwrite an existing desired-state file.
+変化がなければ要確認は空で、終了コードは0になる。要確認が出たら、各項目の `Declare:`（受け入れる宣言）と `Command:`（宣言どおりに OS 側を直すコマンド文字列）のどちらを取るか判断する。inbox 系の全フィールド照合は通常は自動判定され、`capture -Full` で強制できる。
 
-## Routine workflow
+### 意図しない許可の検出: new-inbound-allow への対処
 
-### Capture and review
+新しく現れた Inbound Allow は `new-inbound-allow` として要確認に出る。まず素性を調べ、意図したものなら宣言で受け入れ、そうでなければ削除を検討する。
 
 ```powershell
-# Refresh the local capture (run elevated).
-.\PSNetRules.ps1 capture
-
-# Review all Firewall classifications and other managed resources.
-.\PSNetRules.ps1 diff
-
-# Narrow the output to a Firewall classification.
-.\PSNetRules.ps1 diff -Status NewCandidate
-.\PSNetRules.ps1 diff -Status Rename
+.\PSNetRules.Next.ps1 report
+.\PSNetRules.Next.ps1 explain -Name '<ルール名>'
+.\PSNetRules.Next.ps1 search -Match 'direction=Inbound,enabled=true'
 ```
 
-`-Status` filters Firewall Rule classifications. When it is supplied, `diff` does not display the non-Firewall collection comparison.
+`explain` はそのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を JSON で出す。受け入れる場合は初回導入と同じく `report -Json | declare` で取り込む。不要なルールは次のゴミ掃除の流れで、バックアップしてから削除コマンドを実行する。
 
-`diff` reads in the direction desired -> snapshot: a `Modified` field change shows the desired value first and the captured value second, which is the change `adopt -Update` would write into the desired-state file. Rule Names are shown in single quotes so the exact Name can be copied into a `-Name` argument. When bulk adoption applies, `diff` ends with a `Next steps:` hint naming the corresponding `adopt` command. For other managed resources, `+` means present only in the Snapshot (`OnlyInSnapshot`) and `-` means present only in the desired state (`OnlyInDesired`).
-
-The main Firewall Rule statuses are:
-
-| Status | Meaning |
-|---|---|
-| `NewCandidate` | Current unmanaged Rule without an exact same-Name `SystemDefaults` match. |
-| `DefaultExcluded` | Current unmanaged Rule that exactly matches a same-Name `SystemDefaults` Rule. |
-| `ComparisonInconclusive` | The available comparison data cannot establish an exact match. |
-| `InSync` / `Modified` | Adopted Rule matches / differs from the latest capture. |
-| `Missing` | Adopted Rule is absent from the latest capture. |
-| `Rename` | A `Missing` Rule and a `NewCandidate` have an unambiguous one-to-one match after ignoring Name. |
-| `DeletePending` / `DeleteComplete` | An adopted Name was removed from desired state; the Rule is still present / is already absent in the latest capture. |
-| `Excluded` / `ExcludedMissing` | An explicitly excluded Rule is present / absent in the latest capture. |
-
-### Search Rules
-
-`search` finds Firewall Rules in the latest capture Snapshot (default) or in the desired-state file (`-Source Desired`). Conditions combine with AND; repeated values of one parameter combine with OR. Substring matches are case-insensitive.
+### ゴミ掃除: garbage から削除まで
 
 ```powershell
-# Inbound Allow Rules in the Snapshot.
-.\PSNetRules.ps1 search -Direction Inbound -Action Allow
-
-# Rules whose security filters mention a SID, in the desired state.
-.\PSNetRules.ps1 search -Source Desired -Sid S-1-5-18
-
-# Substring match across every field.
-.\PSNetRules.ps1 search -Text sql
-
-# Rules whose Program file no longer exists on this computer.
-.\PSNetRules.ps1 search -MissingProgram
+.\PSNetRules.Next.ps1 garbage          # 候補を理由・確信度・判断材料付きで見る
+.\PSNetRules.Next.ps1 backup -Garbage  # 削除前に候補をバックアップする
+.\PSNetRules.Next.ps1 garbage -Commands
 ```
 
-With `-MissingProgram`, Rules whose Program is blank or `Any` are skipped. Paths that cannot be verified (relative paths, paths containing `%`, or access errors) are reported as `Unverifiable` instead of `Missing`; environment variables are not expanded. The full specification is in `docs/search-command-spec.md`.
+`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group・理由などのコメント行を付けて出す。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。inbox 系の報告のみ信号（`inbox-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
 
-### Adopt or update Rules
+`backup` は対象指定がなければ0件をバックアップする。対象は `-Name <ルール名>`、`-TemplateKey <キー>`、`-Garbage`（削除コマンドを持つゴミ候補一括）、`-Match <述語>` で指定し、複数指定は和集合になる。
+
+### ポリシー変更: 処分の変化を確認する
+
+分類ポリシーは設定ディレクトリの `policies.json` に書く。デフォルトポリシーはコピーされず参照され、ユーザーポリシーが先に評価され、デフォルトは ID で無効化できる。変更したら、検証してから処分が変わるルールを確認する。
 
 ```powershell
-# Preview and adopt all NewCandidate Rules.
-.\PSNetRules.ps1 adopt -New -WhatIf
-.\PSNetRules.ps1 adopt -New
-
-# Adopt one or more selected candidates.
-.\PSNetRules.ps1 adopt -Name 'Rule-Name'
-
-# Replace adopted Rules' desired settings with their latest captured settings.
-# Without -Name this updates all Modified Rules; with -Name, the named Rules.
-.\PSNetRules.ps1 adopt -Update -WhatIf
-.\PSNetRules.ps1 adopt -Update
-.\PSNetRules.ps1 adopt -Update -Name 'Rule-Name'
-
-# Review and accept detected name-only replacements.
-.\PSNetRules.ps1 adopt -Rename -WhatIf
-.\PSNetRules.ps1 adopt -Rename
-.\PSNetRules.ps1 adopt -Rename -Name 'Old-Rule-Name'
-
-# Accept that adopted Rules have disappeared from Windows and remove them
-# from the desired state and the managed inventory (no exclusion is recorded).
-# Without -Name this removes all Missing Rules; with -Name, the named Rules.
-.\PSNetRules.ps1 adopt -Missing -WhatIf
-.\PSNetRules.ps1 adopt -Missing
-.\PSNetRules.ps1 adopt -Missing -Name 'Rule-Name'
+.\PSNetRules.Next.ps1 validate
+.\PSNetRules.Next.ps1 policy
+.\PSNetRules.Next.ps1 report
 ```
 
-`adopt` changes the desired-state and State files, not Windows Firewall. It displays the selected Rules, supports `-WhatIf` and confirmation, and creates file backups before writing. `-Rename -Name` takes the old Name shown by `diff`. Rename detection is limited to unique one-to-one matches; ambiguous matches remain `Missing` and `NewCandidate`, which can be resolved with `adopt -Missing` followed by `adopt -New`. Bulk `-Update` covers `Modified` Rules only; a `DeletePending` Rule is restored only when named explicitly with `-Update -Name`. Unlike `unmanage`, `adopt -Missing` does not record an exclusion, so a Rule that later reappears is reported as a `NewCandidate` again.
+`policy` は現在のポリシーを最新 capture へ適用したら処分が変わるルールの一覧を出す。`-Json` で JSON 出力になる。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。
 
-### Stop managing Rules without deleting them
-
-Use `unmanage` when a Rule must remain in Windows but should no longer be controlled by PSNetRules:
+### ルール調査: explain と search
 
 ```powershell
-.\PSNetRules.ps1 unmanage -Name 'Rule-Name' -WhatIf
-.\PSNetRules.ps1 unmanage -Name 'Rule-Name'
-.\PSNetRules.ps1 unmanage -Name 'Rule-A', 'Rule-B'
+.\PSNetRules.Next.ps1 explain -Name '<ルール名>'
+.\PSNetRules.Next.ps1 search -Match 'direction=Inbound,program~Dropbox,enabled=true'
+.\PSNetRules.Next.ps1 search -Match 'class=capability' -Json
 ```
 
-`unmanage` removes the selected Names from `firewallRules` and the managed-name inventory, then records them in `excludedFirewallRules`. It can resolve a Name from desired state, the managed inventory, the latest Snapshot, or the exclusion list. All requested Names are validated before any file is changed. The command stages both replacement files, creates backups, and attempts to restore the originals if the commit fails. It does not change Windows Firewall or the Snapshot.
+`search` の述語は `field=value`（等値）と `field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形である。同じ述語は `garbage -Match` と `backup -Match` でも使える。
 
-A present excluded Rule is reported as `Excluded`; if it later disappears, its exclusion remains recorded as `ExcludedMissing`. Excluded Rules do not return as `NewCandidate` and are not deleted by `generate`. To resume managing a current Rule, use `adopt -Name 'Rule-Name'`.
+## コマンド一覧
 
-Do not remove a Rule only from `firewallRules` when the intent is to leave it in Windows but stop managing it. Removing an adopted Rule from desired state while leaving its Name in the State inventory intentionally marks it `DeletePending`; `generate` will emit a removal command for it. Use `unmanage` for an exclusion.
+全コマンド共通で `-ConfigDir <path>` を受ける。
 
-### Validate, generate, and apply
+| コマンド | 主要オプション | 役割 |
+| --- | --- | --- |
+| `init` | `[-WhatIf]` | 設定ディレクトリと空の宣言ファイルを作る |
+| `capture` | `[-Full] [-WhatIf]` | 管理者コンソールで現状を記録する |
+| `report` | `[-Json]` | 要確認（Attention）と要約（Summary）を出す |
+| `garbage` | `[-Match <述語>] [-Commands] [-Json]` | ゴミ候補を理由と確信度付きで出す |
+| `explain` | `-Name <ルール名>` | 1ルールの分類と判定を JSON で出す |
+| `validate` | `[-Json]` | 設定・ポリシー・宣言を検証する |
+| `policy` | `[-Json] [-DryRun]` | 処分が変わるルールの一覧を出す |
+| `backup` | `[-Name <ルール名>] [-TemplateKey <キー>] [-Garbage] [-Match <述語>] [-WhatIf]` | 対象ルールの全情報をバックアップする |
+| `search` | `[-Match <述語>] [-Json]` | 述語でルールを検索する |
+| `declare` | `[-InputFile <path>] [-WhatIf]` | 宣言 JSON を宣言ファイルへマージする |
+
+`-WhatIf` は自分のファイルを変更する操作（init、capture、backup、declare）にだけ付ける。`-Json` を持つコマンドは JSON 出力に切り替え、explain は常時 JSON 出力である。
+
+## 設定ディレクトリ
+
+設定ディレクトリは、`-ConfigDir` の指定、`XDG_CONFIG_HOME` 配下の `PSNetRules`、`%APPDATA%` 配下の `PSNetRules` の順で決まる。相対パスの環境変数は無視される。宣言はマシン固有のものであるため、設定ディレクトリもマシンごとに持つ。
+
+| ファイル | 内容 |
+| --- | --- |
+| `declarations.json` | 宣言ファイル（下記） |
+| `policies.json` | ユーザーポリシーと、無効化するデフォルトポリシーの ID |
+| `settings.json` | 任意設定（記録 compaction の閾値、バックアップ保持、フルチェック間隔） |
+| `snapshot.json` | 最新 capture の全フィールド記録 |
+| `records.jsonl` | capture の追記記録（初見・最終確認の導出元） |
+| `backups/` | `backup` の出力先 |
+
+`report`、`garbage`、`explain`、`search`、`backup`、`policy` は snapshot だけを見て動き、OS へ問い合わせない。
+
+## 宣言ファイル
+
+`declarations.json` は `deviations`、`accepted`、`profiles`、`nrpt`、`dynamicKeywords` の5セクションからなり、各セクションは宣言オブジェクトの配列である。種別は次のとおりである。
+
+- `deviation`: inbox 系ルールの Enabled が基準値と違うことの宣言。identity はルール名。
+- `accepted`: テンプレート単位で現状を受け入れる宣言。identity はテンプレートキー。
+- `profile`: ファイアウォールプロファイルの宣言集合。identity はプロファイル名。
+- `nrpt`: NRPT ルールの宣言集合。identity は namespace 集合。
+- `dynamicKeyword`: Dynamic Keyword の宣言集合。identity はキーワード。
+
+宣言は `declare` で取り込むか、手編集する。手編集後は `validate` で検証する。宣言の削除は手編集で行い、実体がなくなった宣言は report で孤立として報告されるが自動削除はされない。各 kind のフィールド、identity、手編集時の注意、validate の検証内容は `docs/report-and-declare-formats.md` に定める。
+
+## 検証方法
 
 ```powershell
-# Validate the desired-state file.
-.\PSNetRules.ps1 validate
+# 全検証（ミューテーションテスト含む）
+pwsh -NoProfile -File ./Invoke-Verification.ps1
 
-# Generate a reviewable script (default: network-rules.generate.ps1).
-.\PSNetRules.ps1 generate
+# 反復用: 変更分に影響するミューテーションシャードだけ実行する
+pwsh -NoProfile -File ./Invoke-Verification.ps1 -ChangedMutationOnly
 
-# Review the generated commands in an elevated session.
-.\network-rules.generate.ps1 -WhatIf
-
-# Execute only after reviewing the plan and its targets.
-.\network-rules.generate.ps1
-
-# Capture again and verify the resulting state.
-.\PSNetRules.ps1 capture
-.\PSNetRules.ps1 diff
+# ミューテーションを省いた速い確認
+pwsh -NoProfile -File ./Invoke-Verification.ps1 -SkipMutation
 ```
 
-`generate` only writes a PowerShell script; it does not change Windows settings. Use `-OutputPath` to choose another output file and `-Force` to overwrite an existing generated script.
+全検証は PSScriptAnalyzer（0件）、PSComplexity（上限15）、markdownlint（README と再設計文書、設定は `.markdownlint.yaml`）、再設計と旧実装の Pester スイート（カバレッジ99%）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
 
-The generated script:
+実機確認は別に用意されている。`contract-tests/Invoke-RedesignRealMachineCheck.ps1` を管理者と通常ユーザーで1回ずつ実行すると、契約テスト、単体テスト、全コマンドの実行を一時設定ディレクトリに対して行い、結果をテキストファイルへ出す。実設定ディレクトリには触れず、OS の状態も変えない。
 
-- Requires Windows PowerShell 5.1 and an elevated administrator token.
-- Is bound to the generating computer and the SHA-256 hashes of the module, desired configuration, Snapshot, and State files.
-- Rechecks the live local configuration and the `PersistentStore` / `SystemDefaults` comparison inventories before applying changes.
-- Creates backups of the configuration, Snapshot, and State before execution.
-- Requires the exact confirmation phrase `EXECUTE GENERATED PLAN` before making changes.
-- Uses `-WhatIf` for mutating cmdlets that support it. `Update-NetFirewallDynamicKeywordAddress` does not support `-WhatIf`; in preview mode the generated script prints the exact command instead of invoking it.
-- Reconciles Firewall Rules only when they are in the managed inventory or desired state and are not explicitly excluded. Unmanaged Rules are left untouched.
+## 文書
 
-The generated operation is not transactional. If a Windows cmdlet fails after earlier commands have succeeded, Windows may be left partially changed. The pre-execution backups are available for recovery and reconciliation.
-
-## Tests and quality checks
-
-The test suites separate module behavior, Windows cmdlet contracts, and real system integration:
-
-- **Unit** (`tests/`): Pester tests for module behavior and the `PSNetRules.ps1` entry point. Windows cmdlets are mocked at the OS boundary. The Unit runner targets 99% module line coverage by default.
-  - `PSNetRules.Tests.ps1` is platform-independent and also runs under PowerShell 7 on non-Windows platforms: the shared setup in `tests/Common/` falls back to the signature-only stub modules under `tests/Stubs/` when the real `NetSecurity` and `DnsClient` modules do not exist. On Windows the real modules are always used, and a failure to load them is an error.
-  - `PSNetRules.Windows.Tests.ps1` holds the few tests that require real Windows objects (a `CimInstance`, the Windows security principal). It is part of the unit suite so those module lines stay inside the coverage gate; the runner includes it only on Windows, and its tests skip themselves on other platforms.
-- **Contract** (`contract-tests/`): elevated, read-only checks against installed Windows cmdlet parameters and real native objects.
-  - The redesign suite (`PSNetRules.Redesign.Contract.Tests.ps1`, runner `Run-RedesignContractTests.ps1`, pwsh) applies the inventory shape contract (`tests/Common/PSNetRules.InventoryShape.ps1`) to the inventory enumerated from the real cmdlets. The redesign unit tests apply the identical check to inventories built from fake cmdlets, so the mocks and the real provider are pinned to the same shape from both sides. The legacy contract suite stays separate and is removed with the legacy implementation.
-  - `Invoke-RedesignRealMachineCheck.ps1` is the one-shot real-machine check: run it once elevated and once as a normal user, and compare the two result files. It enumerates, runs the contract and unit tests, exercises every redesign command against a temporary config directory, and performs the one-time cross-check against the legacy capture. It never touches the real configuration directory or changes OS state.
-- **Integration** (`integration-tests/`): guarded create/update/delete tests for temporary Firewall Rules, local NRPT Rules, and Dynamic Keyword Addresses. Firewall Profiles are read-only in this suite. No system changes occur unless `-AllowSystemChanges` is supplied and the confirmation phrase is accepted.
-- **PSScriptAnalyzer**: static PowerShell lint checks.
-- **PSComplexity**: static complexity checks for function maintainability.
-
-Unit tests are run first, then Contract tests, then Integration tests. PSScriptAnalyzer and PSComplexity are independent static quality gates and must also pass.
-
-`Invoke-Verification.ps1` at the repository root runs the local quality gates in one go and exits non-zero if any gate fails, with a summary table naming the failed gates:
-
-- PSScriptAnalyzer with zero findings (custom rules included).
-- PSComplexity with cyclomatic and cognitive complexity at most 15, measured recursively over `src/` so the redesign modules under `src/Redesign/` are included.
-- The redesign Pester suite (`tests/Run-RedesignTests.ps1`) and the legacy unit suite (`tests/Run-UnitTests.ps1`), each with the 99% coverage target.
-- Every PSMutant redesign shard under `configs/psmutant-redesign-*.json` (all 13 operators, break 100, one process per shard).
-- The budget gates from `docs/redesign-spec.md` section 13: redesign product code at most 2,700 lines (including the PSNetRules.Next.ps1 entry script), at most 150 mutants per shard, a wall-clock budget for the redesign test run, and at most 20 minutes for the whole verification.
-
-```powershell
-# Full verification, including mutation testing (several minutes).
-pwsh -NoProfile -File .\Invoke-Verification.ps1
-
-# Quick check without the mutation shards.
-pwsh -NoProfile -File .\Invoke-Verification.ps1 -SkipMutation
-
-# Iteration check: only the mutation shards affected by changed files.
-# Shards that do not run are listed as Skipped, never as passed; this
-# does not replace the full run before merging.
-pwsh -NoProfile -File .\Invoke-Verification.ps1 -ChangedMutationOnly
-
-# Redesign performance measurement on a synthetic 600-rule inventory
-# (capture post-processing and report; enumeration cost excluded).
-pwsh -NoProfile -File .\Measure-RedesignPerformance.ps1
-
-# Redesign-only check while the legacy implementation still exists.
-pwsh -NoProfile -File .\Invoke-Verification.ps1 -SkipLegacyTests
-```
-
-Contract and Integration tests are not part of `Invoke-Verification.ps1`; they need an elevated Windows machine and are run separately as below.
-
-```powershell
-# Unit tests (Windows PowerShell 5.1 or PowerShell 7).
-powershell.exe -NoProfile -File .\tests\Run-UnitTests.ps1
-pwsh.exe -NoProfile -File .\tests\Run-UnitTests.ps1
-
-# Contract tests (elevated; run only after Unit tests pass).
-powershell.exe -NoProfile -File .\contract-tests\Run-ContractTests.ps1
-
-# Redesign contract tests (elevated pwsh, read-only).
-pwsh.exe -NoProfile -File .\contract-tests\Run-RedesignContractTests.ps1
-
-# Redesign real-machine check (run elevated, then again as a normal user).
-pwsh.exe -NoProfile -File .\contract-tests\Invoke-RedesignRealMachineCheck.ps1
-
-# Integration tests (elevated; preview only unless explicitly authorized).
-powershell.exe -NoProfile -File .\integration-tests\Run-IntegrationTests.ps1
-```
-
-The Integration runner defaults to a read-only preview. To authorize its temporary Firewall Rule, NRPT Rule, and Dynamic Keyword Address create/update/delete checks, run it with `-AllowSystemChanges` and enter the exact confirmation phrase shown by the runner. Use this only on a machine where those temporary local changes are acceptable.
-
-The coverage percentage measures executed code in `src/PSNetRules.psm1`; it does not measure assertion strength or mutation score. The root CLI is invoked in child PowerShell processes, so its child-process lines are not part of the module coverage percentage.
-
-## Performance tests
-
-The opt-in performance harness measures the Capture post-enumeration work and the Diff in-memory pipeline using a fixed synthetic workload. It does not query or modify the machine's Firewall or NRPT configuration. It is separate from the correctness gates.
-
-```powershell
-# Print the stage breakdown using the default three measured iterations.
-.\performance-tests\Measure-PSNetRulesPerformance.ps1
-
-# Establish a reviewed baseline explicitly (the file must not already exist).
-.\performance-tests\Measure-PSNetRulesPerformance.ps1 `
-    -Mode InitializeBaseline `
-    -BaselinePath '.\performance-tests\PerformanceBaseline.json'
-
-# Fail when any measured metric is at least 5% slower than the baseline.
-.\performance-tests\Measure-PSNetRulesPerformance.ps1 `
-    -Mode Test `
-    -BaselinePath '.\performance-tests\PerformanceBaseline.json'
-```
-
-Use the same machine, PowerShell host, workload, iteration count, and warm-up count for baseline and test runs. See [performance test details](performance-tests/README.md) for measured stages, baseline requirements, and report output.
-
-## Windows Firewall rule model
-
-For the relationship between Rule properties, Filters, Direction, Local/Remote, Profile, Application/Service, rule precedence, and default actions, see [Windows Firewall Rule の構造と通信判定](docs/windows-firewall-rule-model.md).
+- `docs/redesign-spec.md`: 仕様書。分類、ポリシー、宣言、ゴミ検出、予算、コマンド体系を定める。
+- `docs/report-and-declare-formats.md`: report 出力形式、declare 入力形式、`declarations.json` の仕様。

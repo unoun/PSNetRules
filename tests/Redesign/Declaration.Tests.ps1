@@ -188,6 +188,70 @@ Describe 'declare merge' {
     }
 }
 
+Describe 'report output to declare' {
+    BeforeEach {
+        $script:path = Join-Path $TestDrive 'declarations.json'
+        '{"deviations":[],"accepted":[]}' | Set-Content $script:path
+    }
+    It 'imports Attention declarations from report JSON end to end' {
+        $dynamic = ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source (
+            [pscustomobject]@{ Id = '{DK}'; Keyword = 'kw'
+                Addresses = @('192.0.2.1'); AutoResolve = $false })
+        $snapshot = New-Snapshot @{
+            profiles = @(New-ProfileEntry); nrpt = @(New-NrptEntry)
+            dynamicKeywords = @($dynamic) }
+        $report = Get-NRReport -Snapshot $snapshot `
+            -Declaration $script:emptyDeclaration -RecordSummary $null
+        $report.ExitCode | Should-Be 1
+        $reportJson = $report | ConvertTo-Json -Depth 8
+        Invoke-NRDeclare -Path $script:path -InputText $reportJson `
+            -PolicyId @('inbox') -WhatIf |
+            Should-MatchString 'Added profile'
+        (Read-NRDeclarationFile -Path $script:path).Profiles.Count |
+            Should-Be 0
+        $output = Invoke-NRDeclare -Path $script:path `
+            -InputText $reportJson -PolicyId @('inbox')
+        $output | Should-MatchString 'Added profile'
+        $output | Should-MatchString "Added nrpt declaration '.web.nhk'"
+        $declared = Read-NRDeclarationFile -Path $script:path
+        $declared.Profiles[0]['name'] | Should-Be 'Public'
+        $declared.Nrpt[0]['namespace'] | Should-BeCollection @('.web.nhk')
+        # Summary.dynamicUndeclared is not an Attention item, so the
+        # report form does not import it.
+        $declared.DynamicKeywords.Count | Should-Be 0
+        $after = Get-NRReport -Snapshot $snapshot `
+            -Declaration $declared -RecordSummary $null
+        $after.Attention.Count | Should-Be 0
+        $after.ExitCode | Should-Be 0
+    }
+    It 'skips null and missing Declaration values in report form' {
+        $input = '{"Attention":[{"Kind":"x"},' +
+            '{"Kind":"y","Declaration":null},' +
+            '{"Kind":"z","Declaration":' +
+            '{"kind":"accepted","templateKey":"k"}}],' +
+            '"Summary":{},"ExitCode":1}'
+        Invoke-NRDeclare -Path $script:path -InputText $input `
+            -PolicyId @('inbox') | Should-MatchString 'Added accepted'
+        (Read-NRDeclarationFile -Path $script:path).Accepted.Count |
+            Should-Be 1
+    }
+    It 'rejects report form without any Declaration' {
+        { Invoke-NRDeclare -Path $script:path `
+                -InputText '{"Attention":[],"Summary":{},"ExitCode":0}' `
+                -PolicyId @('inbox') } |
+            Should-Throw '*no Declaration to import*'
+        { Invoke-NRDeclare -Path $script:path `
+                -InputText '{"Attention":[{"Declaration":null}]}' `
+                -PolicyId @('inbox') } |
+            Should-Throw '*no Declaration to import*'
+        { Invoke-NRDeclare -Path $script:path -InputText 'null' `
+                -PolicyId @('inbox') } |
+            Should-Throw '*Cannot bind argument to parameter*'
+        (Read-NRDeclarationFile -Path $script:path).Accepted.Count |
+            Should-Be 0
+    }
+}
+
 Describe 'declaration primitives' {
     It 'lists allowed fields per kind' {
         @(Get-NRAllowedField -Kind deviation) |

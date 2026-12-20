@@ -30,7 +30,7 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/Redesign/PSNetRules.Garbage.psm1:73:-gt -> -ge": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way.",
-    "src/Redesign/PSNetRules.Garbage.psm1:20:$traffic -join ' ' -> $traffic": "Interpolating the array into the detail string joins elements with a space, identical to the explicit join."
+    "src/Redesign/PSNetRules.Garbage.psm1:70:-gt -> -ge": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way.",
+    "src/Redesign/PSNetRules.Garbage.psm1:19:$traffic -join ' ' -> $traffic": "Interpolating the array into the detail string joins elements with a space, identical to the explicit join."
   }
 }

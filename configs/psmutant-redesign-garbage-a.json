@@ -29,6 +29,6 @@
     "NumberBoundary"
   ],
   "equivalents": {
-    "src/Redesign/PSNetRules.Garbage.psm1:73:1 -> 0": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way."
+    "src/Redesign/PSNetRules.Garbage.psm1:70:1 -> 0": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way."
   }
 }
