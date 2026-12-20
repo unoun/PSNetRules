@@ -19,6 +19,10 @@ BeforeAll {
                 'application' { [pscustomobject]($base + @{ Program = 'Any'; Package = '' }) }
                 'service' { [pscustomobject]($base + @{ Service = 'Any' }) }
                 'interface' { [pscustomobject]($base + @{ InterfaceAlias = 'Any' }) }
+                'interfaceType' { [pscustomobject]($base + @{ InterfaceType = 'Any' }) }
+                'security' { [pscustomobject]($base + @{ LocalUser = 'Any'; RemoteUser = 'Any'
+                    RemoteMachine = 'Any'; Authentication = 'NotRequired'
+                    Encryption = 'NotRequired'; OverrideBlockRules = $false }) }
             }
         }
         @{

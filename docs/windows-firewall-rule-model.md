@@ -205,6 +205,9 @@ Application Filter と Service Filter は、異なる対象を識別する条件
 | Rule 本体 | `PackageFamilyName` | パッケージ化アプリのファミリー名（capability 形式の絞り込み） |
 | Rule 本体 | `Owner` | そのアカウントから来る／行く通信だけに一致させる所有者 SID |
 | Security | `LocalUser` | 通信の主体（ユーザー、サービス、アプリコンテナ等の SID）の SDDL |
+| Security | `RemoteUser` / `RemoteMachine` | 認証された相手ユーザー／コンピューターの SDDL |
+| Security | `Authentication` / `Encryption` / `OverrideBlockRules` | IPsec 認証・暗号化の要求と Block 上書き |
+| InterfaceType | `InterfaceType` | 有線／無線／RemoteAccess 等のインターフェース種別 |
 | Service | `Service` | Windows Service の短いサービス名 |
 
 `Program` は「どの実行ファイルか」、`Service` は「その通信をどの Windows Service として行っているか」を絞り込む。`svchost.exe` のように複数サービスをホストする実行ファイルでは、Service 条件を加えて特定サービスに限定できる。
@@ -222,7 +225,7 @@ flowchart TB
 
 これは Filter 条件の概念図であり、Windows のアプリケーション識別やサービス識別の内部実装を表すものではない。Application identity は Windows Filtering Platform の Application Layer Enforcement（ALE）で扱われる。
 
-`PackageFamilyName` と `Owner` は Filter ではなく Rule 本体のプロパティである。`Package`（Package SID）は Application Filter、`LocalUser` は Security Filter にある。どれも照合条件であり、指定されていれば他の条件と AND で評価される。`LocalUser` の SDDL に含まれる主体はユーザー、サービス、アプリコンテナなどであり、その主体から来る／行くパケットだけが一致する。Firewall CSP では同じ考え方が `App/PackageFamilyName` と `LocalUserAuthorizedList`（アプリコンテナの認可ユーザーの SDDL）として現れる。
+`PackageFamilyName` と `Owner` は Filter ではなく Rule 本体のプロパティである。`Package`（Package SID）は Application Filter、`LocalUser` 等は Security Filter、`InterfaceType` は Interface Type Filter にある。PSNetRules はこれら全フィルタを列挙し、snapshot の全フィールドとして保持する。どれも照合条件であり、指定されていれば他の条件と AND で評価される。`LocalUser` の SDDL に含まれる主体はユーザー、サービス、アプリコンテナなどであり、その主体から来る／行くパケットだけが一致する。Firewall CSP では同じ考え方が `App/PackageFamilyName` と `LocalUserAuthorizedList`（アプリコンテナの認可ユーザーの SDDL）として現れる。
 
 参照:
 
@@ -340,7 +343,7 @@ ActiveStore のルールには由来を示す `PolicyStoreSourceType` が付く�
 
 PSNetRules は OS へ副作用のあることをせず、capture で取得した snapshot と宣言ファイル（`declarations.json`）を照合して report を出す。OS 上の変更は、提示されたコマンド文字列をユーザーが手動で実行する。
 
-- ルールは分類（inbox、capability、GUID+Package、GUID+Program、HNS、残余）と分類ポリシーで処分（`ignore` / `deviation` / `manage` / `report`）を決める。
+- ルールは分類（inbox、capability、GUID+Package、GUID+Program、HNS、residual）と分類ポリシーで処分（`ignore` / `deviation` / `manage` / `report`）を決める。
 - inbox 系は SystemDefaults との逸脱だけを宣言する差分管理とする。
 - プロファイル、NRPT、Dynamic Keyword は全項目の宣言集合管理とし、宣言照合は PersistentStore に対して行う。ActiveStore との差は report の要約表示に出す。
 - GPO / MDM / Dynamic 由来ルールは見えているが管理せず、削除候補にもしない。

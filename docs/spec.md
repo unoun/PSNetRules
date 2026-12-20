@@ -28,11 +28,11 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 | GUID+Package | Name が GUID 形式で、Package SID がある |
 | GUID+Program | Name が GUID 形式で、Program が絶対パス |
 | HNS | Name が `HNS Container Networking` で始まる |
-| 残余 | 上記のいずれにも当たらない（例: MSI Center） |
+| residual | 上記のいずれにも当たらない（例: MSI Center） |
 
-- これは生成元の証明ではなく、述語による切り分けである。将来 OS が新形式を出したら残余に落ちる。
+- これは生成元の証明ではなく、述語による切り分けである。将来 OS が新形式を出したらresidualに落ちる。
 - capability 系の `packageFamily` は、Name の先頭部分から切り出さず、Rule 本体の `PackageFamilyName` プロパティから取る。Name は識別子であり照合条件ではない。`PackageFamilyName` が空または null の場合は `packageFamily` も空とし、Name から補わない。GUID+Package 系の `packageFamily` は従来どおり Group のリソース参照から取るパッケージ名である。
-- 残余クラスは無視しない。GUID+Program 系もデフォルトでは無視しない。
+- residualクラスは無視しない。GUID+Program 系もデフォルトでは無視しない。
 
 ## 3. 分類ポリシー
 
@@ -77,7 +77,7 @@ capture した Firewall ルールは、述語によって次のクラスに分�
 
 - パス正規化は、純粋なバージョン番号だけのセグメント（例: `158.0.4370.61`）と、WindowsApps のパッケージフルネーム部分だけを `*` に置換する。それ以外は触らない。`Office16` のような数字混じりのセグメントは置換しない。
 - 大文字小文字は同一視する。環境変数は展開形に寄せる。
-- DisplayName・Group・Description は identity に入れない。ラベルとゴミ信号（バージョンの古さ）にだけ使う。例外は残余クラスで、Program も Package もなく他に安定した識別子がないため、対象部分に DisplayName の正規化形（前後空白除去・小文字化）を使う。DisplayName が空の場合は Name に落とす。
+- DisplayName・Group・Description は identity に入れない。ラベルとゴミ信号（バージョンの古さ）にだけ使う。例外はresidualクラスで、Program も Package もなく他に安定した識別子がないため、対象部分に DisplayName の正規化形（前後空白除去・小文字化）を使う。DisplayName が空の場合は Name に落とす。
 - Owner は照合条件である（そのアカウントから来る／行くパケットだけが一致する）。テンプレートキーには SID 値ではなく区分（SYSTEM／ユーザー／null）で入れる。同じ対象でも Owner 区分が違えば別テンプレートとする。異なるユーザー SID どうしは同じ「ユーザー」区分に畳まれるため、テンプレート同一性は照合条件の完全一致より粗い。
 - RemoteAddress は範囲区分でテンプレートキーに入れる。キーワード（Any、LocalSubnet、DNS、DHCP、WINS、DefaultGateway、PlayToDevice）はその名前を区分とし、それ以外の具体的なアドレス・範囲はすべて「特定アドレス」として一括する。複数値では各値の区分を重複なく並べる。具体的なアドレスは属性として記録に残す。
 - Enabled は identity ではなく属性とする。無効化は同一ルールの状態変化として扱う。
@@ -129,7 +129,7 @@ capture した Firewall ルールは、述語によって次のクラスに分�
   - 通常チェックで未宣言の Enabled 逸脱を見つけた（即時格上げ）
 - 最終フルチェック日時・OS ビルド・基準線ハッシュは記録から導出する。
 - 列挙中の OS 側変更による混在は完全には検出できない。完全性検証として、ルール名の重複、フィルタ件数とルール件数の不一致、ルールに対応するフィルタの欠落があれば capture を例外で失敗させ、snapshot を書かない。混在はあり得る前提とし、次回 capture で自己修復する。
-- snapshot は最新 capture の内容で上書きし、全フィールドを保持する。report・garbage・explain・search・backup は capture 後に snapshot だけを見て動くため、全フィールドが必要である。backup は削除前に全情報を残す用途でもある。
+- snapshot は最新 capture の内容で上書きし、全フィールドを保持する。全フィールドにはルール本体と全フィルタ（Address・Port・Application・Service・Interface・InterfaceType・Security）のプロパティを含み、Security Filter の `LocalUser`・`RemoteUser`・`RemoteMachine`・`Authentication`・`Encryption`・`OverrideBlockRules` と Interface Type Filter の `InterfaceType` も含む。これらは逸脱比較・完全重複判定・backup の対象になる。report・garbage・explain・search・backup は capture 後に snapshot だけを見て動くため、全フィールドが必要である。backup は削除前に全情報を残す用途でもある。
 
 ## 8. 記録（records）
 
@@ -159,7 +159,7 @@ first-seen / last-seen、出現・消失は記録から導出する。
 - GUID+Package 系: リソース参照のパッケージ名・バージョンがインストール済みに無い／古い、完全重複（名前以外全フィールド一致。WSA の Inbound / Outbound 各ペアが該当）
 - HNS: 名前内のネットワーク GUID や InterfaceAlias が現存しない。InterfaceAlias が複数値の場合は各値を個別に確認し、1つでも現存すれば（Any を含む場合も）現存と判定し、全て現存しない場合だけ候補にする
 - inbox 系: 未宣言の逸脱（`inbox-deviation`）、対応サービスが無い（`service-missing`）。削除推奨はせず報告のみとする。これらの信号は `garbage` の候補一覧（テキスト・`-Json`）には出るが、削除コマンドを持たないため `garbage -Commands` の削除コマンド列には含まれない
-- GUID+Program 系・残余: Program 実体が無い、同一テンプレートの旧バージョン、完全重複。Program=Any でポートだけ開いているものはゴミではなく要確認とする
+- GUID+Program 系・residual: Program 実体が無い、同一テンプレートの旧バージョン、完全重複。Program=Any でポートだけ開いているものはゴミではなく要確認とする
 
 重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name の違いは重複を妨げない。Owner は照合条件なので、Owner が違えば条件が違い重複ではない。ただしテンプレートキーは Owner 区分までしか見ないため、同一テンプレートの複数インスタンスは重複候補として報告するにとどめ、完全一致の証明とはしない。capability 形式（`PackageFamilyName` で絞り込む）と GUID+Package 形式（Package SID で絞り込む）は定義が異なるため、重複とはみなさない。
 同一テンプレートの複数インスタンスでは、バージョンで新旧が決まる場合だけ最新を示す。バージョンがない場合は新旧を断定せず、重複相手の名前と Group（あれば）を併記する。
@@ -171,7 +171,7 @@ AppContainer Mappings の Moniker は、`package-family-missing` と `capability
 
 ## 11. 報告の重大度
 
-- **要確認**（個別表示）: 残余・GUID+Program 系の新規 Inbound Allow、未宣言の inbox 逸脱、ignore 対象クラスの異常属性、宣言した逸脱が戻された、Program=Any で特定ポートの Inbound（未宣言のもの）
+- **要確認**（個別表示）: residual・GUID+Program 系の新規 Inbound Allow、未宣言の inbox 逸脱、ignore 対象クラスの異常属性、宣言した逸脱が戻された、Program=Any で特定ポートの Inbound（未宣言のもの）
 - **要約表示**（件数と代表例）: Outbound の新規テンプレート件数、capability 系の件数の前回 capture からの増減、SystemDefaults ベースライン自体の変更（前回 capture のベースラインハッシュとの比較）。前回 capture がなければ増減・変更は主張しない
 - **別レポート**: ゴミ候補。diff に混ぜず、掃除したいときに見る
 

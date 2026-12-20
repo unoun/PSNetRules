@@ -34,7 +34,9 @@
 #     interfaceAlias are string arrays (possibly empty, never a bare
 #     string, never $null), fields is a dictionary of string to string
 #     holding every source property, including at least Name, Enabled,
-#     Direction, Action. It may hold store metadata (PolicyStoreSource,
+#     Direction, Action, and the Security/InterfaceType filter fields
+#     LocalUser, RemoteUser, RemoteMachine, Authentication, Encryption,
+#     OverrideBlockRules, InterfaceType. It may hold store metadata (PolicyStoreSource,
 #     PolicyStoreSourceType, ...) whose value depends on the store
 #     enumerated from; Capture excludes those from deviation comparison.
 #     Names are unique within rules and within
@@ -170,7 +172,9 @@ function Test-NRRawRuleShape {
             $violation.Add("$Path.fields is not a dictionary.")
         }
         else {
-            foreach ($required in 'Name', 'Enabled', 'Direction', 'Action') {
+            foreach ($required in 'Name', 'Enabled', 'Direction', 'Action',
+                'LocalUser', 'RemoteUser', 'RemoteMachine', 'Authentication',
+                'Encryption', 'OverrideBlockRules', 'InterfaceType') {
                 if (-not $fields.Contains($required)) {
                     $violation.Add("$Path.fields is missing '$required'.")
                 }

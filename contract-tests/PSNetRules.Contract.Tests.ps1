@@ -36,7 +36,8 @@ BeforeAll {
     $script:Inventory = Get-NRInventory
     $script:FilterCmdlet = 'Get-NetFirewallAddressFilter',
         'Get-NetFirewallPortFilter', 'Get-NetFirewallApplicationFilter',
-        'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter'
+        'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter',
+        'Get-NetFirewallInterfaceTypeFilter', 'Get-NetFirewallSecurityFilter'
 }
 
 Describe 'default command table cmdlet contract' {
@@ -44,7 +45,7 @@ Describe 'default command table cmdlet contract' {
         # Derived mechanically from the default command table's scriptblocks,
         # so adding an enumeration to the Provider extends this check
         # without editing the test. The Filters entry invokes a cmdlet name
-        # held in a variable; those five are checked by the next test.
+        # held in a variable; those seven are checked by the next test.
         $table = Get-NRDefaultCommandTable
         $checked = 0
         foreach ($key in $table.Keys) {

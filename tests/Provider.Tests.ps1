@@ -19,6 +19,10 @@ BeforeAll {
             application = [pscustomobject]@{ InstanceID = $Name; Program = 'C:\App\app.exe'; Package = $null }
             service     = [pscustomobject]@{ InstanceID = $Name; Service = 'Any' }
             interface   = [pscustomobject]@{ InstanceID = $Name; InterfaceAlias = @('Any') }
+            interfaceType = [pscustomobject]@{ InstanceID = $Name; InterfaceType = 'Any' }
+            security    = [pscustomobject]@{ InstanceID = $Name; LocalUser = 'Any'; RemoteUser = 'Any'
+                RemoteMachine = 'Any'; Authentication = 'NotRequired'; Encryption = 'NotRequired'
+                OverrideBlockRules = $false }
         }
     }
 }
@@ -33,6 +37,8 @@ Describe 'ConvertTo-NRRawRule' {
         $raw.localPort | Should-BeCollection @('443')
         $raw.profile | Should-BeCollection @('Private', 'Public')
         $raw.fields['Protocol'] | Should-Be 'TCP'
+        $raw.fields['LocalUser'] | Should-Be 'Any'
+        $raw.fields['InterfaceType'] | Should-Be 'Any'
         $raw.fields['Profile'] | Should-Be 'Private,Public'
     }
     It 'settles boolean and string Enabled forms' {
@@ -150,6 +156,7 @@ Describe 'Get-NRDefaultCommandTable invocation' {
         $stubNames = 'Get-NetFirewallRule', 'Get-NetFirewallAddressFilter',
             'Get-NetFirewallPortFilter', 'Get-NetFirewallApplicationFilter',
             'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter',
+            'Get-NetFirewallInterfaceTypeFilter', 'Get-NetFirewallSecurityFilter',
             'Get-NetFirewallProfile', 'Get-DnsClientNrptRule',
             'Get-NetFirewallDynamicKeywordAddress', 'Get-AppxPackage',
             'Get-CimInstance', 'Get-NetAdapter', 'Get-Service', 'Get-HnsNetwork'

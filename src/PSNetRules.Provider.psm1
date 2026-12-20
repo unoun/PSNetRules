@@ -9,11 +9,10 @@
 Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking
 $script:NRFilterSpecs = [ordered]@{
-    address     = 'Get-NetFirewallAddressFilter'
-    port        = 'Get-NetFirewallPortFilter'
-    application = 'Get-NetFirewallApplicationFilter'
-    service     = 'Get-NetFirewallServiceFilter'
-    interface   = 'Get-NetFirewallInterfaceFilter'
+    address = 'Get-NetFirewallAddressFilter'; port = 'Get-NetFirewallPortFilter'
+    application = 'Get-NetFirewallApplicationFilter'; service = 'Get-NetFirewallServiceFilter'
+    interface = 'Get-NetFirewallInterfaceFilter'; interfaceType = 'Get-NetFirewallInterfaceTypeFilter'
+    security = 'Get-NetFirewallSecurityFilter'
 }
 function ConvertTo-NRStringArray {
     [CmdletBinding()] [OutputType([System.Array])]
