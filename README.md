@@ -154,3 +154,4 @@ pwsh -NoProfile -File ./Invoke-Verification.ps1 -SkipMutation
 
 - `docs/spec.md`: 仕様書。分類、ポリシー、宣言、ゴミ検出、予算、コマンド体系を定める。
 - `docs/report-and-declare-formats.md`: report 出力形式、declare 入力形式、`declarations.json` の仕様。
+- `docs/windows-firewall-rule-model.md`: Windows Firewall Rule の構造と通信判定の概念モデル。

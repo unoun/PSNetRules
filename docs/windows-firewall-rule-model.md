@@ -130,7 +130,7 @@ flowchart LR
 ```
 
 | Filter | 意味 |
-|---|---|
+| --- | --- |
 | `RemoteAddress` | 相手 PC の送信元 IP |
 | `RemotePort` | 相手 PC の送信元 Port（クライアントの動的 Port など） |
 | `LocalAddress` | この PC の宛先 IP |
@@ -151,7 +151,7 @@ flowchart LR
 ```
 
 | Filter | 意味 |
-|---|---|
+| --- | --- |
 | `LocalAddress` | この PC の送信元 IP |
 | `LocalPort` | この PC の送信元 Port（クライアントの動的 Port など） |
 | `RemoteAddress` | 相手 PC の宛先 IP |
@@ -168,7 +168,7 @@ Rule の `Profile` は、その Rule をどのネットワーク Profile で有�
 Windows はネットワーク接続ごとに Network Category を持つ。`Get-NetConnectionProfile` は、ネットワーク アダプターに関連付けられた接続 Profile を返し、その `NetworkCategory` は次のいずれかになる。
 
 | NetworkCategory | Firewall Profile | 意味 |
-|---|---|---|
+| --- | --- | --- |
 | `DomainAuthenticated` | Domain | ドメイン コントローラーを検出し、ドメイン認証されたネットワーク |
 | `Private` | Private | 自宅や信頼できる職場ネットワークなど |
 | `Public` | Public | 空港、ホテル、公衆 Wi-Fi など。未識別ネットワークの既定値 |
@@ -199,7 +199,7 @@ Profile と Interface 条件も別である。
 Application Filter と Service Filter は、異なる対象を識別する条件である。
 
 | Filter | プロパティ | 識別対象 |
-|---|---|---|
+| --- | --- | --- |
 | Application | `Program` | 実行ファイルの完全パス |
 | Application | `Package` | パッケージ化された Windows アプリの Package SID |
 | Service | `Service` | Windows Service の短いサービス名 |
@@ -244,7 +244,7 @@ Microsoft が説明する主な優先順位は次のとおり。
 新しい通信がどの有効な Rule にも一致しなければ、該当する Firewall Profile の既定動作に従う。
 
 | Profile 設定 | Rule 不一致時の既定動作 |
-|---|---|
+| --- | --- |
 | `DefaultInboundAction = Block` | Inbound を Block |
 | `DefaultInboundAction = Allow` | Inbound を Allow |
 | `DefaultOutboundAction = Allow` | Outbound を Allow |
@@ -279,52 +279,65 @@ Windows Firewall はステートフルである。たとえば、内部 PC か�
 - [New-NetFirewallRule — OverrideBlockRules](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule?view=windowsserver2025-ps)
 - [Application Layer Enforcement (ALE) — stateful filtering](https://learn.microsoft.com/en-us/windows/win32/fwp/application-layer-enforcement--ale-)
 
-## 7. PSNetRules の管理対象との関係
+## 7. パッケージ化アプリのルールの形式
 
-PSNetRules は `PersistentStore` の Firewall Rule をすべて Desired State として管理するわけではない。`capture` は現在の Rule と7種類の関連 Filter を Snapshot に保存し、同じ Name を持つ `SystemDefaults` の Rule と比較する。
+パッケージ化アプリ（MSIX／Appx）向けのルールには、見た目の異なる形式が混在する。PSNetRules はこれらを名前とフィルタの形で分類するが、形式が違うルールどうしを同一・重複とはみなさない。
 
-比較対象は Rule 本体と7種類の Filter の CIM プロパティである。Name、InstanceID、PolicyStore とその由来情報、実行時の状態情報、CIM メタデータは比較対象から除外する。
+### capability 形式
 
-| `diff` の Status | 意味 |
-|---|---|
-| `DefaultExcluded` | 同じ Name の `SystemDefaults` Rule と比較対象プロパティが完全一致する未採用 Rule。 |
-| `NewCandidate` | `SystemDefaults` に同じ Name がない、または同名 Rule と一致しない未採用 Rule。 |
-| `ComparisonInconclusive` | 比較情報が不足し、既定 Rule との一致を確定できない Rule。 |
-| `InSync` / `Modified` | Desired State に採用済みの Rule が Snapshot と一致する / 異なる状態。 |
-| `Missing` | Desired State に採用済みの Rule が最新 Snapshot に存在しない状態。 |
-| `Rename` | `Missing` と `NewCandidate` の Rule が Name 以外のプロパティで一意に対応する状態。 |
-| `DeletePending` / `DeleteComplete` | 採用済み Name が Desired State から削除され、Snapshot には存在する / 既に存在しない状態。 |
-| `Excluded` / `ExcludedMissing` | 明示的な管理除外 Rule が Snapshot に存在する / 存在しない状態。 |
+Name が `-In-Allow-AllCapabilities`、`-Out-Allow-AllCapabilities`、`-In-Allow-ServerCapability`、`-Out-Allow-ServerCapability` のいずれかで終わるルールである。Name の先頭部分は通常、発行者サフィックス付きのパッケージファミリー名に Owner の SID が続いた形をしている。
 
-未採用 Rule は `adopt` で明示的に採用する。一度採用された Rule は、後に `SystemDefaults` と完全一致しても管理対象のままである。管理状態は `network-rules.json` の Desired State と State sidecar の `managedFirewallRules` で保持し、既定 Rule との一致状態とは分離する。
+この形式では、取得できる Application Filter の `Package` は null、`Program` は `Any` であり、パッケージを特定する照合条件が取得フィルタには現れない。Name の中にあるファミリー名は識別子の一部であって、照合条件ではない。Windows 内部で何を条件に照合しているかは、取得できる情報からは確認できていない。したがって、capability 形式の許可範囲が他の形式と重なるかどうかは未確認であり、重複の根拠にはしない。
 
-管理を終了する場合は `unmanage -Name` を使用する。選択した Name を `firewallRules` と `managedFirewallRules` から削除し、`network-rules.json` の `excludedFirewallRules` に記録する。未採用の `NewCandidate` も最新 Snapshot に存在すれば除外できる。除外した Rule は、存在中は `Excluded`、後の Snapshot から消えた場合も除外記録が残る限り `ExcludedMissing` となる。除外 Rule は `NewCandidate` に戻らず、`generate` の削除対象にもならない。再び管理する場合は `adopt -Name` で採用し、除外記録を解除する。
+発行者サフィックスのない名前もこの形式に現れる。たとえば `windows_ie_ac_001-Out-Allow-AllCapabilities` の `windows_ie_ac_001` はパッケージファミリー名ではなく IE のアプリコンテナ名であり、Description には「Created by IE」とある。パッケージ一覧に存在しないのは当然で、パッケージが削除された残骸とは限らない。
 
-Desired State から採用済み Rule を直接削除し、State sidecar の Name を残すと `DeletePending` になる。これは `generate` で Windows Rule を削除する意思表示であり、Windows Rule を残したまま管理対象から外す `unmanage` とは異なる。
+### GUID+Package 形式
 
-Name だけが変更された Rule は、`Missing` と `NewCandidate` の Rule を Name 以外のプロパティで比較して検出する。旧 Rule と新 Rule の双方で対応先が一意な 1 対 1 の場合だけ `Rename` と分類する。曖昧な対応関係は `Missing` / `NewCandidate` のまま残る。`adopt -Rename` は新しい Name を Desired State と State sidecar に受け入れる操作であり、Snapshot や Windows Firewall は変更しない。個別に受け入れる場合は `adopt -Rename -Name '<old-name>'` を使用する。
+Name が GUID で、Application Filter の `Package` にパッケージ SID（`S-1-15-2-...`）が入るルールである。こちらは照合条件が明示されており、通信元プロセスがそのパッケージに属していれば一致する。
 
-`Modified` Rule の Desired State への反映は `adopt -Update` で行う。`-Name` を省略すると `Modified` 全件を一括で更新し、`DeletePending` は一括では復活させない（個別に `-Name` で指定した場合のみ復活する）。Windows から消えた `Missing` Rule を受け入れる場合は `adopt -Missing` を使用する。`-Name` 省略で `Missing` 全件、指定で個別ルールを Desired State と `managedFirewallRules` から除去し、除外記録は残さない。詳細は `docs/diff-adopt-usability-spec.md` を参照。`diff` の表示は desired → snapshot の向きであり、Name は単一引用符で囲んで表示する。
+capability 形式と GUID+Package 形式は、同じパッケージ・同じ方向でも定義が異なる別ルールとして扱う。
 
-各 PolicyStore の役割は次のとおり。
+### Owner
 
-- `PersistentStore`: ローカルの永続 Rule 設定。PSNetRules が採用済み Rule を変更する対象。
-- `SystemDefaults`: 同名 Rule の既定設定を比較する基準。
-- `ActiveStore`: GPO などを含む、有効なポリシーの統合結果。PSNetRules の Rule 由来判定には使用しない。
+Rule の `Owner` はルールを作成した主体を示す属性であり、通信の照合条件ではない。代表的な値は次のとおり。
 
-Firewall Profile、Dynamic Keyword Address、ローカル NRPT Rule は Firewall Rule と異なり、JSON の各コレクション全体を Desired State として扱う。この管理 JSON は GPO を含む `ActiveStore` 全体の表現ではない。
+| Owner | 意味 |
+| --- | --- |
+| `S-1-5-18` | SYSTEM |
+| `S-1-5-21-...` | ユーザーアカウント |
+| `S-1-12-1-...` | ユーザーアカウント（Entra ID 系） |
 
-PSNetRules 自身は Windows Firewall や NRPT を直接変更しない。`generate` が Desired State と Snapshot から確認可能な PowerShell スクリプトを生成する。管理者が内容を確認して実行した後、再度 `capture` と `diff` で結果を確認する。
+同じ対象でも Owner が違えば、作成主体の異なる別ルールとして存在し得る。
 
-### Snapshot / State sidecar のスキーマ
+## 8. PolicyStore と由来
 
-`network-rules.snapshot.json` と `network-rules.state.json` は、それぞれ `schemaVersion: 1` を使用する。Snapshot の `configuration` は Desired Configuration と同じ v1 構造であり、`comparison` の各プロパティ値は `{ "Value": ... }` として保持する。比較用の Canonical JSON は Snapshot に保存せず、比較時に必要な複合値について生成する。
+Rule は PolicyStore ごとに列挙できる。PSNetRules に関係するのは次のストアである。
 
-State は `schemaVersion`、NRPT の論理 ID と Windows Name の対応を保持する `nrptRules`、管理対象 Firewall Rule Name の配列 `managedFirewallRules` で構成する。読み込み・書き込みはこの v1 形式を前提とし、別形式の sidecar の変換や読み替えは行わない。
+- `PersistentStore`: ローカルの永続 Rule 設定。宣言照合と分類の対象。
+- `SystemDefaults`: Windows 既定 Rule の基準線。同名ルールとの逸脱比較に使う。
+- `ActiveStore`: GPO などを含む、有効なポリシーの統合結果。
 
-JSON Schema は `schema/snapshot.schema.json` と `schema/state.schema.json` に定義する。Desired Configuration のスキーマは `schema/network-rules.schema.json` を参照する。
+ActiveStore のルールには由来を示す `PolicyStoreSourceType` が付く。代表的な値は `Local`、`Dynamic`、`GPO`、`MDM` である。`Dynamic` は実行時に動的に生成されるルールで、インターネット接続の共有（ICS）のルールがこれに当たる。ICS ルールは GUID 名で再作成されるため、Name では同一性を追えない。
 
-## 8. 要点
+## 9. プロファイルの設定値と実効値
+
+プロファイルは PersistentStore の設定値と、ActiveStore の実効値の両方を取得できる。設定値が `NotConfigured`（未設定）の項目は、実効値では既定値に解決される。たとえば `DefaultInboundAction` が未設定なら実効値は `Block`、`DefaultOutboundAction` が未設定なら実効値は `Allow` になる。設定値と実効値の差は、未設定項目の解決結果である場合が多く、それ自体は異常ではない。GPO 等による上書きがある場合は、設定値と実効値が既定値の解決では説明できない形で異なる。
+
+プロファイルの SystemDefaults 側の基準値は取得できない。`Get-NetFirewallProfile -PolicyStore SystemDefaults` は「この要求はサポートされていません」というエラーになる。そのため、プロファイルは既定値との差分管理ではなく、全項目の宣言照合で扱う。
+
+## 10. PSNetRules の管理対象との関係
+
+PSNetRules は OS へ副作用のあることをせず、capture で取得した snapshot と宣言ファイル（`declarations.json`）を照合して report を出す。OS 上の変更は、提示されたコマンド文字列をユーザーが手動で実行する。
+
+- ルールは分類（inbox、capability、GUID+Package、GUID+Program、HNS、残余）と分類ポリシーで処分（`ignore` / `deviation` / `manage` / `report`）を決める。
+- inbox 系は SystemDefaults との逸脱だけを宣言する差分管理とする。
+- プロファイル、NRPT、Dynamic Keyword は全項目の宣言集合管理とし、宣言照合は PersistentStore に対して行う。ActiveStore との差は report の要約表示に出す。
+- GPO / MDM / Dynamic 由来ルールは見えているが管理せず、削除候補にもしない。
+- 重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name や Owner の違いは重複の判定に使わない。
+
+詳細は `docs/spec.md` と `docs/report-and-declare-formats.md` を参照。
+
+## 11. 要点
 
 - Rule の異なる条件は原則 AND、同じ属性の複数候補は OR として読む。
 - Direction と Local / Remote は別概念。Local は常に Firewall を実行する PC 側。
@@ -333,3 +346,5 @@ JSON Schema は `schema/snapshot.schema.json` と `schema/state.schema.json` に
 - Rule 間は先勝ちではない。明示 Block、Rule の具体性、認証済みバイパスなどの優先順位がある。
 - どの Rule にも一致しない新しい通信は、Profile の DefaultInboundAction / DefaultOutboundAction に従う。標準的な既定値は Inbound Block、Outbound Allow。
 - 既存接続への応答はステートフルな通信追跡の対象であり、新しい通信と同じようには扱わない。
+- capability 形式の照合条件は取得フィルタに現れず、Name 中のファミリー名は照合条件ではない。許可範囲の重なりは未確認。
+- Owner は作成主体を示す属性で、照合条件ではない。

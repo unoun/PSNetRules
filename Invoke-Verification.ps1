@@ -192,6 +192,7 @@ $null = Invoke-Gate -Name 'markdownlint' -Body {
     try {
         $output = @(& $npx.Source --yes 'markdownlint-cli2@0.25.0' `
                 'docs/spec.md' 'docs/report-and-declare-formats.md' `
+                'docs/windows-firewall-rule-model.md' `
                 'README.md' 2>&1)
         if ($LASTEXITCODE -ne 0) {
             foreach ($line in $output) {
@@ -201,7 +202,7 @@ $null = Invoke-Gate -Name 'markdownlint' -Body {
         }
     }
     finally { Pop-Location }
-    '0 issues (README.md, docs/spec.md, docs/report-and-declare-formats.md)'
+    '0 issues (README.md, docs/spec.md, docs/report-and-declare-formats.md, docs/windows-firewall-rule-model.md)'
 }
 
 # --- Pester suite with coverage, plus its time budget. ---

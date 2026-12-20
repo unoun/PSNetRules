@@ -1,5 +1,6 @@
 # markdownlint configuration for README.md and the specification documents
-# (docs/spec.md, docs/report-and-declare-formats.md), checked by
+# (docs/spec.md, docs/report-and-declare-formats.md,
+# docs/windows-firewall-rule-model.md), checked by
 # Invoke-Verification.ps1. All rules are on except the ones below.
 default: true
 # MD013 (line length): the Japanese documents write each paragraph as a
