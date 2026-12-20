@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
+  "_comment": "Mutation shard for PSNetRules.Declaration.psm1 (a): operator subset, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "coveredLinesOnly": true,
+  "mutate": [
+    "src/PSNetRules.Declaration.psm1"
+  ],
+  "reportPath": "reports/ps-mutation-declaration-a.json",
+  "sandboxSubtrees": [
+    "src",
+    "tests"
+  ],
+  "tests": {
+    "src/PSNetRules.Declaration.psm1": [
+      "tests/Declaration.Tests.ps1"
+    ]
+  },
+  "thresholds": {
+    "high": 85,
+    "low": 70,
+    "break": 100
+  },
+  "operators": [
+    "BinaryOperator",
+    "BooleanLiteral",
+    "NumberLiteral",
+    "NegationRemoval",
+    "ReturnValue",
+    "NumberBoundary",
+    "ConditionalBoundary",
+    "ComparisonOperator",
+    "StringOperatorRemoval"
+  ],
+  "equivalents": {
+    "src/PSNetRules.Declaration.psm1:252:4 -> 5": "Depth 4 and 5 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
+    "src/PSNetRules.Declaration.psm1:284:1 -> 2": "Duplicate identities in the existing file fail validation after merge either way, so replacing the first or first two is unobservable in a successful declare.",
+    "src/PSNetRules.Declaration.psm1:315:6 -> 7": "Depth 6 and 7 emit identical JSON for declaration files nested at most 6 deep by construction.",
+    "src/PSNetRules.Declaration.psm1:252:4 -> 3": "Depth 3 and 4 emit identical JSON for declaration snippets nested at most 3 deep by construction.",
+    "src/PSNetRules.Declaration.psm1:315:6 -> 5": "Depth 5 and 6 emit identical JSON for declaration files nested at most 5 deep by construction.",
+    "src/PSNetRules.Declaration.psm1:159:$true -> $false": "The seen set is only probed with ContainsKey, so the stored value is unobservable.",
+    "src/PSNetRules.Declaration.psm1:252:4 -> 0": "Depth 0 and 4 emit identical JSON for declaration snippets nested at most 4 deep by construction."
+  }
+}

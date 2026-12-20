@@ -1,12 +1,12 @@
 # Inventory shape contract (spec section 13): the single definition of what
-# Get-NRInventory (src/Redesign/PSNetRules.Provider.psm1) must return.
+# Get-NRInventory (src/PSNetRules.Provider.psm1) must return.
 #
 # The same check runs against both sides of the mock boundary:
 #   - unit tests apply it to inventories built from injected fake cmdlets
-#     (tests/Redesign/Provider.Tests.ps1), so a mock cannot silently drift
+#     (tests/Provider.Tests.ps1), so a mock cannot silently drift
 #     from the shape the implementation consumes;
 #   - contract tests apply it to the inventory enumerated from the real
-#     Windows cmdlets (contract-tests/PSNetRules.Redesign.Contract.Tests.ps1),
+#     Windows cmdlets (contract-tests/PSNetRules.Contract.Tests.ps1),
 #     so the real provider cannot silently drift from the shape the mocks
 #     promise.
 # Capture and everything after it only ever see this shape.

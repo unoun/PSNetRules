@@ -1,4 +1,5 @@
-#requires -Version 5.1
+#requires -Version 7
+# Unit test suite with its coverage gate.
 [CmdletBinding()]
 param(
     [ValidateRange(0, 100)]
@@ -14,27 +15,20 @@ if (-not (Test-Path -LiteralPath $coverageDirectory -PathType Container)) {
     New-Item -ItemType Directory -Path $coverageDirectory -Force | Out-Null
 }
 
-# The Windows-only test file requires real CimInstance objects and the
-# Windows security principal. It belongs to the unit suite so the module
-# lines it covers stay inside the coverage gate below, but it is only
-# included on Windows; its Describe blocks also skip themselves elsewhere.
-$testPaths = @((Join-Path $PSScriptRoot 'PSNetRules.Tests.ps1'))
-if ($env:OS -eq 'Windows_NT') {
-    $testPaths += Join-Path $PSScriptRoot 'PSNetRules.Windows.Tests.ps1'
-}
-else {
-    Write-Information 'Non-Windows platform: PSNetRules.Windows.Tests.ps1 is excluded from this run.' -InformationAction Continue
+$moduleNames = 'Config', 'Predicate', 'Classify', 'Template', 'Policy', 'Records', 'Provider', 'Capture', 'Report', 'Garbage', 'Query', 'Backup', 'Cli'
+$coveragePaths = foreach ($moduleName in $moduleNames) {
+    Join-Path $repositoryRoot "src/PSNetRules.$moduleName.psm1"
 }
 
 $config = New-PesterConfiguration
-$config.Run.Path = $testPaths
+$config.Run.Path = $PSScriptRoot
 $config.Run.PassThru = $true
 $config.Should.DisableV5 = $true
-$config.Output.Verbosity = 'Detailed'
+$config.Output.Verbosity = 'Normal'
 $config.CodeCoverage.Enabled = $true
-$config.CodeCoverage.Path = Join-Path $repositoryRoot 'src\PSNetRules.psm1'
+$config.CodeCoverage.Path = $coveragePaths
 $config.CodeCoverage.CoveragePercentTarget = $CoverageTarget
-$config.CodeCoverage.OutputPath = Join-Path $coverageDirectory 'unit-coverage.xml'
+$config.CodeCoverage.OutputPath = Join-Path $coverageDirectory 'coverage.xml'
 
 # CoveragePercentTarget only colours Pester's report; it never fails the
 # run. Enforce the target here so a coverage shortfall is a gate failure,

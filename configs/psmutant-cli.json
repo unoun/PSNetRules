@@ -1,0 +1,46 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
+  "_comment": "Mutation shard for PSNetRules.Cli.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "coveredLinesOnly": true,
+  "mutate": [
+    "src/PSNetRules.Cli.psm1"
+  ],
+  "reportPath": "reports/ps-mutation-cli.json",
+  "sandboxSubtrees": [
+    "src",
+    "tests"
+  ],
+  "tests": {
+    "src/PSNetRules.Cli.psm1": [
+      "tests/Cli.Tests.ps1"
+    ]
+  },
+  "thresholds": {
+    "high": 85,
+    "low": 70,
+    "break": 100
+  },
+  "operators": [
+    "BinaryOperator",
+    "BooleanLiteral",
+    "NumberLiteral",
+    "NegationRemoval",
+    "ConditionalBoundary",
+    "ConditionForcing",
+    "ReturnValue",
+    "ComparisonOperator",
+    "CaseSensitivity",
+    "BitwiseOperator",
+    "StringOperatorRemoval",
+    "NumberBoundary",
+    "ArithmeticOperator"
+  ],
+  "equivalents": {
+    "src/PSNetRules.Cli.psm1:4:8 -> 7": "Depth 7 and 8 emit identical JSON for CLI outputs nested at most 7 deep by construction.",
+    "src/PSNetRules.Cli.psm1:4:8 -> 9": "Depth 8 and 9 emit identical JSON for CLI outputs nested at most 8 deep by construction.",
+    "src/PSNetRules.Cli.psm1:56:$opt.InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.psm1:56:-gt -> -ge": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.psm1:56:0 -> (-1)": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.psm1:56:0 -> 1": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default."
+  }
+}

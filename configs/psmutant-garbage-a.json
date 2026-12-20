@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
+  "_comment": "Mutation shard for PSNetRules.Garbage.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "coveredLinesOnly": true,
+  "mutate": [
+    "src/PSNetRules.Garbage.psm1"
+  ],
+  "reportPath": "reports/ps-mutation-garbage-a.json",
+  "sandboxSubtrees": [
+    "src",
+    "tests"
+  ],
+  "tests": {
+    "src/PSNetRules.Garbage.psm1": [
+      "tests/Garbage.Tests.ps1"
+    ]
+  },
+  "thresholds": {
+    "high": 85,
+    "low": 70,
+    "break": 100
+  },
+  "operators": [
+    "BinaryOperator",
+    "BooleanLiteral",
+    "NumberLiteral",
+    "NegationRemoval",
+    "ReturnValue",
+    "NumberBoundary"
+  ],
+  "equivalents": {
+    "src/PSNetRules.Garbage.psm1:70:1 -> 0": "Groups are never empty and the loop starts at index 1, so a one-instance group produces no items either way."
+  }
+}

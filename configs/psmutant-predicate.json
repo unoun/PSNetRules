@@ -1,0 +1,42 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
+  "_comment": "Mutation shard for PSNetRules.Predicate.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "coveredLinesOnly": true,
+  "mutate": [
+    "src/PSNetRules.Predicate.psm1"
+  ],
+  "reportPath": "reports/ps-mutation-predicate.json",
+  "sandboxSubtrees": [
+    "src",
+    "tests"
+  ],
+  "tests": {
+    "src/PSNetRules.Predicate.psm1": [
+      "tests/Predicate.Tests.ps1"
+    ]
+  },
+  "thresholds": {
+    "high": 85,
+    "low": 70,
+    "break": 100
+  },
+  "operators": [
+    "BinaryOperator",
+    "BooleanLiteral",
+    "NumberLiteral",
+    "NegationRemoval",
+    "ConditionalBoundary",
+    "ConditionForcing",
+    "ReturnValue",
+    "ComparisonOperator",
+    "CaseSensitivity",
+    "BitwiseOperator",
+    "StringOperatorRemoval",
+    "NumberBoundary",
+    "ArithmeticOperator"
+  ],
+  "equivalents": {
+    "src/PSNetRules.Predicate.psm1:19:100 -> 99": "A 99ms vs 100ms regex match timeout is not observable through predicate results; both bound catastrophic backtracking the same way.",
+    "src/PSNetRules.Predicate.psm1:19:100 -> 101": "A 101ms vs 100ms regex match timeout is not observable through predicate results; both bound catastrophic backtracking the same way."
+  }
+}

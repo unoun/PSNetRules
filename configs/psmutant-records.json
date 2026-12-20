@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
+  "_comment": "Mutation shard for PSNetRules.Records.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "coveredLinesOnly": true,
+  "mutate": [
+    "src/PSNetRules.Records.psm1"
+  ],
+  "reportPath": "reports/ps-mutation-records.json",
+  "sandboxSubtrees": [
+    "src",
+    "tests"
+  ],
+  "tests": {
+    "src/PSNetRules.Records.psm1": [
+      "tests/Records.Tests.ps1"
+    ]
+  },
+  "thresholds": {
+    "high": 85,
+    "low": 70,
+    "break": 100
+  },
+  "operators": [
+    "BinaryOperator",
+    "BooleanLiteral",
+    "NumberLiteral",
+    "NegationRemoval",
+    "ConditionalBoundary",
+    "ConditionForcing",
+    "ReturnValue",
+    "ComparisonOperator",
+    "CaseSensitivity",
+    "BitwiseOperator",
+    "StringOperatorRemoval",
+    "NumberBoundary",
+    "ArithmeticOperator"
+  ],
+  "equivalents": {
+    "src/PSNetRules.Records.psm1:14:8 -> 9": "Depth 8 and 9 emit identical JSON for records nested at most 8 deep, which is the record format's maximum by construction.",
+    "src/PSNetRules.Records.psm1:151:8 -> 7": "Depth 7, 8, and 9 emit identical JSON for summary records nested at most 7 deep by construction.",
+    "src/PSNetRules.Records.psm1:151:8 -> 9": "Depth 7, 8, and 9 emit identical JSON for summary records nested at most 7 deep by construction."
+  }
+}

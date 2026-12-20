@@ -7,7 +7,7 @@ PSNetRules は、Windows ファイアウォールと NRPT（DNS Client の名前
 
 PSNetRules 自身は OS へ副作用のある操作をしない。書き換えるのは自分の設定ファイルだけであり、ルールの削除や変更は、提示されたコマンド文字列をユーザーが判断して手動で実行する。
 
-仕様の詳細は `docs/redesign-spec.md`、report 出力・declare 入力・宣言ファイルの形式は `docs/report-and-declare-formats.md` に定める。
+仕様の詳細は `docs/spec.md`、report 出力・declare 入力・宣言ファイルの形式は `docs/report-and-declare-formats.md` に定める。
 
 ## 要件
 
@@ -22,12 +22,12 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 ### 初回導入: 現状を受け入れる
 
 ```powershell
-.\PSNetRules.Next.ps1 init             # 設定ディレクトリと空の宣言ファイルを作る
-.\PSNetRules.Next.ps1 capture          # 管理者コンソールで現在のルールを記録する
-.\PSNetRules.Next.ps1 report           # 要確認と要約を見る
-.\PSNetRules.Next.ps1 report -Json | .\PSNetRules.Next.ps1 declare -WhatIf
-.\PSNetRules.Next.ps1 report -Json | .\PSNetRules.Next.ps1 declare
-.\PSNetRules.Next.ps1 report           # 要確認が消えたことを確認する
+.\PSNetRules.ps1 init             # 設定ディレクトリと空の宣言ファイルを作る
+.\PSNetRules.ps1 capture          # 管理者コンソールで現在のルールを記録する
+.\PSNetRules.ps1 report           # 要確認と要約を見る
+.\PSNetRules.ps1 report -Json | .\PSNetRules.ps1 declare -WhatIf
+.\PSNetRules.ps1 report -Json | .\PSNetRules.ps1 declare
+.\PSNetRules.ps1 report           # 要確認が消えたことを確認する
 ```
 
 `declare` は `report -Json` の出力全体を受け取り、各要確認項目の `Declaration`（現状を受け入れる宣言）を宣言ファイルへ取り込む。`Declaration` がない項目は飛ばし、1件もなければエラーになる。`-WhatIf` は書き込まずに、追加・置き換えの内容だけを表示する。受け入れたくない項目がある場合は、全体を渡さず、宣言オブジェクト1件またはその配列だけを標準入力か `-InputFile <path>` で渡す。
@@ -35,8 +35,8 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 ### 日常の棚卸し: 要確認だけ見る
 
 ```powershell
-.\PSNetRules.Next.ps1 capture          # 管理者コンソール
-.\PSNetRules.Next.ps1 report
+.\PSNetRules.ps1 capture          # 管理者コンソール
+.\PSNetRules.ps1 report
 ```
 
 変化がなければ要確認は空で、終了コードは0になる。要確認が出たら、各項目の `Declare:`（受け入れる宣言）と `Command:`（宣言どおりに OS 側を直すコマンド文字列）のどちらを取るか判断する。inbox 系の全フィールド照合は通常は自動判定され、`capture -Full` で強制できる。
@@ -46,9 +46,9 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 新しく現れた Inbound Allow は `new-inbound-allow` として要確認に出る。まず素性を調べ、意図したものなら宣言で受け入れ、そうでなければ削除を検討する。
 
 ```powershell
-.\PSNetRules.Next.ps1 report
-.\PSNetRules.Next.ps1 explain -Name '<ルール名>'
-.\PSNetRules.Next.ps1 search -Match 'direction=Inbound,enabled=true'
+.\PSNetRules.ps1 report
+.\PSNetRules.ps1 explain -Name '<ルール名>'
+.\PSNetRules.ps1 search -Match 'direction=Inbound,enabled=true'
 ```
 
 `explain` はそのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を JSON で出す。受け入れる場合は初回導入と同じく `report -Json | declare` で取り込む。不要なルールは次のゴミ掃除の流れで、バックアップしてから削除コマンドを実行する。
@@ -56,9 +56,9 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 ### ゴミ掃除: garbage から削除まで
 
 ```powershell
-.\PSNetRules.Next.ps1 garbage          # 候補を理由・確信度・判断材料付きで見る
-.\PSNetRules.Next.ps1 backup -Garbage  # 削除前に候補をバックアップする
-.\PSNetRules.Next.ps1 garbage -Commands
+.\PSNetRules.ps1 garbage          # 候補を理由・確信度・判断材料付きで見る
+.\PSNetRules.ps1 backup -Garbage  # 削除前に候補をバックアップする
+.\PSNetRules.ps1 garbage -Commands
 ```
 
 `garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group・理由などのコメント行を付けて出す。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。inbox 系の報告のみ信号（`inbox-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
@@ -70,9 +70,9 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 分類ポリシーは設定ディレクトリの `policies.json` に書く。デフォルトポリシーはコピーされず参照され、ユーザーポリシーが先に評価され、デフォルトは ID で無効化できる。変更したら、検証してから処分が変わるルールを確認する。
 
 ```powershell
-.\PSNetRules.Next.ps1 validate
-.\PSNetRules.Next.ps1 policy
-.\PSNetRules.Next.ps1 report
+.\PSNetRules.ps1 validate
+.\PSNetRules.ps1 policy
+.\PSNetRules.ps1 report
 ```
 
 `policy` は現在のポリシーを最新 capture へ適用したら処分が変わるルールの一覧を出す。`-Json` で JSON 出力になる。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。
@@ -80,9 +80,9 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 ### ルール調査: explain と search
 
 ```powershell
-.\PSNetRules.Next.ps1 explain -Name '<ルール名>'
-.\PSNetRules.Next.ps1 search -Match 'direction=Inbound,program~Dropbox,enabled=true'
-.\PSNetRules.Next.ps1 search -Match 'class=capability' -Json
+.\PSNetRules.ps1 explain -Name '<ルール名>'
+.\PSNetRules.ps1 search -Match 'direction=Inbound,program~Dropbox,enabled=true'
+.\PSNetRules.ps1 search -Match 'class=capability' -Json
 ```
 
 `search` の述語は `field=value`（等値）と `field~regex`（正規表現、name・group・owner・program・displayName のみ）をカンマ区切りで AND する形である。同じ述語は `garbage -Match` と `backup -Match` でも使える。
@@ -146,11 +146,11 @@ pwsh -NoProfile -File ./Invoke-Verification.ps1 -ChangedMutationOnly
 pwsh -NoProfile -File ./Invoke-Verification.ps1 -SkipMutation
 ```
 
-全検証は PSScriptAnalyzer（0件）、PSComplexity（上限15）、markdownlint（README と再設計文書、設定は `.markdownlint.yaml`）、再設計と旧実装の Pester スイート（カバレッジ99%）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
+全検証は PSScriptAnalyzer（0件）、PSComplexity（上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
 
-実機確認は別に用意されている。`contract-tests/Invoke-RedesignRealMachineCheck.ps1` を管理者と通常ユーザーで1回ずつ実行すると、契約テスト、単体テスト、全コマンドの実行を一時設定ディレクトリに対して行い、結果をテキストファイルへ出す。実設定ディレクトリには触れず、OS の状態も変えない。
+実機確認は別に用意されている。`contract-tests/Invoke-RealMachineCheck.ps1` を管理者と通常ユーザーで1回ずつ実行すると、契約テスト、単体テスト、全コマンドの実行を一時設定ディレクトリに対して行い、結果をテキストファイルへ出す。実設定ディレクトリには触れず、OS の状態も変えない。
 
 ## 文書
 
-- `docs/redesign-spec.md`: 仕様書。分類、ポリシー、宣言、ゴミ検出、予算、コマンド体系を定める。
+- `docs/spec.md`: 仕様書。分類、ポリシー、宣言、ゴミ検出、予算、コマンド体系を定める。
 - `docs/report-and-declare-formats.md`: report 出力形式、declare 入力形式、`declarations.json` の仕様。

@@ -2,7 +2,7 @@
 
 `report` の出力形式、`declare` が受け入れる入力形式、
 宣言ファイル `declarations.json` の形式を定める。
-宣言の意味論は `docs/redesign-spec.md` の5節と6節、
+宣言の意味論は `docs/spec.md` の5節と6節、
 コマンド体系は14節を参照する。
 
 ## report の出力
@@ -133,7 +133,7 @@ capability 系の増減、SystemDefaults ベースラインの変化、
 `report -Json` の出力全体をそのまま渡せる。
 
 ```powershell
-.\PSNetRules.Next.ps1 report -Json | .\PSNetRules.Next.ps1 declare
+.\PSNetRules.ps1 report -Json | .\PSNetRules.ps1 declare
 ```
 
 この形式では、`Attention` 配列の各項目の `Declaration` のうち

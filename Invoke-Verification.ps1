@@ -5,14 +5,12 @@
 
 .DESCRIPTION
     Runs, in order: PSScriptAnalyzer (zero findings), PSComplexity
-    (cyclomatic and cognitive at most 15, including src/Redesign),
-    markdownlint over README.md and the redesign documents, the
-    redesign Pester suite with its coverage target, the legacy Pester
-    suite with its coverage target, every PSMutant redesign shard under
-    configs/ (all 13 operators, break 100, one process per shard), and
-    the budget gates from docs/redesign-spec.md section 13 (redesign
-    product code lines, mutants per shard; the redesign test time budget
-    is enforced inside its gate).
+    (cyclomatic and cognitive at most 15 over src/), markdownlint over
+    README.md and the specification documents, the Pester suite with
+    its coverage target, every PSMutant shard under configs/ (all 13
+    operators, break 100, one process per shard), and the budget gates
+    from docs/spec.md section 13 (product code lines, mutants per
+    shard; the test time budget is enforced inside its gate).
 
     Every gate runs even if an earlier one fails. The script exits 0 only
     when all gates pass, and 1 otherwise, with a summary table naming the
@@ -26,7 +24,7 @@
     -MutationBaseRef (default HEAD, so uncommitted and untracked files).
     A changed module also selects the shards of every module that
     imports it, directly or transitively; the import graph is derived
-    from the Import-Module statements in src/Redesign, so it cannot
+    from the Import-Module statements in src/, so it cannot
     drift from the code. A changed test file selects the shards that
     list it, a changed shard config selects that shard, and a change
     to shared infrastructure (the module loader, default policies,
@@ -39,10 +37,6 @@
     Git ref the changed-file set is computed against. Use HEAD for
     uncommitted work, or an earlier ref such as HEAD~1 or a branch
     point to cover committed work.
-
-.PARAMETER SkipLegacyTests
-    Skips the legacy Pester suite. Intended for use once the legacy
-    implementation is removed, or for a quick redesign-only check.
 
 .PARAMETER SkipMutation
     Skips the PSMutant shards. A full mutation run takes several minutes
@@ -59,7 +53,6 @@
 #>
 [CmdletBinding()]
 param(
-    [switch] $SkipLegacyTests,
     [switch] $SkipMutation,
     [switch] $ChangedMutationOnly,
     [string] $MutationBaseRef = 'HEAD',
@@ -70,7 +63,7 @@ param(
     [ValidateRange(1, 10000)]
     [int] $MaxMutantsPerShard = 150,
     [ValidateRange(1, 3600)]
-    [int] $MaxRedesignTestSeconds = 60,
+    [int] $MaxTestSeconds = 60,
     [ValidateRange(1, 86400)]
     [int] $MaxVerificationSeconds = 1200
 )
@@ -80,7 +73,7 @@ $repositoryRoot = $PSScriptRoot
 $pwshPath = (Get-Process -Id $PID).Path
 # Budget values are collected here so the gate bodies below read one
 # table instead of reaching for script parameters from inside scriptblocks.
-# The redesign test budget is wall-clock for the child process, which
+# The test budget is wall-clock for the child process, which
 # includes pwsh startup and coverage processing on top of the roughly
 # 16 seconds of test execution; 60 seconds catches an order-of-magnitude
 # regression without failing on shared-CPU variance. The 30-second
@@ -89,7 +82,7 @@ $budget = @{
     CoverageTarget         = $CoverageTarget
     MaxProductLines        = $MaxProductLines
     MaxMutantsPerShard     = $MaxMutantsPerShard
-    MaxRedesignTestSeconds = $MaxRedesignTestSeconds
+    MaxTestSeconds = $MaxTestSeconds
     MaxVerificationSeconds = $MaxVerificationSeconds
 }
 $gateResults = [System.Collections.Generic.List[object]]::new()
@@ -170,7 +163,7 @@ $null = Invoke-Gate -Name 'PSScriptAnalyzer' -Body {
     '0 findings'
 }
 
-# --- PSComplexity: at most 15, legacy module and redesign modules. ---
+# --- PSComplexity: at most 15 over src/. ---
 $null = Invoke-Gate -Name 'PSComplexity' -Body {
     Import-Module PSComplexity -ErrorAction Stop
     $srcPath = Join-Path $repositoryRoot 'src'
@@ -191,14 +184,14 @@ $null = Invoke-Gate -Name 'PSComplexity' -Body {
     'max cyclomatic/cognitive <= 15 (src, recursive)'
 }
 
-# --- markdownlint: README and the redesign documents, config in
+# --- markdownlint: README and the specification documents, config in
 # .markdownlint.yaml. Pinned so a new rule cannot break the gate. ---
 $null = Invoke-Gate -Name 'markdownlint' -Body {
     $npx = Get-Command npx -ErrorAction Stop
     Push-Location $repositoryRoot
     try {
         $output = @(& $npx.Source --yes 'markdownlint-cli2@0.25.0' `
-                'docs/redesign-spec.md' 'docs/report-and-declare-formats.md' `
+                'docs/spec.md' 'docs/report-and-declare-formats.md' `
                 'README.md' 2>&1)
         if ($LASTEXITCODE -ne 0) {
             foreach ($line in $output) {
@@ -208,40 +201,22 @@ $null = Invoke-Gate -Name 'markdownlint' -Body {
         }
     }
     finally { Pop-Location }
-    '0 issues (README.md, docs/redesign-spec.md, docs/report-and-declare-formats.md)'
+    '0 issues (README.md, docs/spec.md, docs/report-and-declare-formats.md)'
 }
 
-# --- Redesign Pester suite with coverage, plus its time budget. ---
-$redesignSeconds = Invoke-Gate -Name 'Pester (redesign)' -Body {
-    $runner = Join-Path $repositoryRoot 'tests/Run-RedesignTests.ps1'
+# --- Pester suite with coverage, plus its time budget. ---
+$testSeconds = Invoke-Gate -Name 'Pester' -Body {
+    $runner = Join-Path $repositoryRoot 'tests/Run-UnitTests.ps1'
     Invoke-ChildPwsh -ArgumentList @(
         '-NoProfile', '-File', "`"$runner`"",
         '-CoverageTarget', "$($budget.CoverageTarget)"
     )
     "coverage target $($budget.CoverageTarget)%"
 }
-if ($redesignSeconds -gt $budget.MaxRedesignTestSeconds) {
+if ($testSeconds -gt $budget.MaxTestSeconds) {
     $gateResults[$gateResults.Count - 1].Result = 'Fail'
     $gateResults[$gateResults.Count - 1].Detail =
-        "took $([math]::Round($redesignSeconds, 1))s, budget is $($budget.MaxRedesignTestSeconds)s"
-}
-
-# --- Legacy Pester suite with coverage. ---
-if ($SkipLegacyTests) {
-    $gateResults.Add([pscustomobject]@{
-        Gate = 'Pester (legacy)'; Result = 'Skipped'; Seconds = 0
-        Detail = '-SkipLegacyTests'
-    })
-}
-else {
-    $null = Invoke-Gate -Name 'Pester (legacy)' -Body {
-        $runner = Join-Path $repositoryRoot 'tests/Run-UnitTests.ps1'
-        Invoke-ChildPwsh -ArgumentList @(
-            '-NoProfile', '-File', "`"$runner`"",
-            '-CoverageTarget', "$($budget.CoverageTarget)"
-        )
-        "coverage target $($budget.CoverageTarget)%"
-    }
+        "took $([math]::Round($testSeconds, 1))s, budget is $($budget.MaxTestSeconds)s"
 }
 
 function Get-ChangedShardName {
@@ -268,7 +243,7 @@ function Get-ChangedShardName {
     # Import graph derived from the modules themselves: literal
     # PSNetRules.<Name>.psm1 references and the foreach module lists.
     $imports = @{}
-    foreach ($moduleFile in Get-ChildItem (Join-Path $repositoryRoot 'src/Redesign') -Filter 'PSNetRules.*.psm1') {
+    foreach ($moduleFile in Get-ChildItem (Join-Path $repositoryRoot 'src') -Filter 'PSNetRules.*.psm1') {
         $moduleName = $moduleFile.BaseName -replace '^PSNetRules\.', ''
         $text = Get-Content -LiteralPath $moduleFile.FullName -Raw
         $names = [System.Collections.Generic.HashSet[string]]::new()
@@ -284,20 +259,20 @@ function Get-ChangedShardName {
     }
 
     $sharedInfrastructure = @(
-        'src/Redesign/PSNetRules.Redesign.psm1',
-        'src/Redesign/default-policies.json',
+        'src/PSNetRules.psm1',
+        'src/default-policies.json',
         'Invoke-Verification.ps1'
     )
     if (@($changed | Where-Object {
                 $_ -in $sharedInfrastructure -or $_ -like 'tests/Common/*'
             }).Count -gt 0) {
         return @($ShardConfig | ForEach-Object {
-                $_.BaseName -replace '^psmutant-redesign-', '' })
+                $_.BaseName -replace '^psmutant-', '' })
     }
 
     $affectedModule = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($file in $changed) {
-        if ($file -match '^src/Redesign/PSNetRules\.([A-Za-z]+)\.psm1$') {
+        if ($file -match '^src/PSNetRules\.([A-Za-z]+)\.psm1$') {
             $null = $affectedModule.Add($Matches[1])
         }
     }
@@ -314,13 +289,13 @@ function Get-ChangedShardName {
             }
         }
     }
-    if ($changed -contains 'PSNetRules.Next.ps1') {
+    if ($changed -contains 'PSNetRules.ps1') {
         $null = $affectedModule.Add('Cli')
     }
 
     $selected = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($configFile in $ShardConfig) {
-        $shardName = $configFile.BaseName -replace '^psmutant-redesign-', ''
+        $shardName = $configFile.BaseName -replace '^psmutant-', ''
         $config = Get-Content -LiteralPath $configFile.FullName -Raw |
             ConvertFrom-Json
         $mutatedModule = @($config.mutate | ForEach-Object {
@@ -338,10 +313,10 @@ function Get-ChangedShardName {
     @($selected | Sort-Object)
 }
 
-# --- PSMutant redesign shards, one process per shard. ---
+# --- PSMutant shards, one process per shard. ---
 $shardConfigs = @(
     Get-ChildItem -Path (Join-Path $repositoryRoot 'configs') `
-        -Filter 'psmutant-redesign-*.json' |
+        -Filter 'psmutant-*.json' |
         Sort-Object Name
 )
 if ($SkipMutation) {
@@ -360,7 +335,7 @@ else {
               else { '(none)' })) -InformationAction Continue
     }
     foreach ($shardConfig in $shardConfigs) {
-        $shardName = $shardConfig.BaseName -replace '^psmutant-redesign-', ''
+        $shardName = $shardConfig.BaseName -replace '^psmutant-', ''
         if ($null -ne $selectedShard -and $shardName -notin $selectedShard) {
             $gateResults.Add([pscustomobject]@{
                 Gate = "PSMutant ($shardName)"; Result = 'Skipped'; Seconds = 0
@@ -400,13 +375,13 @@ else {
 # --- Budget gates (spec section 13). ---
 $null = Invoke-Gate -Name 'Budget' -Body {
     $productLines = 0
-    $productFiles = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'src/Redesign') -Filter '*.psm1') +
-        @(Get-Item -LiteralPath (Join-Path $repositoryRoot 'PSNetRules.Next.ps1'))
+    $productFiles = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'src') -Filter '*.psm1') +
+        @(Get-Item -LiteralPath (Join-Path $repositoryRoot 'PSNetRules.ps1'))
     foreach ($moduleFile in $productFiles) {
         $productLines += @(Get-Content -LiteralPath $moduleFile.FullName).Count
     }
     if ($productLines -gt $budget.MaxProductLines) {
-        throw "Redesign product code is $productLines lines, budget is $($budget.MaxProductLines)."
+        throw "Product code is $productLines lines, budget is $($budget.MaxProductLines)."
     }
     $detail = "product code $productLines/$($budget.MaxProductLines) lines"
     if ($shardTotals.Count -gt 0) {
