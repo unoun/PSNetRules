@@ -81,7 +81,10 @@ function Invoke-NRReportCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)
     $state = $Ctx.State
     if ($Ctx.Command -eq 'garbage') {
+        $accepted = @(Get-NRDeclarationSection -Declaration $state.Declaration -Kind accepted |
+                ForEach-Object { $_['templateKey'] })
         $items = @(Get-NRGarbage -Snapshot (Assert-NRSnapshot $state) `
+                -AcceptedKey $accepted `
                 -Match (ConvertFrom-NRSearchText -Text $Ctx.Options.Match))
         New-NRResult $(if ($items.Count -gt 0) { 1 } else { 0 }) $(if ($Ctx.Options.Json) {
                 $items | ConvertTo-Json -Depth $script:NRJsonDepth }
@@ -146,8 +149,11 @@ function Invoke-NRBackupCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)
     $state = $Ctx.State; $path = $Ctx.Path; $opt = $Ctx.Options
     $snapshot = Assert-NRSnapshot $state
+    $accepted = @(Get-NRDeclarationSection -Declaration $state.Declaration -Kind accepted |
+            ForEach-Object { $_['templateKey'] })
     $garbageNames = if ($opt.Garbage) {
-        @(Get-NRGarbage -Snapshot $snapshot | Where-Object { $_.Command } |
+        @(Get-NRGarbage -Snapshot $snapshot -AcceptedKey $accepted |
+            Where-Object { $_.Command } |
             ForEach-Object { $_.Name }) } else { @() }
     $rules = @(Select-NRBackupRule -Snapshot $snapshot `
             -Name @($opt.Name | Where-Object { $_ }) -TemplateKey $opt.TemplateKey `

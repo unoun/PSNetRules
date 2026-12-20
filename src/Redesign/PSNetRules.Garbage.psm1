@@ -1,5 +1,4 @@
-# Garbage-candidate detection (spec section 10). Ignore disposition does
-# not exempt a rule from this scan. Output is a reasoned report plus
+# Garbage detection (spec 10); ignore does not exempt a rule.
 Set-StrictMode -Version Latest
 foreach ($moduleName in 'Template', 'Predicate') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
@@ -8,9 +7,7 @@ $script:NRVersionInPath = '\\(?<version>\d+(?:\.\d+){2,})\\'
 $script:NRResourceVersion = '^@\{[^_]+_(?<version>\d+(?:\.\d+){2,})_'
 $script:NRExactExcludedFields = @('Name', 'DisplayName', 'Description')
 function Get-NRGarbageDetail {
-    # What a person needs to judge a candidate whose Name is a GUID:
-    # display name, direction/action/state, protocol/port, and the
-    # program or package it belongs to.
+    # Judging context for a candidate whose Name is a GUID.
     [CmdletBinding()] [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Rule)
     $parts = [System.Collections.Generic.List[string]]::new()
@@ -61,8 +58,7 @@ function Get-NRProgramVersion {
     [version]'0.0'
 }
 function Get-NRExactKey {
-    # Identity for exact duplicates: every captured field except the
-    # name-bearing ones (spec section 10, WSA pairs).
+    # Exact-duplicate identity: all fields except name-bearing ones.
     [CmdletBinding()] [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Rule)
     $parts = foreach ($key in $Rule.fields.Keys | Sort-Object) {
@@ -83,6 +79,27 @@ function Get-NRExactDuplicate {
         }
     }
 }
+function Get-NRSupersededGroup {
+    [CmdletBinding()] param([Parameter(Mandatory)] [array] $Group)
+    $entries = @($Group | ForEach-Object {
+            @{ rule = $_; version = Get-NRProgramVersion -Rule $_ } })
+    $max = ($entries.version | Sort-Object -Descending | Select-Object -First 1)
+    # Only a version difference identifies the newer instance.
+    if ($max -eq [version]'0.0') {
+        $reason = "Template has $($Group.Count) instances with no version to order them"
+        foreach ($rule in $Group[1..($Group.Count - 1)]) {
+            Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' `
+                -Confidence 'medium' -Reason $reason
+        }
+        return
+    }
+    $newest = ($entries | Where-Object version -eq $max | Select-Object -First 1).rule.name
+    $reason = "Template has $($Group.Count) instances; newest is '$newest'"
+    foreach ($entry in $entries | Where-Object version -lt $max) {
+        Get-NRGarbageItem -Rule $entry.rule -Signal 'superseded-version' `
+            -Confidence 'medium' -Reason $reason
+    }
+}
 function Get-NRSuperseded {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Groups,
@@ -91,40 +108,38 @@ function Get-NRSuperseded {
     foreach ($key in $Groups.Keys) {
         $group = @($Groups[$key] | Where-Object { -not $ExactNames[$_.name] })
         if ($group.Count -gt 1 -and $group[0].class -ne 'inbox') {
-            $newest = $group | Sort-Object { Get-NRProgramVersion -Rule $_ } -Descending |
-                Select-Object -First 1
-            foreach ($rule in $group) {
-                if ($rule.name -ne $newest.name) {
-                    Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' `
-                        -Confidence 'medium' `
-                        -Reason "Template has $($group.Count) instances; newest is '$($newest.name)'"
-                }
-            }
+            Get-NRSupersededGroup -Group $group
         }
     }
 }
 function Get-NRDuplicateGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules)
-    $exact = @(Get-NRExactDuplicate -Groups (Get-NRGroupByKey -Rules $Rules `
-            -KeyOf { param($Rule) Get-NRExactKey -Rule $Rule }))
-    $exactNames = @{}
-    foreach ($item in $exact) { $exactNames[$item.Name] = $true }
+    $exact = @(Get-NRExactDuplicate -Groups (Get-NRGroupByKey -Rules $Rules -KeyOf {
+                param($Rule) Get-NRExactKey -Rule $Rule }))
+    $exactNames = @{}; foreach ($item in $exact) { $exactNames[$item.Name] = $true }
     $exact
-    Get-NRSuperseded -ExactNames $exactNames -Groups (Get-NRGroupByKey -Rules $Rules `
-            -KeyOf { param($Rule) $Rule.templateKey })
+    Get-NRSuperseded -ExactNames $exactNames -Groups (Get-NRGroupByKey -Rules $Rules -KeyOf {
+            param($Rule) $Rule.templateKey })
 }
 function Get-NRCapabilityGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
-        [AllowNull()] [object] $Installed)
+        [AllowNull()] [object] $Installed,
+        [AllowEmptyCollection()] [array] $AcceptedKey = @())
     if (-not $Installed) {
-        Get-NRGarbageItem -Rule $Rule -Signal 'package-family-missing' `
-            -Confidence 'high' `
-            -Reason "Package family '$($Rule.packageFamily)' is not installed"
+        # No publisher suffix: not a package name; unknown origin.
+        if ($Rule.packageFamily -match '_[0-9a-z]{13}$') {
+            Get-NRGarbageItem -Rule $Rule -Signal 'package-family-missing' `
+                -Confidence 'high' `
+                -Reason "Package family '$($Rule.packageFamily)' is not installed"
+        }
+        elseif ($Rule.packageFamily -and $Rule.templateKey -notin $AcceptedKey) {
+            Get-NRGarbageItem -Rule $Rule -Signal 'capability-unknown-origin' `
+                -Confidence 'low' `
+                -Reason "'$($Rule.packageFamily)' is not a package family name; origin unknown"
+        }
         return
     }
-    # The Group resource reference carries the package version the rule
-    # was created for; a different installed version means the rule
-    # predates the current package generation.
+    # Group carries the version the rule was created for.
     $groupVersion = Get-NRProgramVersion -Rule $Rule
     if ($groupVersion -ne [version]'0.0' -and
         $groupVersion -ne [version]$Installed.version) {
@@ -135,8 +150,7 @@ function Get-NRCapabilityGarbage {
 }
 function Get-NRGuidPackageGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
-        [AllowNull()] [object] $Installed,
-        [Parameter(Mandatory)] [hashtable] $Capability)
+        [AllowNull()] [object] $Installed)
     if (-not $Installed) {
         Get-NRGarbageItem -Rule $Rule -Signal 'package-missing' `
             -Confidence 'high' `
@@ -147,36 +161,26 @@ function Get-NRGuidPackageGarbage {
             -Confidence 'medium' `
             -Reason "Resource reference is older than installed $($Installed.version)"
     }
-    if ($Capability["$($Rule.packageFamily.ToLowerInvariant())|$($Rule.direction)"]) {
-        # Both generations of the same package rule exist; the
-        # GUID+Package form is the older generation.
-        Get-NRGarbageItem -Rule $Rule -Signal 'generation-duplicate' `
-            -Confidence 'medium' `
-            -Reason 'Capability-form rule for the same package and direction also exists'
-    }
 }
 function Get-NRPackageGarbage {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Package
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Package,
+        [AllowEmptyCollection()] [array] $AcceptedKey = @()
     )
     if ($Package.Count -eq 0) { return }
-    $families = @{}; $names = @{}; $capability = @{}
+    $families = @{}; $names = @{}
     foreach ($item in $Package) {
         $families[([string]$item.familyName).ToLowerInvariant()] = $item
         $names[([string]$item.name).ToLowerInvariant()] = $item
     }
     foreach ($rule in @($Rules)) {
         if ($rule.class -eq 'capability') {
-            # Capability families carry the publisher suffix
-            # (Contoso.App_abc); GUID+Package families do not.
-            $base = $rule.packageFamily.ToLowerInvariant() -replace '_[^_]+$', ''
-            $capability["$base|$($rule.direction)"] = $true
-            Get-NRCapabilityGarbage -Rule $rule `
+            Get-NRCapabilityGarbage -Rule $rule -AcceptedKey $AcceptedKey `
                 -Installed $families[$rule.packageFamily.ToLowerInvariant()]
         }
         if ($rule.class -eq 'guid-package') {
-            Get-NRGuidPackageGarbage -Rule $rule -Capability $capability `
+            Get-NRGuidPackageGarbage -Rule $rule `
                 -Installed $names[$rule.packageFamily.ToLowerInvariant()]
         }
     }
@@ -210,8 +214,7 @@ function Get-NRExistenceGarbage {
     }
 }
 function Get-NRInboxGarbage {
-    # Report only: inbox rules are never deletion candidates, even
-    # when the service they belong to is gone.
+    # Report only: inbox rules are never deletion candidates.
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
         [AllowEmptyCollection()] [array] $Service = @())
     if ($Rule.class -ne 'inbox') { return }
@@ -267,11 +270,10 @@ function Get-NRGarbage {
         [AllowEmptyCollection()] [array] $InterfaceAlias = @(),
         [AllowEmptyCollection()] [array] $Service = @(),
         [AllowEmptyCollection()] [array] $HnsNetwork = @(),
-        [hashtable] $Match = @{}
+        [hashtable] $Match = @{},
+        [AllowEmptyCollection()] [array] $AcceptedKey = @()
     )
-    # Existence inventories come from the snapshot capture recorded;
-    # explicit parameters override them. An empty inventory means
-    # unknown and disables the corresponding signal.
+    # Snapshot inventories unless overridden; empty means unknown.
     foreach ($pair in @(@('InterfaceAlias', 'interfaces'),
             @('Service', 'services'), @('HnsNetwork', 'hnsNetworks'))) {
         if ((Get-Variable $pair[0]).Value.Count -eq 0 -and
@@ -282,14 +284,13 @@ function Get-NRGarbage {
     $rules = @($Snapshot['rules'])
     $items = @(
         Get-NRDuplicateGarbage -Rules $rules
-        Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages)
+        Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages) `
+            -AcceptedKey $AcceptedKey
         Get-NRProgramGarbage -Rules $rules -ProgramExists $ProgramExists `
             -OwnerExists $OwnerExists -InterfaceAlias $InterfaceAlias `
             -Service $Service -HnsNetwork $HnsNetwork
     )
-    # Filter candidates after detection so duplicate and generation
-    # signals keep the full rule set as their context. An empty
-    # predicate matches every candidate rule.
+    # Filter after detection so duplicates keep full context.
     $byName = @{}
     foreach ($rule in $rules) { $byName[$rule.name] = $rule }
     @($items | Where-Object {
@@ -303,9 +304,7 @@ function Format-NRGarbage {
         [switch] $Commands
     )
     if ($Commands) {
-        # One rule can be a candidate under several signals; emit its
-        # removal command once, preceded by a comment aggregating every
-        # signal and reason so the GUID name can be judged before pasting.
+        # Emit each command once, aggregating its signals/reasons.
         $lines = [System.Collections.Generic.List[string]]::new()
         $seen = @{}
         foreach ($entry in $Item) {

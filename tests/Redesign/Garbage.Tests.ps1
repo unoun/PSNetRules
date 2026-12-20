@@ -78,28 +78,28 @@ Describe 'Get-NRGarbage duplicates' {
 
 Describe 'Get-NRGarbage package signals' {
     It 'skips package signals when inventory is unknown' {
-        $rule = New-Rule @{ class = 'capability'; packageFamily = 'Contoso.App_abc' }
+        $rule = New-Rule @{ class = 'capability'; packageFamily = 'Contoso.App_abcdefghijklm' }
         @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
             Should-Be 0
     }
     It 'flags missing family, missing package, and old version' {
         $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
-            packageFamily = 'Gone.App_abc'
+            packageFamily = 'Gone.App_abcdefghijklm'
             fields = [ordered]@{ Name = 'Cap'; Protocol = 'TCP' } }
         $gone = New-Rule @{ name = '{A}'; class = 'guid-package'; templateKey = 't2'
             packageFamily = 'Gone.App'
             fields = [ordered]@{ Name = '{A}'; Protocol = 'UDP' } }
         $old = New-Rule @{ name = '{B}'; class = 'guid-package'; templateKey = 't3'
             packageFamily = 'Contoso.App'
-            group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
+            group = '@{Contoso.App_1.0.0.0_x64__abcdefghijklmdefghijklm?ms-resource://x}'
             fields = [ordered]@{ Name = '{B}'; Protocol = 'ICMP' } }
-        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abc'
-                fullName = 'Contoso.App_2.0.0.0_x64__abc'; version = '2.0.0.0' })
+        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abcdefghijklm'
+                fullName = 'Contoso.App_2.0.0.0_x64__abcdefghijklmdefghijklm'; version = '2.0.0.0' })
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($cap, $gone, $old) $packages) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
         @($items.Signal | Sort-Object) |
-            Should-BeCollection @('generation-duplicate', 'package-family-missing',
+            Should-BeCollection @('package-family-missing',
                 'package-missing', 'package-version-old')
     }
     It 'does not flag installed capability rules with SID-suffixed names' {
@@ -126,7 +126,7 @@ Describe 'Get-NRGarbage package signals' {
     It 'does not treat capability rules with different owners as duplicates' {
         $records = foreach ($owner in 'S-1-5-18', 'S-1-5-21-1-2-3-1001') {
             $raw = @{
-                name = "Contoso.App_abc$owner-Out-Allow-AllCapabilities"
+                name = "Contoso.App_abcdefghijklm$owner-Out-Allow-AllCapabilities"
                 displayName = 'Contoso'; group = ''; enabled = $true
                 direction = 'Outbound'; action = 'Allow'; profile = @('Any')
                 owner = $owner; program = 'Any'; package = ''; protocol = 'Any'
@@ -138,7 +138,7 @@ Describe 'Get-NRGarbage package signals' {
             ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $false
         }
         $records[0].templateKey | Should-NotBe $records[1].templateKey
-        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abc'
+        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abcdefghijklm'
                 fullName = 'x'; version = '1.0.0.0' })
         @(Get-NRGarbage -Snapshot (New-Snapshot @($records) $packages) `
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
@@ -146,8 +146,8 @@ Describe 'Get-NRGarbage package signals' {
     }
     It 'passes installed packages' {
         $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
-            packageFamily = 'Contoso.App_abc' }
-        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abc'
+            packageFamily = 'Contoso.App_abcdefghijklm' }
+        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abcdefghijklm'
                 fullName = 'x'; version = '2.0.0.0' })
         @(Get-NRGarbage -Snapshot (New-Snapshot @($cap) $packages) `
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
@@ -250,12 +250,12 @@ Describe 'Format-NRGarbage' {
     }
     It 'shows the package when there is no program' {
         $rule = New-Rule @{ name = 'Cap'; class = 'capability'
-            packageFamily = 'Contoso.App_abc'; ownerKind = 'user'
+            packageFamily = 'Contoso.App_abcdefghijklm'; ownerKind = 'user'
             owner = 'S-1-5-21-0-0-0-9999' }
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
                 -ProgramExists $script:exists -OwnerExists $script:missing)
         $items[0].Detail | Should-Be (
-            'Rule One; Inbound Allow enabled TCP 5353; package Contoso.App_abc')
+            'Rule One; Inbound Allow enabled TCP 5353; package Contoso.App_abcdefghijklm')
     }
     It 'falls back to the package SID, then to no target' {
         $bySid = New-Rule @{ name = 'Cap'; class = 'capability'
@@ -306,8 +306,8 @@ Describe 'Get-NRGarbage boundaries' {
     It 'does not flag an equal package version' {
         $rule = New-Rule @{ name = '{A}'; class = 'guid-package'
             packageFamily = 'Contoso.App'
-            group = '@{Contoso.App_2.0.0.0_x64__abc?ms-resource://x}' }
-        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abc'
+            group = '@{Contoso.App_2.0.0.0_x64__abcdefghijklmdefghijklm?ms-resource://x}' }
+        $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abcdefghijklm'
                 fullName = 'x'; version = '2.0.0.0' })
         @(Get-NRGarbage -Snapshot (New-Snapshot @($rule) $packages) `
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
@@ -376,7 +376,7 @@ Describe 'Get-NRGarbage version fallback and default checks' {
         $gone = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'
             program = 'C:\PSNetRulesNoSuchDir\app.exe' }
         $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't2'
-            packageFamily = 'Contoso.App_abc'; ownerKind = 'user'
+            packageFamily = 'Contoso.App_abcdefghijklm'; ownerKind = 'user'
             owner = 'S-1-5-21-0-0-0-9999'
             fields = [ordered]@{ Name = 'Cap'; Protocol = 'UDP' } }
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($gone, $cap)) `
@@ -386,38 +386,106 @@ Describe 'Get-NRGarbage version fallback and default checks' {
     }
 }
 
-Describe 'Get-NRGarbage package generation signals' {
-    It 'flags group version mismatch and generation duplicates' {
-        $cap = New-Rule @{ name = 'Contoso.App_abcS-1-5-18-Out-Allow-AllCapabilities'
+Describe 'Get-NRGarbage package group signals' {
+    It 'flags group version mismatch but not capability and GUID forms as duplicates' {
+        $cap = New-Rule @{ name = 'Contoso.App_abcdefghijklmS-1-5-18-Out-Allow-AllCapabilities'
             class = 'capability'; templateKey = 't1'; direction = 'Outbound'
-            packageFamily = 'Contoso.App_abc'
-            group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
+            packageFamily = 'Contoso.App_abcdefghijklm'
+            group = '@{Contoso.App_1.0.0.0_x64__abcdefghijklmdefghijklm?ms-resource://x}'
             fields = [ordered]@{ Name = 'cap'; Protocol = 'TCP' } }
         $guid = New-Rule @{ name = '{A}'; class = 'guid-package'; templateKey = 't2'
             direction = 'Outbound'; packageFamily = 'Contoso.App'
-            group = '@{Contoso.App_2.0.0.0_x64__abc?ms-resource://x}'
+            group = '@{Contoso.App_2.0.0.0_x64__abcdefghijklmdefghijklm?ms-resource://x}'
             fields = [ordered]@{ Name = '{A}'; Protocol = 'UDP' } }
         $package = @([pscustomobject]@{ name = 'Contoso.App'
-                familyName = 'Contoso.App_abc'; version = '2.0.0.0' })
+                familyName = 'Contoso.App_abcdefghijklm'; version = '2.0.0.0' })
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($cap, $guid) $package) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
         @($items.Signal | Sort-Object) |
-            Should-BeCollection @('generation-duplicate', 'group-version-mismatch')
+            Should-BeCollection @('group-version-mismatch')
     }
-    It 'does not flag matching group version or other-direction generations' {
+    It 'does not flag matching group version' {
         $cap = New-Rule @{ name = 'Cap'; class = 'capability'; templateKey = 't1'
-            direction = 'Inbound'; packageFamily = 'Contoso.App_abc'
-            group = '@{Contoso.App_2.0.0.0_x64__abc?ms-resource://x}'
+            direction = 'Inbound'; packageFamily = 'Contoso.App_abcdefghijklm'
+            group = '@{Contoso.App_2.0.0.0_x64__abcdefghijklmdefghijklm?ms-resource://x}'
             fields = [ordered]@{ Name = 'cap'; Protocol = 'TCP' } }
         $guid = New-Rule @{ name = '{A}'; class = 'guid-package'; templateKey = 't2'
             direction = 'Outbound'; packageFamily = 'Contoso.App'
-            group = '@{Contoso.App_2.0.0.0_x64__abc?ms-resource://x}'
+            group = '@{Contoso.App_2.0.0.0_x64__abcdefghijklmdefghijklm?ms-resource://x}'
             fields = [ordered]@{ Name = '{A}'; Protocol = 'UDP' } }
         $package = @([pscustomobject]@{ name = 'Contoso.App'
-                familyName = 'Contoso.App_abc'; version = '2.0.0.0' })
+                familyName = 'Contoso.App_abcdefghijklm'; version = '2.0.0.0' })
         @(Get-NRGarbage -Snapshot (New-Snapshot @($cap, $guid) $package) `
                 -ProgramExists $script:exists -OwnerExists $script:exists).Count |
             Should-Be 0
+    }
+}
+Describe 'Get-NRGarbage superseded without version and unknown origin' {
+    It 'reports duplication without claiming a newest when versions tie' {
+        $a = New-Rule @{ name = 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
+            class = 'capability'; templateKey = 't1'; direction = 'Outbound'
+            packageFamily = 'Contoso.App_abcdefghijklm'
+            fields = [ordered]@{ Name = 'a'; Group = 'Microsoft 365 (Office)' } }
+        $b = New-Rule @{ name = 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'
+            class = 'capability'; templateKey = 't1'; direction = 'Outbound'
+            packageFamily = 'Contoso.App_abcdefghijklm'
+            fields = [ordered]@{ Name = 'b'; Group = 'Copilot' } }
+        $packages = @(@{ name = 'Contoso.App'
+                familyName = 'Contoso.App_abcdefghijklm'
+                fullName = 'x'; version = '1.0.0.0' })
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($a, $b) $packages) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 1
+        $items[0].Signal | Should-Be 'superseded-version'
+        $items[0].Name | Should-Be $b.name
+        $items[0].Reason | Should-Be (
+            'Template has 2 instances with no version to order them')
+        $items[0].Reason | Should-NotMatchString 'newest'
+    }
+    It 'claims a newest only when a version orders the instances' {
+        $old = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'
+            program = 'C:\App\1.0.0.0\app.exe'
+            fields = [ordered]@{ Name = '{A}'; Program = 'C:\App\1.0.0.0\app.exe' } }
+        $new = New-Rule @{ name = '{B}'; class = 'guid-program'; templateKey = 't1'
+            program = 'C:\App\2.0.0.0\app.exe'
+            fields = [ordered]@{ Name = '{B}'; Program = 'C:\App\2.0.0.0\app.exe' } }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($old, $new)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items[0].Reason | Should-Be "Template has 2 instances; newest is '{B}'"
+    }
+    It 'names one newest when the top version is tied' {
+        $rules = foreach ($pair in @(@('{A}','1.0.0.0'), @('{B}','2.0.0.0'), @('{C}','2.0.0.0'))) {
+            New-Rule @{ name = $pair[0]; class = 'guid-program'; templateKey = 't1'
+                program = "C:\App\$($pair[1])\app.exe"
+                fields = [ordered]@{ Name = $pair[0]; Protocol = $pair[0]
+                    Program = "C:\App\$($pair[1])\app.exe" } }
+        }
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rules)) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 1
+        $items[0].Reason | Should-Be "Template has 3 instances; newest is '{B}'"
+    }
+    It 'reports unknown origin at low confidence unless declared' {
+        $rule = New-Rule @{ name = 'windows_ie_ac_001-Out-Allow-AllCapabilities'
+            class = 'capability'; templateKey = 't-ie'; direction = 'Outbound'
+            packageFamily = 'windows_ie_ac_001'
+            fields = [ordered]@{ Name = 'ie'; Protocol = 'Any' } }
+        $packages = @(@{ name = 'Contoso.App'
+                familyName = 'Contoso.App_abcdefghijklm'
+                fullName = 'x'; version = '1.0.0.0' })
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule) $packages) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 1
+        $items[0].Signal | Should-Be 'capability-unknown-origin'
+        $items[0].Confidence | Should-Be 'low'
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($rule) $packages) `
+                -AcceptedKey @('t-ie') `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 0
+        @(Get-NRGarbage -Snapshot (New-Snapshot @($rule) $packages) `
+                -AcceptedKey @('other') `
+                -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+            Should-Be 1
     }
 }
 Describe 'Get-NRGarbage existence inventories' {

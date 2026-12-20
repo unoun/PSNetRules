@@ -3,15 +3,15 @@ BeforeAll {
 
     function New-FakeCommand {
         $rule = [pscustomobject]@{
-            Name = 'Contoso.App_abc-Out-Allow-AllCapabilities'; DisplayName = 'App'
-            Group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
+            Name = 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'; DisplayName = 'App'
+            Group = '@{Contoso.App_1.0.0.0_x64__abcdefghijklmdefghijklm?ms-resource://x}'
             Enabled = 'True'; Direction = 'Outbound'; Action = 'Allow'
-            Profile = 'Any'; Owner = 'S-1-5-18'; InstanceID = 'Contoso.App_abc-Out-Allow-AllCapabilities'
+            Profile = 'Any'; Owner = 'S-1-5-18'; InstanceID = 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
         }
         $filter = {
             param($Kind, $Store)
             if ($Store -ne 'PersistentStore') { return }
-            $base = @{ InstanceID = 'Contoso.App_abc-Out-Allow-AllCapabilities' }
+            $base = @{ InstanceID = 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities' }
             switch ($Kind) {
                 'address' { [pscustomobject]($base + @{ LocalAddress = 'Any'; RemoteAddress = 'Any' }) }
                 'port' { [pscustomobject]($base + @{ Protocol = 'TCP'; LocalPort = 'Any'; RemotePort = 'Any' }) }
@@ -28,8 +28,8 @@ BeforeAll {
             DynamicKeywords = { }
             Packages        = {
                 [pscustomobject]@{ Name = 'Contoso.App'
-                    PackageFamilyName = 'Contoso.App_abc'
-                    PackageFullName = 'Contoso.App_1.0.0.0_x64__abc'; Version = '1.0.0.0' }
+                    PackageFamilyName = 'Contoso.App_abcdefghijklm'
+                    PackageFullName = 'Contoso.App_1.0.0.0_x64__abcdefghijklmdefghijklm'; Version = '1.0.0.0' }
             }
             OsBuild         = { '26100' }
         }
@@ -67,14 +67,14 @@ Describe 'Invoke-NRCommand' {
         (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir -Commands).Output |
             Should-Be ''
         $explain = Invoke-NRCommand -Command 'explain' -ConfigDir $script:configDir `
-            -Name 'Contoso.App_abc-Out-Allow-AllCapabilities'
+            -Name 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
         $explain.ExitCode | Should-Be 0
         $explain.Output | Should-MatchString '"Found": true'
         (Invoke-NRCommand -Command 'explain' -ConfigDir $script:configDir `
                 -Name 'Nope').ExitCode | Should-Be 1
         (Invoke-NRCommand -Command 'search' -ConfigDir $script:configDir `
                 -Match 'direction=Outbound').Output |
-            Should-MatchString 'Contoso.App_abc-Out-Allow-AllCapabilities'
+            Should-MatchString 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
         (Invoke-NRCommand -Command 'search' -ConfigDir $script:configDir `
                 -Match 'direction=Inbound').Output | Should-Be 'No matching rules.'
         (Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir).Output |
@@ -82,7 +82,7 @@ Describe 'Invoke-NRCommand' {
         (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun).Output |
             Should-Be 'No disposition changes.'
         $backup = Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir `
-            -Name 'Contoso.App_abc-Out-Allow-AllCapabilities'
+            -Name 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
         $backup.Output | Should-MatchString 'Backed up 1 rules'
         (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir -Garbage).Output |
             Should-MatchString 'Backed up 0 rules'
