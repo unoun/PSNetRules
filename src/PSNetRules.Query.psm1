@@ -58,7 +58,7 @@ function Search-NRRule {
 function Get-NRExplain {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Policy,
         [Parameter(Mandatory)] [object] $Declaration,
         [AllowNull()] [object] $RecordSummary,
         [Parameter(Mandatory)] [string] $Name
@@ -102,8 +102,8 @@ function Get-NRExplain {
 }
 function Test-NRConfiguration {
     [CmdletBinding()] param(
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
-        [AllowEmptyCollection()] [array] $DefaultPolicy = @(),
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Policy,
+        [System.Collections.IDictionary] $DefaultPolicy = @{ classDefinitions = @(); dispositionOverrides = @() },
         [AllowEmptyCollection()] [array] $DisabledDefaultId = @(),
         [Parameter(Mandatory)] [object] $Declaration
     )
@@ -111,10 +111,10 @@ function Test-NRConfiguration {
         Test-NRPolicySet -Policy $Policy -DefaultPolicy $DefaultPolicy `
             -DisabledDefaultId $DisabledDefaultId
         Get-NRDeclarationError -Declaration $Declaration `
-            -PolicyId @($Policy | ForEach-Object { $_.id })
+            -PolicyId @(@($Policy['classDefinitions']) + @($Policy['dispositionOverrides']) | ForEach-Object { $_.id })
     )
     $warnings = @(Get-NRUnreachablePolicy -Policy $Policy |
-        ForEach-Object { "policy '$_' is unreachable (shadowed by an earlier policy)" })
+        ForEach-Object { "policy '$_' is unreachable (shadowed by an earlier item in the same list)" })
     [pscustomobject]@{
         Errors = $errors; Warnings = $warnings; Valid = $errors.Count -eq 0
     }
@@ -122,7 +122,7 @@ function Test-NRConfiguration {
 function Get-NRPolicyDryRun {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Policy
     )
     foreach ($rule in @($Snapshot['rules'])) {
         $next = Get-NRDisposition -Rule $rule -Policy $Policy

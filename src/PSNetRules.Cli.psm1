@@ -8,19 +8,22 @@ foreach ($moduleName in 'Config', 'Policy', 'Records', 'Provider', 'Capture',
 }
 function Get-NRState {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [object] $Path)
-    $userPolicies = @(); $disabledIds = @()
+    $userPolicies = @{ classDefinitions = @(); dispositionOverrides = @() }
+    $disabledIds = @()
     if (Test-Path -LiteralPath $Path.Policies) {
         $parsed = Read-NRPolicyFile -Path $Path.Policies
-        $userPolicies = @($parsed.Policies); $disabledIds = @($parsed.DisabledDefaultIds)
+        $userPolicies = [ordered]@{ unknownKeys = @($parsed.unknownKeys)
+            classDefinitions = @($parsed.classDefinitions); dispositionOverrides = @($parsed.dispositionOverrides) }
+        $disabledIds = @($parsed.disabledDefaultIds)
     }
-    $defaults = @(Get-NRDefaultPolicy)
+    $defaults = Get-NRDefaultPolicy
     $snapshot = $null
     if (Test-Path -LiteralPath $Path.Snapshot) {
         $snapshot = Get-Content -LiteralPath $Path.Snapshot -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
     }
     [pscustomobject]@{
         Path = $Path; DefaultPolicy = $defaults; DisabledIds = $disabledIds
-        Policy = @(Merge-NRPolicy -UserPolicy $userPolicies -DefaultPolicy $defaults -DisabledDefaultId $disabledIds)
+        Policy = Merge-NRPolicy -UserPolicy $userPolicies -DefaultPolicy $defaults -DisabledDefaultId $disabledIds
         Declaration = Read-NRDeclarationFile -Path $Path.Declarations
         Settings = Read-NRSettingsFile -Path $Path.Settings
         Snapshot = $snapshot
@@ -178,7 +181,7 @@ function Invoke-NRDeclareCommand {
     if (-not $inputText) { $inputText = [Console]::In.ReadToEnd() }
     $output = Invoke-NRDeclare -Path $Ctx.Path.Declarations `
         -InputText $inputText `
-        -PolicyId @($Ctx.State.Policy | ForEach-Object { $_.id }) `
+        -PolicyId @(@($Ctx.State.Policy['classDefinitions']) + @($Ctx.State.Policy['dispositionOverrides']) | ForEach-Object { $_.id }) `
         -WhatIf:$WhatIfPreference
     New-NRResult 0 $output
 }

@@ -1,21 +1,26 @@
 BeforeAll {
     Import-Module "$PSScriptRoot/../src/PSNetRules.Policy.psm1" -Force -DisableNameChecking
-    $script:defaults = @(Get-NRDefaultPolicy)
+    $script:defaults = Get-NRDefaultPolicy
+    function New-Set {
+        param([array] $Classes = @(), [array] $Overrides = @())
+        @{ classDefinitions = @($Classes); dispositionOverrides = @($Overrides) }
+    }
 }
 
 Describe 'Get-NRDefaultPolicy' {
     It 'loads the bundled defaults in order' {
-        @($script:defaults | ForEach-Object { $_.id }) |
+        @($script:defaults.classDefinitions | ForEach-Object { $_.id }) |
             Should-BeCollection @('inbox', 'capability', 'guid-package',
                 'guid-program', 'hns')
-        @($script:defaults | ForEach-Object { $_.class }) |
+        @($script:defaults.classDefinitions | ForEach-Object { $_.class }) |
             Should-BeCollection @('inbox', 'capability', 'guid-package',
                 'guid-program', 'hns')
-        $script:defaults[0].disposition | Should-Be 'deviation'
-        $script:defaults[0].baseline | Should-Be 'systemDefaults'
-        $script:defaults[1].disposition | Should-Be 'ignore'
-        $script:defaults[1].baseline | Should-BeNull
-        @($script:defaults[1].anomalies | ForEach-Object { $_.name }) |
+        $script:defaults.dispositionOverrides.Count | Should-Be 0
+        $script:defaults.classDefinitions[0].disposition | Should-Be 'deviation'
+        $script:defaults.classDefinitions[0].baseline | Should-Be 'systemDefaults'
+        $script:defaults.classDefinitions[1].disposition | Should-Be 'ignore'
+        $script:defaults.classDefinitions[1].baseline | Should-BeNull
+        @($script:defaults.classDefinitions[1].anomalies | ForEach-Object { $_.name }) |
             Should-BeCollection @('absolute-program', 'block-action',
                 'specific-port', 'unexpected-owner')
     }
@@ -26,25 +31,31 @@ Describe 'Get-NRDefaultPolicy' {
 }
 
 Describe 'Merge-NRPolicy' {
-    It 'puts user policies before defaults' {
-        $user = @(@{ id = 'mine'; match = @{}; disposition = 'report'; baseline = $null })
-        $merged = @(Merge-NRPolicy -UserPolicy $user -DefaultPolicy $script:defaults)
-        @($merged | ForEach-Object { $_.id }) |
-            Should-BeCollection @('mine', 'inbox', 'capability', 'guid-package',
-            'guid-program', 'hns')
+    It 'puts user items before defaults in each list' {
+        $user = New-Set -Classes @(@{ id = 'mine-class'; class = 'mine'
+                match = @{}; disposition = 'report'; baseline = $null }) `
+            -Overrides @(@{ id = 'mine'; match = @{}; disposition = 'report'
+                baseline = $null })
+        $merged = Merge-NRPolicy -UserPolicy $user -DefaultPolicy $script:defaults
+        @($merged.classDefinitions | ForEach-Object { $_.id }) |
+            Should-BeCollection @('mine-class', 'inbox', 'capability',
+            'guid-package', 'guid-program', 'hns')
+        @($merged.dispositionOverrides | ForEach-Object { $_.id }) |
+            Should-BeCollection @('mine')
     }
-    It 'replaces a default with a user policy of the same id' {
-        $user = @(@{ id = 'capability'; match = @{}; disposition = 'report'; baseline = $null })
-        $merged = @(Merge-NRPolicy -UserPolicy $user -DefaultPolicy $script:defaults)
-        @($merged | ForEach-Object { $_.id }) |
+    It 'replaces a default class definition with the same id' {
+        $user = New-Set -Classes @(@{ id = 'capability'; class = 'capability'
+                match = @{}; disposition = 'report'; baseline = $null })
+        $merged = Merge-NRPolicy -UserPolicy $user -DefaultPolicy $script:defaults
+        @($merged.classDefinitions | ForEach-Object { $_.id }) |
             Should-BeCollection @('capability', 'inbox', 'guid-package',
             'guid-program', 'hns')
-        $merged[0].disposition | Should-Be 'report'
+        $merged.classDefinitions[0].disposition | Should-Be 'report'
     }
     It 'drops disabled defaults' {
-        $merged = @(Merge-NRPolicy -UserPolicy @() -DefaultPolicy $script:defaults `
-                -DisabledDefaultId @('hns', 'capability'))
-        @($merged | ForEach-Object { $_.id }) |
+        $merged = Merge-NRPolicy -UserPolicy (New-Set) `
+            -DefaultPolicy $script:defaults -DisabledDefaultId @('hns', 'capability')
+        @($merged.classDefinitions | ForEach-Object { $_.id }) |
             Should-BeCollection @('inbox', 'guid-package', 'guid-program')
     }
 }
@@ -53,55 +64,88 @@ Describe 'Read-NRPolicyFile' {
     It 'reads user policies and disabled ids' {
         $path = Join-Path $TestDrive 'policies.json'
         @{
-            disabledDefaultIds = @('hns')
-            policies           = @(
+            disabledDefaultIds   = @('hns')
+            classDefinitions     = @(
                 @{ id = 'mine'; class = 'mine-class'; disposition = 'manage'
                     match = @{ direction = 'Inbound'; not = @{ action = 'Block' } }
                     anomalies = @(@{ name = 'odd'; match = @{ enabled = $false } }) }
             )
+            dispositionOverrides = @(
+                @{ id = 'mine-override'; disposition = 'report'
+                    match = @{ direction = 'Outbound' } }
+            )
+            policies             = @()
         } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path
         $result = Read-NRPolicyFile -Path $path
-        $result.DisabledDefaultIds | Should-BeCollection @('hns')
-        $result.Policies.Count | Should-Be 1
-        $result.Policies[0].id | Should-Be 'mine'
-        $result.Policies[0].match['direction'] | Should-Be 'Inbound'
-        $result.Policies[0].match['not']['action'] | Should-Be 'Block'
-        $result.Policies[0].class | Should-Be 'mine-class'
-        $result.Policies[0].anomalies[0].name | Should-Be 'odd'
-        $result.Policies[0].anomalies[0].match['enabled'] | Should-BeFalse
-        $result.Policies[0].baseline | Should-BeNull
+        $result.disabledDefaultIds | Should-BeCollection @('hns')
+        $result.unknownKeys | Should-BeCollection @('policies')
+        $result.classDefinitions.Count | Should-Be 1
+        $result.classDefinitions[0].id | Should-Be 'mine'
+        $result.classDefinitions[0].match['direction'] | Should-Be 'Inbound'
+        $result.classDefinitions[0].match['not']['action'] | Should-Be 'Block'
+        $result.classDefinitions[0].class | Should-Be 'mine-class'
+        $result.classDefinitions[0].anomalies[0].name | Should-Be 'odd'
+        $result.classDefinitions[0].anomalies[0].match['enabled'] | Should-BeFalse
+        $result.classDefinitions[0].baseline | Should-BeNull
+        $result.dispositionOverrides[0].id | Should-Be 'mine-override'
+    }
+    It 'reads a file with only one list and flags override class keys' {
+        $path = Join-Path $TestDrive 'override-only.json'
+        @{ dispositionOverrides = @(
+                @{ id = 'o'; disposition = 'report'; match = @{}
+                    class = 'nope'; anomalies = @() } ) } |
+            ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path
+        $result = Read-NRPolicyFile -Path $path
+        $result.classDefinitions.Count | Should-Be 0
+        $result.dispositionOverrides[0].unknownKeys |
+            Should-BeCollection @('class', 'anomalies')
     }
 }
 
 Describe 'Test-NRPolicySet' {
-    It 'reports duplicate ids' {
-        $policy = @(
-            @{ id = 'a'; match = @{}; disposition = 'ignore'; baseline = $null }
+    It 'reports duplicate ids across both lists' {
+        $policy = New-Set -Classes @(
+            @{ id = 'a'; class = 'a-class'; match = @{}; disposition = 'ignore'; baseline = $null }
+        ) -Overrides @(
             @{ id = 'a'; match = @{}; disposition = 'report'; baseline = $null }
         )
         Test-NRPolicySet -Policy $policy | Should-BeCollection @("duplicate policy id 'a'")
     }
     It 'reports unknown dispositions and baselines' {
-        $policy = @(
-            @{ id = 'a'; match = @{}; disposition = 'shrug'; baseline = $null }
-            @{ id = 'b'; match = @{}; disposition = 'deviation'; baseline = 'moon' }
+        $policy = New-Set -Classes @(
+            @{ id = 'a'; class = 'a-class'; match = @{}; disposition = 'shrug'; baseline = $null }
+            @{ id = 'b'; class = 'b-class'; match = @{}; disposition = 'deviation'; baseline = 'moon' }
         )
         Test-NRPolicySet -Policy $policy | Should-BeCollection @(
-            "policy 'a': unknown disposition 'shrug'"
-            "policy 'b': unsupported baseline 'moon'"
+            "class definition 'a': unknown disposition 'shrug'"
+            "class definition 'b': unsupported baseline 'moon'"
+        )
+    }
+    It 'requires a baseline only for class-definition deviation' {
+        $policy = New-Set -Classes @(
+            @{ id = 'a'; class = 'a-class'; match = @{}; disposition = 'deviation'; baseline = $null }
+        ) -Overrides @(
+            @{ id = 'b'; match = @{}; disposition = 'deviation'; baseline = $null }
+            @{ id = 'c'; match = @{}; disposition = 'report'; baseline = 'moon' }
+            @{ id = 'd'; match = @{}; disposition = 'report'; baseline = $null; anomalies = @() }
+        )
+        Test-NRPolicySet -Policy $policy | Should-BeCollection @(
+            "class definition 'a': unsupported baseline ''"
+            "disposition override 'c': unsupported baseline 'moon'"
         )
     }
     It 'reports predicate errors with the policy id' {
-        $policy = @(@{ id = 'a'; match = @{ nope = 1 }; disposition = 'ignore'; baseline = $null })
+        $policy = New-Set -Overrides @(@{ id = 'a'; match = @{ nope = 1 }
+                disposition = 'ignore'; baseline = $null })
         Test-NRPolicySet -Policy $policy |
-            Should-BeCollection @("policy 'a': unknown predicate field 'nope'")
+            Should-BeCollection @("disposition override 'a': unknown predicate field 'nope'")
     }
     It 'accepts disabled ids that name a default' {
-        @(Test-NRPolicySet -Policy @() -DefaultPolicy $script:defaults `
+        @(Test-NRPolicySet -Policy (New-Set) -DefaultPolicy $script:defaults `
                 -DisabledDefaultId @('hns')).Count | Should-Be 0
     }
     It 'reports disabled ids that name no default' {
-        Test-NRPolicySet -Policy @() -DefaultPolicy $script:defaults `
+        Test-NRPolicySet -Policy (New-Set) -DefaultPolicy $script:defaults `
             -DisabledDefaultId @('ghost') |
             Should-BeCollection @("disabledDefaultIds names unknown default policy 'ghost'")
     }
@@ -109,7 +153,7 @@ Describe 'Test-NRPolicySet' {
 
 Describe 'Get-NRUnreachablePolicy' {
     It 'flags policies shadowed by an earlier subset' {
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'broad'; match = @{ direction = 'Inbound' }; disposition = 'ignore'; baseline = $null }
             @{ id = 'narrow'; match = @{ direction = 'Inbound'; action = 'Allow' }; disposition = 'report'; baseline = $null }
             @{ id = 'other'; match = @{ direction = 'Outbound' }; disposition = 'report'; baseline = $null }
@@ -117,7 +161,7 @@ Describe 'Get-NRUnreachablePolicy' {
         Get-NRUnreachablePolicy -Policy $policy | Should-BeCollection @('narrow')
     }
     It 'flags everything after a match-all policy' {
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'all'; match = @{}; disposition = 'ignore'; baseline = $null }
             @{ id = 'never'; match = @{ direction = 'Inbound' }; disposition = 'report'; baseline = $null }
         )
@@ -234,10 +278,11 @@ Describe 'Get-NRDisposition' {
         }
         $ics.Anomalies.Count | Should-Be 0
     }
-    It 'lets a disposition-only policy override without changing class' {
-        $user = @(@{ id = 'mine'; match = @{ nameRegex = 'AllCapabilities$' }
+    It 'lets a disposition override win without changing class' {
+        $user = New-Set -Overrides @(@{ id = 'mine'
+                match = @{ nameRegex = 'AllCapabilities$' }
                 disposition = 'report'; baseline = $null })
-        $merged = @(Merge-NRPolicy -UserPolicy $user -DefaultPolicy $script:defaults)
+        $merged = Merge-NRPolicy -UserPolicy $user -DefaultPolicy $script:defaults
         $result = Get-NRDisposition -Explain -Policy $merged -Rule @{
             name = 'Microsoft.Foo-Out-Allow-AllCapabilities'
             inSystemDefaults = $false; hasPackage = $false
@@ -250,10 +295,31 @@ Describe 'Get-NRDisposition' {
         $result.ClassPolicyId | Should-Be 'capability'
         $result.Anomalies | Should-BeCollection @('absolute-program')
         $result.Evaluated.Count | Should-Be 3
+        @($result.Evaluated | ForEach-Object { $_.List }) |
+            Should-BeCollection @('classDefinitions', 'classDefinitions',
+            'dispositionOverrides')
     }
-    It 'lets a class-bearing policy redefine the class' {
-        $policy = @(@{ id = 'mine'; class = 'mine-class'; disposition = 'manage'
-                match = @{}; baseline = $null; anomalies = @() })
+    It 'inherits the class baseline for a deviation override' {
+        $classes = @(@{ id = 'base'; class = 'base-class'; match = @{}
+                disposition = 'deviation'; baseline = 'systemDefaults'; anomalies = @() })
+        $deviation = New-Set -Classes $classes -Overrides @(
+            @{ id = 'o'; match = @{}; disposition = 'deviation'; baseline = $null })
+        $result = Get-NRDisposition -Policy $deviation -Rule @{ name = 'X' }
+        $result.PolicyId | Should-Be 'o'
+        $result.Baseline | Should-Be 'systemDefaults'
+        $report = New-Set -Classes $classes -Overrides @(
+            @{ id = 'o'; match = @{}; disposition = 'report'; baseline = $null })
+        (Get-NRDisposition -Policy $report -Rule @{ name = 'X' }).Baseline |
+            Should-BeNull
+        $noClass = New-Set -Overrides @(
+            @{ id = 'o'; match = @{}; disposition = 'deviation'; baseline = $null })
+        (Get-NRDisposition -Policy $noClass -Rule @{ name = 'X' }).Baseline |
+            Should-BeNull
+    }
+    It 'lets a class definition redefine the class' {
+        $policy = New-Set -Classes @(@{ id = 'mine'; class = 'mine-class'
+                disposition = 'manage'; match = @{}; baseline = $null
+                anomalies = @() })
         $result = Get-NRDisposition -Policy $policy -Rule @{ name = 'X' }
         $result.Class | Should-Be 'mine-class'
         $result.Disposition | Should-Be 'manage'
@@ -273,12 +339,12 @@ Describe 'Get-NRDisposition' {
 
 Describe 'Get-NRUnreachablePolicy implication' {
     It 'flags policies shadowed by a universal or literal regex' {
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'all'; match = @{ nameRegex = '.*' }; disposition = 'ignore' }
             @{ id = 'later'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
         )
         @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('later')
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'prefix'; match = @{ nameRegex = '^Contoso' }; disposition = 'ignore' }
             @{ id = 'later'; match = @{ nameRegex = '^Contoso\.App' }; disposition = 'report' }
             @{ id = 'other'; match = @{ nameRegex = '^Other' }; disposition = 'report' }
@@ -286,7 +352,7 @@ Describe 'Get-NRUnreachablePolicy implication' {
         @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('later')
     }
     It 'flags policies covered by both boolean values' {
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'on'; match = @{ enabled = $true; direction = 'Inbound' }; disposition = 'ignore' }
             @{ id = 'off'; match = @{ enabled = $false; direction = 'Inbound' }; disposition = 'ignore' }
             @{ id = 'later'; match = @{ direction = 'Inbound' }; disposition = 'report' }
@@ -295,32 +361,32 @@ Describe 'Get-NRUnreachablePolicy implication' {
         @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('later')
     }
     It 'does not claim unreachability it cannot prove' {
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'a'; match = @{ nameRegex = 'Foo|Bar' }; disposition = 'ignore' }
             @{ id = 'b'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
             @{ id = 'c'; match = @{ direction = 'Inbound' }; disposition = 'ignore' }
             @{ id = 'd'; match = @{ direction = 'Outbound' }; disposition = 'report' }
         )
         @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'a'; match = @{ direction = 'bound' }; disposition = 'ignore' }
             @{ id = 'b'; match = @{ direction = 'Inbound' }; disposition = 'report' }
             @{ id = 'c'; match = @{ enabled = $true }; disposition = 'ignore' }
             @{ id = 'd'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
         )
         @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'a'; match = @{ nameRegex = 'Contoso$' }; disposition = 'ignore' }
             @{ id = 'b'; match = @{ nameRegex = 'Contoso' }; disposition = 'report' }
         )
         @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('b')
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'a'; match = @{ direction = 'True' }; disposition = 'ignore' }
             @{ id = 'b'; match = @{ direction = 'False' }; disposition = 'ignore' }
             @{ id = 'c'; match = @{ direction = 'Inbound' }; disposition = 'report' }
         )
         @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
-        $policy = @(
+        $policy = New-Set -Overrides @(
             @{ id = 'a'; match = @{ direction = 'True' }; disposition = 'ignore' }
             @{ id = 'b'; match = @{ direction = 'False' }; disposition = 'ignore' }
             @{ id = 'c'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
@@ -331,27 +397,31 @@ Describe 'Get-NRUnreachablePolicy implication' {
 
 Describe 'Test-NRPolicySet class and anomalies' {
     It 'reports unknown keys, empty class, and class in match' {
-        $policy = @(
-            @{ id = 'a'; match = @{}; disposition = 'ignore'; baseline = $null
-                unknownKeys = @('classes') }
+        $policy = New-Set -Classes @(
+            @{ id = 'a'; class = 'a-class'; match = @{}; disposition = 'ignore'
+                baseline = $null; unknownKeys = @('classes') }
             @{ id = 'b'; class = ''; match = @{}; disposition = 'ignore'
                 baseline = $null }
+        ) -Overrides @(
             @{ id = 'c'; match = @{ class = 'capability' }
-                disposition = 'ignore'; baseline = $null }
+                disposition = 'ignore'; baseline = $null
+                unknownKeys = @('class', 'anomalies') }
             @{ id = 'd'; match = @{ not = @{ class = 'capability' } }
                 disposition = 'ignore'; baseline = $null }
         )
+        $policy['unknownKeys'] = @('policies')
         Test-NRPolicySet -Policy $policy | Should-BeCollection @(
-            "policy 'a': unknown key 'classes'"
-            "policy 'b': class must not be empty"
-            "policy 'c': 'class' cannot be used in a policy match"
-            "policy 'd': 'class' cannot be used in a policy match"
+            "unknown policy key 'policies'"
+            "class definition 'a': unknown key 'classes'"
+            "class definition 'b': class must not be empty"
+            "disposition override 'c': unknown key 'class'"
+            "disposition override 'c': unknown key 'anomalies'"
+            "disposition override 'c': 'class' cannot be used in a policy match"
+            "disposition override 'd': 'class' cannot be used in a policy match"
         )
     }
     It 'reports anomaly shape errors' {
-        $policy = @(
-            @{ id = 'a'; match = @{}; disposition = 'ignore'; baseline = $null
-                anomalies = @(@{ name = 'odd'; match = @{} }) }
+        $policy = New-Set -Classes @(
             @{ id = 'b'; class = 'b-class'; match = @{}; disposition = 'ignore'
                 baseline = $null
                 anomalies = @(
@@ -359,22 +429,32 @@ Describe 'Test-NRPolicySet class and anomalies' {
                     @{ name = 'odd'; match = @{} }
                     @{ name = ''; match = @{} }
                 ) }
+        ) -Overrides @(
+            @{ id = 'a'; match = @{}; disposition = 'ignore'; baseline = $null
+                unknownKeys = @('anomalies')
+                anomalies = @(@{ name = 'odd'; match = @{} }) }
         )
         Test-NRPolicySet -Policy $policy | Should-BeCollection @(
-            "policy 'a': anomalies need a class"
-            "policy 'b' anomaly 'odd': unknown predicate field 'nope'"
-            "policy 'b': anomaly names must be unique and non-empty"
-            "policy 'b': anomaly names must be unique and non-empty"
+            "class definition 'b' anomaly 'odd': unknown predicate field 'nope'"
+            "class definition 'b': anomaly names must be unique and non-empty"
+            "class definition 'b': anomaly names must be unique and non-empty"
+            "disposition override 'a': unknown key 'anomalies'"
         )
     }
-    It 'does not shadow a class policy behind a disposition-only policy' {
-        $policy = @(
+    It 'does not shadow across the two lists' {
+        $policy = New-Set -Classes @(
+            @{ id = 'later'; class = 'later-class'; match = @{}
+                disposition = 'report'; baseline = $null }
+        ) -Overrides @(
             @{ id = 'broad'; match = @{}; disposition = 'ignore'; baseline = $null }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
+        $policy = New-Set -Classes @(
+            @{ id = 'broad'; class = 'broad-class'; match = @{}
+                disposition = 'ignore'; baseline = $null }
             @{ id = 'later'; class = 'later-class'; match = @{}
                 disposition = 'report'; baseline = $null }
         )
-        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
-        $policy[0]['class'] = 'broad-class'
         Get-NRUnreachablePolicy -Policy $policy | Should-BeCollection @('later')
     }
 }
@@ -386,7 +466,7 @@ Describe 'spec and default policy consistency' {
         $classes = @([regex]::Matches($section, '(?m)^\| ([a-z][a-z-]*) \|') |
             ForEach-Object { $_.Groups[1].Value })
         $classes | Should-BeCollection @(
-            @($script:defaults | ForEach-Object { $_.class }) + 'residual')
+            @($script:defaults.classDefinitions | ForEach-Object { $_.class }) + 'residual')
     }
     It 'keeps the spec anomaly table in sync with the defaults' {
         $spec = Get-Content -LiteralPath "$PSScriptRoot/../docs/spec.md" -Raw
@@ -394,7 +474,7 @@ Describe 'spec and default policy consistency' {
         $rows = @([regex]::Matches($section,
                 '(?m)^\| ([a-z-]+) \| `([a-z-]+)` \|') |
             ForEach-Object { "$($_.Groups[1].Value)/$($_.Groups[2].Value)" })
-        $expected = @($script:defaults | ForEach-Object {
+        $expected = @($script:defaults.classDefinitions | ForEach-Object {
                 $class = $_.class
                 $_.anomalies | ForEach-Object { "$class/$($_.name)" }
             })

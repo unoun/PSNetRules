@@ -39,18 +39,30 @@ capture した Firewall ルールは、分類ポリシー（3節）の述語に�
 
 分類・異常判定・処分は設定データ（ポリシー）で決め、実装にパターンを埋め込まない。
 
-- ポリシーは順序付きリストで、各項目は `id`・`class`（任意）・`match`（マッチ条件）・`disposition`（処分）・`anomalies`（任意）・`baseline`（任意）を持つ。処分は最初に当たった項目で決まる。クラスと異常判定は、最初に当たった `class` を持つ項目で決まる。`class` のない項目は処分だけを上書きし、クラスは後続の当たった項目から取るので、処分の上書きで identity（テンプレートキー）は変わらない。どの項目にも当たらなければ処分は `report`、`class` を持つ項目に当たらなければクラスは `residual` とする。
+- ポリシーは2つの順序付きリストからなる。`classDefinitions`（クラス定義）の各項目は `id`・`class`・`match`（マッチ条件）・`disposition`（デフォルト処分）・`anomalies`（任意）・`baseline`（任意）を持ち、`dispositionOverrides`（処分上書き）の各項目は `id`・`match`・`disposition`・`baseline`（任意）だけを持つ。処分上書きに `class` や `anomalies` は書けない。
+- 評価は2段階である。第1段階ではクラス定義を順に評価し、最初に当たった項目でクラス・異常判定・デフォルト処分を決める。第2段階では処分上書きを順に評価し、最初に当たった項目があればその処分でデフォルト処分を上書きする。処分上書きはクラスを変えないので、処分の上書きで identity（テンプレートキー）は変わらない。クラス定義のどれにも当たらなければクラスは `residual` でデフォルト処分は `report` とし、処分上書きはその場合でも効く。処分上書きの `disposition` が `deviation` で `baseline` がない場合は、クラス定義の `baseline` を引き継ぐ。
+- ユーザーポリシーとデフォルトポリシーの優先順位は、リストごとに決まる。各リストでユーザーの項目を先に、デフォルトの項目を後に評価する。同じ ID のユーザー項目は、同じリストのデフォルト項目全体を置き換える。デフォルト項目は `disabledDefaultIds` で ID を指定して無効化できる。
 - マッチ条件はフィールド単位の AND とする。対象は Name・Group・Owner・Program・DisplayName・PackageFamily・LocalPort の正規表現（`nameRegex` 等）、Package・PackageFamilyName の有無（`hasPackage`・`hasPackageFamily`）、SystemDefaults 所属、Enabled の真偽、Direction・Action・Protocol・Profile・LocalPort・InterfaceAlias・Service の等値である。`not` キーにマッチ条件を入れ子にすると、その否定になる。クラスはポリシー評価の出力なので、ポリシーのマッチ条件には使えない（検証エラー）。capture 済みルールの絞り込み（search・backup・garbage の `-Match`）では `class` の等値が使える。
 - 処分の語彙は `ignore` / `deviation` / `manage` / `report` とし、その意味論だけをエンジンに持つ。どのルールにどのクラス・処分・異常判定を当てるかはデータで決める。
-- デフォルトポリシーは同梱の設定ファイル `src/default-policies.json` として配り、デフォルトのクラス定義と異常定義の正本とする。capability・guid-package・hns を `ignore` とするのはデフォルトポリシーであり、コードではない。ユーザーポリシーを前に置くことで上書きでき、デフォルトポリシー自体を ID で無効化もできる。同じ ID のユーザーポリシーはデフォルト項目全体（クラス・異常判定を含む）を置き換える。
+- デフォルトポリシーは同梱の設定ファイル `src/default-policies.json` として配り、デフォルトのクラス定義と異常定義の正本とする。デフォルトの処分上書きは空である。capability・guid-package・hns を `ignore` とするのはデフォルトのクラス定義であり、コードではない。
 - inbox のデフォルトは `deviation` 処分で、基準線は SystemDefaults とする。
 
 ```json
-{ "id": "inbox",
-  "class": "inbox",
-  "match": { "inSystemDefaults": true },
-  "disposition": "deviation",
-  "baseline": "systemDefaults" }
+{
+  "classDefinitions": [
+    { "id": "inbox",
+      "class": "inbox",
+      "match": { "inSystemDefaults": true },
+      "disposition": "deviation",
+      "baseline": "systemDefaults" }
+  ],
+  "dispositionOverrides": [
+    { "id": "report-capability",
+      "match": { "nameRegex": "-Out-Allow-AllCapabilities$" },
+      "disposition": "report" }
+  ],
+  "disabledDefaultIds": []
+}
 ```
 
 - `deviation` 処分の意味論は「基準線の同名ルールと比較し、宣言された上書き以外の差を逸脱として報告する」ことであり、inbox 専用コードにはしない。基準線プロバイダは systemDefaults のみ実装し、未対応の baseline 指定は検証エラーとする。
@@ -58,8 +70,8 @@ capture した Firewall ルールは、分類ポリシー（3節）の述語に�
 
 ### 3.1 ポリシーの安全性と説明可能性
 
-- 検証時に正規表現をコンパイルし、無効な正規表現はエラー位置を示す。未知のポリシー項目キー、未知の述語フィールド名、重複したポリシー ID、空の `class`、`class` のない項目の `anomalies`、重複・空の異常名、ポリシーのマッチ条件への `class` 使用は検証エラーとする。
-- 到達不能なポリシー（前のポリシーに常に先を越されるもの）は警告する。処分だけの項目は、後続の `class` を持つ項目のクラス判定を妨げないので、その項目を到達不能とはしない。検出は、条件の部分集合、全体にマッチする正規表現、リテラルな正規表現の包含、真偽フィールドの両値による被覆までとし、証明できないものは警告しない。
+- 検証時に正規表現をコンパイルし、無効な正規表現はエラー位置を示す。未知のトップレベルキー（旧形式の `policies` を含む）、未知の項目キー（処分上書きへの `class`・`anomalies` を含む）、未知の述語フィールド名、2リストを通して重複したポリシー ID、クラス定義の空の `class`、重複・空の異常名、ポリシーのマッチ条件への `class` 使用は検証エラーとする。
+- 到達不能な項目（同じリストの前の項目に常に先を越されるもの）は警告する。2つのリストは決めるものが違うので、リストをまたいで到達不能とはしない。検出は、条件の部分集合、全体にマッチする正規表現、リテラルな正規表現の包含、真偽フィールドの両値による被覆までとし、証明できないものは警告しない。
 - 正規表現マッチにはタイムアウトを付け、壊滅的バックトラッキングで固まらないようにする。
 - あるルールについて、どのポリシーに当たり、各条件がどう判定され、どの処分になり、異常チェックで何が引っかかったかを説明できること（explain 相当）。
 - ポリシー変更の dry-run として、最新 capture に適用した場合に処分またはクラスが変わるルールの一覧を事前に表示できること。
@@ -67,7 +79,7 @@ capture した Firewall ルールは、分類ポリシー（3節）の述語に�
 ### 3.2 ignore 対象の異常検出
 
 `ignore` は「通常報告から外す」ことであって「見ない」ことではない。
-名前のパターンは誰でも名乗れるため、ignore 対象クラスでも、そのクラスらしくない属性は異常として報告する。異常判定はクラスを決めたポリシー項目の `anomalies`（名前とマッチ条件の組）で表し、実装に埋め込まない。デフォルトの異常定義は次のとおりで、正本は `src/default-policies.json` である。
+名前のパターンは誰でも名乗れるため、ignore 対象クラスでも、そのクラスらしくない属性は異常として報告する。異常判定はクラスを決めたクラス定義の `anomalies`（名前とマッチ条件の組）で表し、実装に埋め込まない。デフォルトの異常定義は次のとおりで、正本は `src/default-policies.json` である。
 
 | クラス | 異常 | 条件 |
 | --- | --- | --- |
@@ -235,7 +247,7 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 - `capture [-ConfigDir <path>] [-Full] [-WhatIf]`: 管理者コンソールで実行する。`-Full` は inbox 系の全フィールド照合を強制する。snapshot 上書き、記録追記、compaction、バックアップ保持判定まで行い、最後に件数サマリを出す。
 - `report [-ConfigDir <path>] [-Json]`: 要確認（Attention）と要約（Summary）を出す。各項目には次の一手として、宣言用 JSON スニペット（`Snippet`、構造化形は `Declaration`）か実行用コマンド文字列（`Command`）を添える。`-Json` では `Attention` / `Summary` / `ExitCode` を持つオブジェクトを出す。出力形式の詳細は `docs/report-and-declare-formats.md` に定める。
 - `garbage [-ConfigDir <path>] [-Match <述語>] [-Commands] [-Json]`: ゴミ候補の別レポート。`-Match` は候補ルールへの述語絞り込みで、検出自体は全ルールを文脈として行う。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。`-Json` では候補一覧を JSON で出す。inbox 系の報告のみ信号（`inbox-deviation`、`service-missing`）は候補一覧には出るが、`-Commands` には含まれない。各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Group・Program または Package・理由を PowerShell コメント行として付け、GUID 名でも消してよいか判断できるようにする。候補一覧にも同じ判断材料（Group を含む）を添える。
-- `explain [-ConfigDir <path>] -Name <ルール名>`: そのルールの分類、適用ポリシーと各条件の判定、異常チェック結果、記録上の初見・最終確認を JSON で出す。`-Name` はルールの Name（完全一致）で必須である。snapshot に無い名前は、宣言と記録から答える。
+- `explain [-ConfigDir <path>] -Name <ルール名>`: そのルールの分類、クラス定義と処分上書きの各条件の判定、異常チェック結果、記録上の初見・最終確認を JSON で出す。`-Name` はルールの Name（完全一致）で必須である。snapshot に無い名前は、宣言と記録から答える。
 - `validate [-ConfigDir <path>] [-Json]`: 設定・ポリシー・宣言の検証。到達不能ポリシーの警告もここで行う。`-Json` では `Errors` / `Warnings` / `Valid` を出す。
 - `policy [-ConfigDir <path>] [-Json] [-DryRun]`: 現在のポリシーを最新 capture へ適用したら処分またはクラスが変わるルールの一覧を出す。`-Json` では変更一覧を JSON で出す。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
 - `backup [-ConfigDir <path>] [-Name <ルール名>] [-TemplateKey <キー>] [-Garbage] [-Match <述語>] [-WhatIf]`: 対象ルールの全情報をバックアップファイルへ JSON 出力する。対象指定は名前（`-Name`）、テンプレート（`-TemplateKey`）、ゴミ候補一括（`-Garbage`）、述語（`-Match`）で、複数指定した場合は和集合とする。

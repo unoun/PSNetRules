@@ -28,7 +28,7 @@ BeforeAll {
             appContainerUser = 'PC\user'
         }
     }
-    $script:policies = Merge-NRPolicy -UserPolicy @() -DefaultPolicy @(Get-NRDefaultPolicy)
+    $script:policies = Merge-NRPolicy -UserPolicy @{ classDefinitions = @(); dispositionOverrides = @() } -DefaultPolicy (Get-NRDefaultPolicy)
 }
 
 Describe 'Get-NRHash and Get-NRPackageFamily' {

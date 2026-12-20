@@ -137,7 +137,7 @@ function Get-NRSnapshot {
     [CmdletBinding()] [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)] [hashtable] $Inventory,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Policy,
         [Parameter(Mandatory)] [bool] $FullCheck
     )
     $baselineByName = @{}
@@ -197,7 +197,7 @@ function Invoke-NRCapture {
     # are deliberately not done here.
     [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [hashtable] $Inventory,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Policy,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Policy,
         [Parameter(Mandatory)] [object] $ConfigPath,
         [AllowEmptyString()] [string] $DeclarationHash = '',
         [bool] $ManualFullCheck = $false,

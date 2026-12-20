@@ -1,5 +1,5 @@
 {
-  "policies": [
+  "classDefinitions": [
     {
       "id": "inbox",
       "class": "inbox",
@@ -92,5 +92,6 @@
         }
       ]
     }
-  ]
+  ],
+  "dispositionOverrides": []
 }

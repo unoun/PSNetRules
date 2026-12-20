@@ -24,7 +24,7 @@ function Test-NRPredicateFieldSpec {
         [AllowNull()] [object] $Value)
     if ($Field -eq 'not') {
         # 'not' holds when the nested match does not.
-        if ($Value -isnot [hashtable]) { "'not' needs a nested match object" }
+        if ($Value -isnot [System.Collections.IDictionary]) { "'not' needs a nested match object" }
         else { Test-NRPredicateSpec -Match $Value }
         return
     }
@@ -37,7 +37,7 @@ function Test-NRPredicateFieldSpec {
 }
 function Test-NRPredicateSpec {
     # Validation error strings; empty means valid.
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Match)
+    [CmdletBinding()] param([Parameter(Mandatory)] [System.Collections.IDictionary] $Match)
     foreach ($field in $Match.Keys) {
         Test-NRPredicateFieldSpec -Field $field -Value $Match[$field]
     }
@@ -46,7 +46,7 @@ function Get-NRConditionResult {
     # Per-condition verdicts for explain; predicate assumed validated.
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [hashtable] $Match
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Match
     )
     foreach ($field in $Match.Keys) {
         if ($field -eq 'not') {
@@ -86,7 +86,7 @@ function Test-NRPredicate {
     [CmdletBinding()] [OutputType([bool])]
     param(
         [Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [hashtable] $Match
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Match
     )
     # Direct evaluation: capture runs this for every rule and policy.
     foreach ($field in $Match.Keys) {

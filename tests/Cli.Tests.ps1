@@ -119,7 +119,7 @@ Describe 'Invoke-NRCommand' {
     It 'validate prints unreachable policy warnings' {
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $script:configDir
         [ordered]@{
-            policies           = @(
+            dispositionOverrides = @(
                 @{ id = 'all'; match = @{}; disposition = 'report' }
                 @{ id = 'shadowed'; match = @{ direction = 'Inbound' }
                     disposition = 'ignore' })
@@ -134,7 +134,7 @@ Describe 'Invoke-NRCommand' {
         $null = Invoke-NRCommand -Command 'capture' -ConfigDir $script:configDir `
             -InventoryCommand $script:fake
         [ordered]@{
-            policies           = @(@{ id = 'all'; match = @{}; disposition = 'report' })
+            dispositionOverrides = @(@{ id = 'all'; match = @{}; disposition = 'report' })
             disabledDefaultIds = @()
         } | ConvertTo-Json -Depth 5 | Set-Content `
             -LiteralPath (Join-Path $script:configDir 'policies.json')
@@ -273,7 +273,7 @@ Describe 'Invoke-NRCommand joined lines and exit codes' {
     }
     It 'policy dry-run joins multiple changes into one string' {
         [ordered]@{
-            policies           = @(@{ id = 'all'; match = @{}; disposition = 'report' })
+            dispositionOverrides = @(@{ id = 'all'; match = @{}; disposition = 'report' })
             disabledDefaultIds = @()
         } | ConvertTo-Json -Depth 5 | Set-Content `
             -LiteralPath (Join-Path $script:configDir 'policies.json')

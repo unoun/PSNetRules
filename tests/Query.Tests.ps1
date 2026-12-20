@@ -17,7 +17,7 @@ BeforeAll {
         foreach ($key in $Override.Keys) { $rule[$key] = $Override[$key] }
         $rule
     }
-    $script:policies = Merge-NRPolicy -UserPolicy @() -DefaultPolicy @(Get-NRDefaultPolicy)
+    $script:policies = Merge-NRPolicy -UserPolicy @{ classDefinitions = @(); dispositionOverrides = @() } -DefaultPolicy (Get-NRDefaultPolicy)
     $script:declaration = [pscustomobject]@{ Deviations = @(); Accepted = @() }
 }
 
@@ -95,7 +95,7 @@ Describe 'Get-NRExplain' {
 Describe 'Test-NRConfiguration' {
     It 'accepts defaults with empty declarations' {
         $result = Test-NRConfiguration -Policy $script:policies `
-            -DefaultPolicy @(Get-NRDefaultPolicy) -Declaration $script:declaration
+            -DefaultPolicy (Get-NRDefaultPolicy) -Declaration $script:declaration
         $result.Valid | Should-BeTrue
         $result.Errors.Count | Should-Be 0
         $result.Warnings.Count | Should-Be 0
@@ -115,11 +115,10 @@ Describe 'Test-NRConfiguration' {
         $result.Errors.Count | Should-Be 5
     }
     It 'warns about unreachable policies' {
-        $policies = @(
+        $policies = @{ classDefinitions = @(); dispositionOverrides = @(
             @{ id = 'all'; match = @{}; disposition = 'ignore'; baseline = $null }
             @{ id = 'later'; match = @{ direction = 'Inbound' }
-                disposition = 'report'; baseline = $null }
-        )
+                disposition = 'report'; baseline = $null }) }
         $result = Test-NRConfiguration -Policy $policies `
             -Declaration $script:declaration
         $result.Warnings.Count | Should-Be 1
@@ -137,7 +136,7 @@ Describe 'Get-NRPolicyDryRun' {
             ) }
         $changed = @(Get-NRPolicyDryRun -Snapshot $snapshot -Policy $script:policies)
         $changed.Count | Should-Be 0
-        $strict = @(@{ id = 'all'; match = @{}; disposition = 'report'; baseline = $null })
+        $strict = @{ classDefinitions = @(); dispositionOverrides = @(@{ id = 'all'; match = @{}; disposition = 'report'; baseline = $null }) }
         $changed = @(Get-NRPolicyDryRun -Snapshot $snapshot -Policy $strict)
         $changed.Count | Should-Be 2
         $changed[1].FromDisposition | Should-Be 'ignore'
