@@ -142,6 +142,18 @@ Describe 'external rule enumeration' {
         $inventory.externalRules[0].group | Should-Be 'GpoGroup'
         $inventory.externalRules[1].enabled | Should-BeFalse
         $inventory.externalRules[1].source | Should-Be 'MDM'
+        $inventory.externalRules[0].direction | Should-Be 'Inbound'
+        $inventory.externalRules[0].action | Should-Be 'Allow'
+        $inventory.externalRules[0].enabled | Should-BeTrue
+        $inventory.externalRules[1].direction | Should-Be 'Outbound'
+        $inventory.externalRules[1].displayName | Should-Be 'MDM Rule'
+        $inventory.externalRules[1].group | Should-Be ''
+        $inventory.externalRules[1].action | Should-Be 'Block'
+        $inventory.externalRules[2].direction | Should-Be 'Inbound'
+        $inventory.externalRules[2].displayName | Should-Be 'Future Rule'
+        $inventory.externalRules[2].group | Should-Be ''
+        $inventory.externalRules[2].action | Should-Be 'Allow'
+        $inventory.externalRules[2].enabled | Should-BeTrue
         $inventory.externalRules[2].source | Should-Be 'FutureStore'
     }
     It 'tolerates a command table without ActiveRules' {

@@ -113,8 +113,9 @@ Describe 'Read-NRPolicyFile' {
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path
         $result = Read-NRPolicyFile -Path $path
         $result.classDefinitions.Count | Should-Be 0
-        $result.dispositionOverrides[0].unknownKeys |
-            Should-BeCollection @('class', 'anomalies')
+        @($result.disabledDefaultIds).Count | Should-Be 0
+        $result.dispositionOverrides[0].presentKeys |
+            Should-BeCollection @('id', 'disposition', 'match', 'class', 'anomalies')
     }
 }
 
@@ -183,7 +184,7 @@ Describe 'Test-NRPolicySet' {
                 disposition = 'deviation'; baseline = $null
             }
             @{ id = 'c'; match = @{}; disposition = 'report'; baseline = 'moon' }
-            @{ id = 'd'; match = @{}; disposition = 'report'; baseline = $null; anomalies = @() }
+            @{ id = 'd'; match = @{}; disposition = 'report'; baseline = $null }
             @{ id = 'f'; match = @{ inSystemDefaults = $true }
                 disposition = 'deviation'; baseline = 'systemDefaults'
             }
@@ -504,7 +505,7 @@ Describe 'Test-NRPolicySet class and anomalies' {
     It 'reports unknown keys, empty class, and class in match' {
         $policy = New-Set -Classes @(
             @{ id = 'a'; class = 'a-class'; match = @{}; disposition = 'ignore'
-                baseline = $null; unknownKeys = @('classes')
+                baseline = $null; classes = @()
             }
             @{ id = 'b'; class = ''; match = @{}; disposition = 'ignore'
                 baseline = $null
@@ -512,7 +513,7 @@ Describe 'Test-NRPolicySet class and anomalies' {
         ) -Overrides @(
             @{ id = 'c'; match = @{ class = 'capability' }
                 disposition = 'ignore'; baseline = $null
-                unknownKeys = @('class', 'anomalies')
+                class = 'nope'; anomalies = @()
             }
             @{ id = 'd'; match = @{ not = @{ class = 'capability' } }
                 disposition = 'ignore'; baseline = $null
@@ -541,8 +542,7 @@ Describe 'Test-NRPolicySet class and anomalies' {
             }
         ) -Overrides @(
             @{ id = 'a'; match = @{}; disposition = 'ignore'; baseline = $null
-                unknownKeys = @('anomalies')
-                anomalies   = @(@{ name = 'odd'; match = @{} })
+                anomalies = @(@{ name = 'odd'; match = @{} })
             }
         )
         Test-NRPolicySet -Policy $policy | Should-BeCollection @(
@@ -584,8 +584,8 @@ Describe 'Test-NRPolicySet class sections and catch-all' {
             }
         ) -Overrides @(
             @{ id = 'b'; match = @{}; disposition = 'report'; baseline = $null
-                identity    = @{ target = 'moon' }
-                unknownKeys = @('identity', 'garbage', 'summary')
+                identity = @{ target = 'moon' }
+                garbage = @{}; summary = @{}
             }
         )
         Test-NRPolicySet -Policy $policy | Should-BeCollection @(
@@ -653,6 +653,18 @@ Describe 'Test-NRPolicySet class sections and catch-all' {
                 @{ id = 'one-check'; class = 'one-class'; disposition = 'report'
                     match   = @{ nameRegex = 'One' }
                     garbage = @{ deletion = 'candidate'; checks = 'duplicate' }
+                }
+                @{ id = 'null-sections'; class = 'null-class'; disposition = 'report'
+                    match = @{ nameRegex = 'Null' }; identity = $null
+                    garbage = $null; summary = $null
+                }
+                @{ id = 'scalar-sections'; class = 'scalar-class'; disposition = 'report'
+                    match = @{ nameRegex = 'Scalar' }; identity = 'oops'
+                    garbage = 'oops'; summary = 'oops'
+                }
+                @{ id = 'identity-checks'; class = 'checks-class'; disposition = 'report'
+                    match    = @{ nameRegex = 'Checks' }
+                    identity = @{ target = 'name'; checks = 'duplicate' }
                 } )
             dispositionOverrides = @(
                 @{ id = 'ov'; disposition = 'ignore'; match = @{}
@@ -668,8 +680,18 @@ Describe 'Test-NRPolicySet class sections and catch-all' {
         ($bare.classDefinitions[1].garbage['checks'] -is [array]) | Should-BeTrue
         @($bare.classDefinitions[1].garbage['checks']) |
             Should-BeCollection @('duplicate')
-        @($bare.dispositionOverrides[0].unknownKeys) |
-            Should-BeCollection @('identity')
+        $bare.classDefinitions[2].identity['target'] | Should-Be 'name'
+        $bare.classDefinitions[2].garbage['deletion'] | Should-Be 'candidate'
+        $bare.classDefinitions[2].summary['countDelta'] | Should-BeFalse
+        ($bare.classDefinitions[3].identity -is
+        [System.Collections.IDictionary]) | Should-BeTrue
+        $bare.classDefinitions[3].identity.Count | Should-Be 0
+        $bare.classDefinitions[3].garbage.Count | Should-Be 0
+        $bare.classDefinitions[3].summary.Count | Should-Be 0
+        ($bare.classDefinitions[4].identity['checks'] -is [string]) |
+            Should-BeTrue
+        @($bare.dispositionOverrides[0].presentKeys) -contains 'identity' |
+            Should-BeTrue
         $disposition = Get-NRDisposition -Rule @{ name = 'Anything' } -Policy @{
             classDefinitions     = @($bare.classDefinitions)
             dispositionOverrides = @()

@@ -3,11 +3,10 @@ Set-StrictMode -Version Latest
 foreach ($moduleName in 'Predicate', 'Policy', 'Declaration') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
-$script:NRSearchRegexFields = @{ name = 'nameRegex'; group = 'groupRegex'; owner = 'ownerRegex'
-    program = 'programRegex'; displayName = 'displayNameRegex'
-    packageFamilyName = 'packageFamilyNameRegex'; groupPackageName = 'groupPackageNameRegex'
-}
-$script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'hasPackageFamilyName', 'hasGroupPackageName', 'enabled')
+$script:NRSearchRegexField = @('name', 'group', 'owner', 'program',
+    'displayName', 'packageFamilyName', 'groupPackageName')
+$script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage',
+    'hasPackageFamilyName', 'hasGroupPackageName', 'enabled')
 function ConvertFrom-NRSearchText {
     # Form: field=value / field~regex, comma-separated AND; values comma-free.
     [CmdletBinding()] [OutputType([hashtable])]
@@ -21,10 +20,10 @@ function ConvertFrom-NRSearchText {
         $field = $Matches.field
         $value = $Matches.value.Trim()
         if ($Matches.op -eq '~') {
-            if (-not $script:NRSearchRegexFields.ContainsKey($field)) {
+            if ($field -notin $script:NRSearchRegexField) {
                 throw "Field '$field' does not support ~ (regex) search"
             }
-            $match[$script:NRSearchRegexFields[$field]] = $value
+            $match["${field}Regex"] = $value
         } elseif ($field -in $script:NRSearchBooleanFields) {
             if ($value -notin 'true', 'false') {
                 throw "Field '$field' expects true or false, got '$value'"
@@ -58,33 +57,28 @@ function Get-NRExplain {
         Select-Object -First 1
     $declared = @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation |
             Where-Object { $_['name'] -eq $Name })
+    $result = [pscustomobject]@{ Name = $Name; Found = [bool]$rule
+        CapturedAt = $Snapshot['capturedAt']; Rule = $rule
+        Disposition = $null; Anomalies = @(); DeclaredDeviation = $declared
+        FirstSeen = $null; LastSeen = $null; RecordTemplates = @()
+    }
     if (-not $rule) {
-        $seen = @()
         if ($RecordSummary) {
-            $seen = @($RecordSummary.Templates.Values |
-                    Where-Object { $_.Key -match [regex]::Escape($Name.ToLowerInvariant()) })
+            $result.RecordTemplates = @($RecordSummary.Templates.Values |
+                    Where-Object {
+                        $_.Key -match [regex]::Escape($Name.ToLowerInvariant()) })
         }
-        [pscustomobject]@{
-            Name = $Name; Found = $false; CapturedAt = $Snapshot['capturedAt']
-            Rule = $null; Disposition = $null
-            Anomalies = @(); DeclaredDeviation = $declared
-            FirstSeen = $null; LastSeen = $null; RecordTemplates = $seen
-        }
-        return
+        return $result
     }
-    $disposition = Get-NRDisposition -Rule $rule -Policy $Policy -Explain
-    $firstSeen = $null
-    $lastSeen = $null
-    if ($RecordSummary -and $RecordSummary.Templates.ContainsKey($rule.templateKey)) {
+    $result.Disposition = Get-NRDisposition -Rule $rule -Policy $Policy -Explain
+    $result.Anomalies = @($result.Disposition.Anomalies)
+    if ($RecordSummary -and
+        $RecordSummary.Templates.ContainsKey($rule.templateKey)) {
         $entry = $RecordSummary.Templates[$rule.templateKey]
-        $firstSeen = $entry.FirstSeen
-        $lastSeen = $entry.LastSeen
+        $result.FirstSeen = $entry.FirstSeen
+        $result.LastSeen = $entry.LastSeen
     }
-    [pscustomobject]@{ Name = $Name; Found = $true; CapturedAt = $Snapshot['capturedAt']
-        Rule = $rule; Disposition = $disposition; Anomalies = @($disposition.Anomalies)
-        DeclaredDeviation = $declared; FirstSeen = $firstSeen; LastSeen = $lastSeen
-        RecordTemplates = @()
-    }
+    $result
 }
 function Test-NRConfiguration {
     [CmdletBinding()] param(

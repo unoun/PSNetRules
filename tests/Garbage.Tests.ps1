@@ -27,7 +27,9 @@ BeforeAll {
     }
     function New-Snapshot {
         param([array] $Rules, [array] $Packages = @(), [array] $Mappings = @())
-        @{ rules = $Rules; packages = $Packages; appContainerMappings = $Mappings }
+        @{ rules = $Rules; packages = $Packages; appContainerMappings = $Mappings
+            interfaces = @(); services = @(); hnsNetworks = @()
+        }
     }
     $script:exists = { param($Path) $true }
     $script:missing = { param($Path) $false }
@@ -135,6 +137,7 @@ Describe 'Get-NRGarbage package signals' {
         }
         $record = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $false
         $record.class = 'capability'; $record.templateKey = 'capability|Outbound|calculator'
+        $record.garbage = @{ deletion = 'candidate'; checks = @('duplicate', 'packageFamilyInstalled', 'ownerExists') }
         $record.packageFamilyName |
             Should-Be 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
         $packages = @(@{ name = 'Microsoft.WindowsCalculator'
@@ -160,6 +163,7 @@ Describe 'Get-NRGarbage package signals' {
             }
             $converted = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $false
             $converted.class = 'capability'
+            $converted.garbage = @{ deletion = 'candidate'; checks = @('duplicate', 'packageFamilyInstalled', 'ownerExists') }
             $converted.templateKey = "capability|Outbound|$($converted.ownerKind)"
             $converted
         }
@@ -384,6 +388,19 @@ Describe 'Format-NRGarbage' {
         Format-NRGarbage -Item $items -Commands | Should-Be (
             "Remove-NetFirewallRule -Name 'A'`n" +
             "Remove-NetFirewallRule -Name 'B'")
+        $detailed = @(
+            [pscustomobject]@{ Command = "Remove-NetFirewallRule -Name 'A'"
+                Confidence = 'high'; Signal = 'one'; Reason = 'first'
+                Detail                 = 'First detail'
+            }
+            [pscustomobject]@{ Command = "Remove-NetFirewallRule -Name 'A'"
+                Confidence = 'low'; Signal = 'two'; Reason = 'second'
+                Detail                 = 'Second detail'
+            }
+        )
+        Format-NRGarbage -Item $detailed -Commands | Should-Be (
+            "# [high/low] one, two; First detail; first; second`n" +
+            "Remove-NetFirewallRule -Name 'A'")
     }
 }
 
@@ -683,7 +700,7 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
                     @{ moniker = 'Microsoft.Copilot_8wekyb3d8bbwe'; displayName = 'Copilot' })) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
         $withMoniker[0].Confidence | Should-Be 'medium'
-        $bare = New-Snapshot @($gone) $packages; $bare.Remove('appContainerMappings')
+        $bare = New-Snapshot @($gone) $packages; $bare.appContainerMappings = @()
         $bareItems = @(Get-NRGarbage -Snapshot $bare `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
         $bareItems[0].Confidence | Should-Be 'high'

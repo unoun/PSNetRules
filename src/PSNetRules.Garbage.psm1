@@ -27,10 +27,6 @@ function Get-NRGarbageDetail {
     }
     $parts -join '; '
 }
-function Get-NRGarbageCheck {
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule)
-    if ($Rule['garbage']) { @($Rule.garbage['checks']) } else { @() }
-}
 function Get-NRGarbageItem {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [string] $Signal, [Parameter(Mandatory)] [string] $Confidence,
@@ -42,7 +38,7 @@ function Get-NRGarbageItem {
         Confidence = $Confidence
         Reason     = $Reason
         Detail     = Get-NRGarbageDetail -Rule $Rule
-        Command    = if ($Rule['garbage'] -and $Rule.garbage['deletion'] -eq 'reportOnly') { '' } else { "Remove-NetFirewallRule -Name '$($Rule.name -replace "'", "''")'" }
+        Command    = if ($Rule.garbage['deletion'] -eq 'reportOnly') { '' } else { "Remove-NetFirewallRule -Name '$($Rule.name -replace "'", "''")'" }
     }
 }
 function Get-NRProgramVersion {
@@ -66,12 +62,12 @@ function Get-NRExactKey {
     $parts -join "`n"
 }
 function Get-NRExactDuplicate {
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Groups)
-    foreach ($key in $Groups.Keys) {
-        $group = $Groups[$key]
+    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Groups)
+    foreach ($entry in $Groups) {
+        $group = @($entry.Group)
         if ($group.Count -gt 1) {
             for ($index = 1; $index -lt $group.Count; $index++) {
-                if ('duplicate' -notin (Get-NRGarbageCheck -Rule $group[$index])) { continue }
+                if ('duplicate' -notin @($group[$index].garbage['checks'])) { continue }
                 Get-NRGarbageItem -Rule $group[$index] -Signal 'exact-duplicate' -Confidence 'high' `
                     -Reason "Identical to '$($group[0].name)' in every field except the name"
             }
@@ -79,8 +75,10 @@ function Get-NRExactDuplicate {
     }
 }
 function Get-NRDuplicateLabel {
-    [CmdletBinding()] [OutputType([string])] param([Parameter(Mandatory)] [hashtable] $Rule)
-    if ($Rule.group) { "'$($Rule.name)' (group $($Rule.group))" } else { "'$($Rule.name)'" }
+    [CmdletBinding()] [OutputType([string])]
+    param([Parameter(Mandatory)] [hashtable] $Rule)
+    if ($Rule.group) { "'$($Rule.name)' (group $($Rule.group))" }
+    else { "'$($Rule.name)'" }
 }
 function Get-NRSupersededGroup {
     [CmdletBinding()] param([Parameter(Mandatory)] [array] $Group)
@@ -89,7 +87,8 @@ function Get-NRSupersededGroup {
     # Only a version difference identifies the newer instance.
     if ($max -eq [version]'0.0') {
         foreach ($rule in $Group[1..($Group.Count - 1)]) {
-            $others = @($Group | Where-Object name -NE $rule.name | ForEach-Object { Get-NRDuplicateLabel -Rule $_ })
+            $others = @($Group | Where-Object name -NE $rule.name |
+                    ForEach-Object { Get-NRDuplicateLabel -Rule $_ })
             Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' -Confidence 'medium' -Reason (
                 "Template has $($Group.Count) instances with no version to order them; duplicates: $($others -join ', ')")
         }
@@ -102,11 +101,11 @@ function Get-NRSupersededGroup {
     }
 }
 function Get-NRSuperseded {
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Groups,
+    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Groups,
         [Parameter(Mandatory)] [hashtable] $ExactNames)
-    foreach ($key in $Groups.Keys) {
-        $group = @($Groups[$key] | Where-Object { -not $ExactNames[$_.name] -and
-                'duplicate' -in (Get-NRGarbageCheck -Rule $_) })
+    foreach ($entry in $Groups) {
+        $group = @($entry.Group | Where-Object { -not $ExactNames[$_.name] -and
+                'duplicate' -in @($_.garbage['checks']) })
         if ($group.Count -gt 1) {
             Get-NRSupersededGroup -Group $group
         }
@@ -114,19 +113,19 @@ function Get-NRSuperseded {
 }
 function Get-NRDuplicateGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules)
-    $exact = @(Get-NRExactDuplicate -Groups (Get-NRGroupByKey -Rules $Rules -KeyOf {
-                param($Rule) Get-NRExactKey -Rule $Rule }))
+    $exact = @(Get-NRExactDuplicate -Groups @($Rules |
+                Group-Object { Get-NRExactKey -Rule $_ }))
     $exactNames = @{}; foreach ($item in $exact) { $exactNames[$item.Name] = $true }
     $exact
-    Get-NRSuperseded -ExactNames $exactNames -Groups (Get-NRGroupByKey -Rules $Rules -KeyOf {
-            param($Rule) $Rule.templateKey })
+    Get-NRSuperseded -ExactNames $exactNames `
+        -Groups @($Rules | Group-Object templateKey)
 }
 function Get-NRPackageFamilyGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
         [AllowNull()] [object] $Installed,
         [AllowEmptyCollection()] [array] $AcceptedKey = @(),
         [AllowNull()] [object] $Moniker = $null)
-    $checks = Get-NRGarbageCheck -Rule $Rule
+    $checks = @($Rule.garbage['checks'])
     if ($Installed) {
         # Group carries the version the rule was created for.
         $groupVersion = Get-NRProgramVersion -Rule $Rule
@@ -178,7 +177,7 @@ function Get-NRPackageGarbage {
         $names[([string]$item.name).ToLowerInvariant()] = $item
     }
     foreach ($rule in @($Rules)) {
-        $checks = Get-NRGarbageCheck -Rule $rule
+        $checks = @($rule.garbage['checks'])
         $moniker = if ($Mapping.Count -eq 0 -or -not $rule.packageFamilyName) { $null } else { [bool]$monikers[$rule.packageFamilyName.ToLowerInvariant()] }
         Get-NRPackageFamilyGarbage -Rule $rule -AcceptedKey $AcceptedKey -Moniker $moniker `
             -Installed $families[([string]$rule.packageFamilyName).ToLowerInvariant()]
@@ -191,52 +190,39 @@ function Get-NRCheckSignal {
     # Existence/deviation primitives; which run is garbage-check data.
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [hashtable] $Check)
-    $signals = [System.Collections.Generic.List[object]]::new()
-    $signals.Add(@('programExists', 'program-missing', 'high', { $Rule.program -match '^[A-Za-z]:\\' -and
+    @(
+        @('programExists', 'program-missing', 'high', { $Rule.program -match '^[A-Za-z]:\\' -and
                 -not (& $Check.ProgramExists $Rule.program) },
-            { "Program '$($Rule.program)' does not exist" }))
-    $signals.Add(@('ownerExists', 'owner-missing', 'high', { $Rule.ownerKind -eq 'user' -and
+            { "Program '$($Rule.program)' does not exist" }),
+        @('ownerExists', 'owner-missing', 'high', { $Rule.ownerKind -eq 'user' -and
                 -not (& $Check.OwnerExists $Rule.owner) },
-            { "Owner SID '$($Rule.owner)' does not exist" }))
-    $signals.Add(@('interfaceExists', 'interface-missing', 'medium', { $Check.InterfaceAlias.Count -gt 0 -and
+            { "Owner SID '$($Rule.owner)' does not exist" }),
+        @('interfaceExists', 'interface-missing', 'medium', { $Check.InterfaceAlias.Count -gt 0 -and
                 -not @($Rule.interfaceAlias -split ',' | ForEach-Object { $_.Trim() } |
                         Where-Object { $_ -eq 'Any' -or $_ -in $Check.InterfaceAlias }) },
-            { "Interface '$($Rule.interfaceAlias)' does not exist" }))
-    $signals.Add(@('hnsNetworkExists', 'hns-network-missing', 'medium', { $Check.HnsNetwork.Count -gt 0 -and
+            { "Interface '$($Rule.interfaceAlias)' does not exist" }),
+        @('hnsNetworkExists', 'hns-network-missing', 'medium', { $Check.HnsNetwork.Count -gt 0 -and
                 $Rule.name -match '\{(?<guid>[0-9A-Fa-f-]{36})\}' -and
                 $Matches.guid -notin $Check.HnsNetwork },
-            { "HNS network $([regex]::Match($Rule.name, '[0-9A-Fa-f-]{36}').Value) does not exist" }))
-    $signals.Add(@('deviation', 'baseline-deviation', 'low',
+            { "HNS network $([regex]::Match($Rule.name, '[0-9A-Fa-f-]{36}').Value) does not exist" }),
+        @('deviation', 'baseline-deviation', 'low',
             { $Rule.deviation -and $Rule.deviation.EnabledDiffers },
-            { 'Enabled differs from SystemDefaults baseline' }))
-    $signals.Add(@('serviceExists', 'service-missing', 'low', { $Check.Service.Count -gt 0 -and
+            { 'Enabled differs from SystemDefaults baseline' }),
+        @('serviceExists', 'service-missing', 'low', { $Check.Service.Count -gt 0 -and
                 $Rule['service'] -and $Rule['service'] -ne 'Any' -and
                 $Rule['service'] -notin $Check.Service },
-            { "Service '$($Rule['service'])' does not exist" }))
-    $signals
+            { "Service '$($Rule['service'])' does not exist" })
+    )
 }
 function Get-NRCheckGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [hashtable] $Check)
-    $selected = Get-NRGarbageCheck -Rule $Rule
+    $selected = @($Rule.garbage['checks'])
     foreach ($signal in (Get-NRCheckSignal -Rule $Rule -Check $Check)) {
         if ($signal[0] -in $selected -and (& $signal[3])) {
             Get-NRGarbageItem -Rule $Rule -Signal $signal[1] -Confidence $signal[2] -Reason (& $signal[4])
         }
     }
-}
-function Get-NRProgramGarbage {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
-        [Parameter(Mandatory)] [scriptblock] $ProgramExists,
-        [Parameter(Mandatory)] [scriptblock] $OwnerExists,
-        [AllowEmptyCollection()] [array] $InterfaceAlias = @(),
-        [AllowEmptyCollection()] [array] $Service = @(),
-        [AllowEmptyCollection()] [array] $HnsNetwork = @())
-    $check = @{ ProgramExists = $ProgramExists; OwnerExists = $OwnerExists
-        InterfaceAlias = $InterfaceAlias; HnsNetwork = $HnsNetwork; Service = $Service
-    }
-    foreach ($rule in @($Rules)) { Get-NRCheckGarbage -Rule $rule -Check $check }
 }
 function Get-NRGarbage {
     [CmdletBinding()] param(
@@ -261,8 +247,7 @@ function Get-NRGarbage {
     # Snapshot inventories unless overridden; empty means unknown.
     foreach ($pair in @(@('InterfaceAlias', 'interfaces'),
             @('Service', 'services'), @('HnsNetwork', 'hnsNetworks'))) {
-        if ((Get-Variable $pair[0]).Value.Count -eq 0 -and
-            $Snapshot.ContainsKey($pair[1])) {
+        if ((Get-Variable $pair[0]).Value.Count -eq 0) {
             Set-Variable $pair[0] @($Snapshot[$pair[1]])
         }
     }
@@ -270,9 +255,14 @@ function Get-NRGarbage {
     $items = @(
         Get-NRDuplicateGarbage -Rules $rules
         Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages) -AcceptedKey $AcceptedKey `
-            -Mapping @(if ($Snapshot.ContainsKey('appContainerMappings')) { $Snapshot.appContainerMappings })
-        Get-NRProgramGarbage -Rules $rules -ProgramExists $ProgramExists -OwnerExists $OwnerExists -InterfaceAlias $InterfaceAlias `
-            -Service $Service -HnsNetwork $HnsNetwork
+            -Mapping @($Snapshot['appContainerMappings'])
+        foreach ($rule in $rules) {
+            Get-NRCheckGarbage -Rule $rule -Check @{
+                ProgramExists = $ProgramExists; OwnerExists = $OwnerExists
+                InterfaceAlias = $InterfaceAlias; HnsNetwork = $HnsNetwork
+                Service = $Service
+            }
+        }
     )
     # Filter after detection so duplicates keep full context.
     $byName = @{}
@@ -290,23 +280,21 @@ function Format-NRGarbage {
     if ($Commands) {
         # Emit each command once, aggregating its signals/reasons.
         $lines = [System.Collections.Generic.List[string]]::new()
-        $seen = @{}
-        foreach ($entry in $Item) {
-            if (-not $entry.Command -or $seen[$entry.Command]) { continue }
-            $seen[$entry.Command] = $true
-            $same = @($Item | Where-Object { $_.Command -eq $entry.Command })
+        foreach ($group in $Item | Where-Object { $_.Command } |
+                Group-Object Command) {
+            $same = @($group.Group); $entry = $same[0]
             if ($entry.PSObject.Properties['Signal']) {
                 $confidence = @($same.Confidence | Select-Object -Unique) -join '/'
                 $signal = @($same.Signal | Select-Object -Unique) -join ', '
                 $reason = @($same.Reason | Select-Object -Unique) -join '; '
                 $lines.Add("# [$confidence] $signal; $($entry.Detail); $reason")
             }
-            $lines.Add($entry.Command)
+            $lines.Add($group.Name)
         }
         $lines -join "`n"
         return
     }
-    if ($Item.Count -eq 0) { 'No garbage candidates.'; return }
+    if (-not $Item.Count) { 'No garbage candidates.'; return }
     $lines = foreach ($entry in $Item) {
         "[$($entry.Confidence)] $($entry.Signal) $($entry.Name) - $($entry.Detail)`n  $($entry.Reason)"
     }

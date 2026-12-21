@@ -35,26 +35,30 @@ function ConvertTo-NRRawRule {
             $fields[$property.Name] = (ConvertTo-NRStringArray $property.Value) -join ','
         }
     }
-    @{
-        name              = [string]$Rule.Name
-        displayName       = [string]$Rule.DisplayName
-        group             = [string]$Rule.Group
-        enabled           = [string]$Rule.Enabled -eq 'True'
-        direction         = [string]$Rule.Direction
-        action            = [string]$Rule.Action
-        profile           = ConvertTo-NRStringArray $Rule.Profile
-        owner             = [string]$Rule.Owner
-        packageFamilyName = [string]$Rule.PackageFamilyName
-        program           = [string]$Filter.application.Program
-        package           = [string]$Filter.application.Package
-        protocol          = [string]$Filter.port.Protocol
-        localPort         = ConvertTo-NRStringArray $Filter.port.LocalPort
-        remotePort        = ConvertTo-NRStringArray $Filter.port.RemotePort
-        remoteAddress     = ConvertTo-NRStringArray $Filter.address.RemoteAddress
-        interfaceAlias    = ConvertTo-NRStringArray $Filter.interface.InterfaceAlias
-        service           = [string]$Filter.service.Service
-        fields            = $fields
+    $source = @{ rule = $Rule; application = $Filter.application
+        port = $Filter.port; address = $Filter.address
+        interface = $Filter.interface; service = $Filter.service
     }
+    $record = @{ enabled = [string]$Rule.Enabled -eq 'True'; fields = $fields }
+    $stringField = @{ name = @('rule', 'Name'); displayName = @('rule', 'DisplayName')
+        group = @('rule', 'Group'); direction = @('rule', 'Direction')
+        action = @('rule', 'Action'); owner = @('rule', 'Owner')
+        packageFamilyName = @('rule', 'PackageFamilyName')
+        program = @('application', 'Program'); package = @('application', 'Package')
+        protocol = @('port', 'Protocol'); service = @('service', 'Service')
+    }
+    foreach ($key in $stringField.Keys) {
+        $record[$key] = [string]$source[$stringField[$key][0]].($stringField[$key][1])
+    }
+    $arrayField = @{ profile = @('rule', 'Profile')
+        localPort = @('port', 'LocalPort'); remotePort = @('port', 'RemotePort')
+        remoteAddress        = @('address', 'RemoteAddress')
+        interfaceAlias       = @('interface', 'InterfaceAlias')
+    }
+    foreach ($key in $arrayField.Keys) {
+        $record[$key] = ConvertTo-NRStringArray $source[$arrayField[$key][0]].($arrayField[$key][1])
+    }
+    $record
 }
 function Get-NRStoreRule {
     # Completeness: enumeration during an OS-side change can return a
@@ -127,24 +131,23 @@ function Get-NRExternalRule {
     foreach ($rule in @(& $Command.ActiveRules)) {
         $source = [string]$rule.PolicyStoreSourceType
         if ($source -and $source -ne 'Local') {
-            @{
-                name = [string]$rule.Name; direction = [string]$rule.Direction
-                displayName = [string]$rule.DisplayName
-                group       = [string]$rule.Group
-                action      = [string]$rule.Action
-                enabled = [string]$rule.Enabled -eq 'True'; source = $source
+            $external = @{ enabled = [string]$rule.Enabled -eq 'True'
+                source             = $source
             }
+            foreach ($key in 'name', 'direction', 'displayName', 'group', 'action') {
+                $external[$key] = [string]$rule.($key.Substring(0, 1).ToUpperInvariant() + $key.Substring(1))
+            }
+            $external
         }
     }
 }
-function Get-NRInventoryName {
-    # Optional name inventories (interfaces, services, HNS networks)
-    # that garbage signals check existence against. A command table
-    # without the key means unknown, represented as an empty list.
+function Invoke-NROptionalCommand {
+    # Optional command-table entries: absent means unknown (empty list).
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Command,
-        [Parameter(Mandatory)] [string] $Key)
+        [Parameter(Mandatory)] [string] $Key,
+        [Parameter(Mandatory)] [scriptblock] $Transform)
     if ($Command.ContainsKey($Key)) {
-        & $Command.$Key | ForEach-Object { [string]$_ }
+        & $Command.$Key | ForEach-Object $Transform
     }
 }
 function Get-NRInventory {
@@ -153,36 +156,34 @@ function Get-NRInventory {
         [hashtable] $Command = (Get-NRDefaultCommandTable),
         [string] $CapturedAt = [DateTimeOffset]::Now.ToString('o')
     )
-    @{
-        capturedAt           = $CapturedAt
-        osBuild              = [string](& $Command.OsBuild)
-        rules                = @(Get-NRStoreRule -Command $Command -PolicyStore 'PersistentStore')
-        systemDefaults       = @(Get-NRStoreRule -Command $Command -PolicyStore 'SystemDefaults')
-        profiles             = @(& $Command.Profiles | ForEach-Object {
-                ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ })
-        activeProfiles       = @(if ($Command.ContainsKey('ActiveProfiles')) {
-                & $Command.ActiveProfiles | ForEach-Object {
-                    ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ }
-            })
-        nrpt                 = @(& $Command.Nrpt | ForEach-Object {
-                ConvertTo-NRDeclaredSetEntry -Kind nrpt -Source $_ })
-        dynamicKeywords      = @(& $Command.DynamicKeywords | ForEach-Object {
-                ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source $_ })
-        externalRules        = @(Get-NRExternalRule -Command $Command)
-        interfaces           = @(Get-NRInventoryName -Command $Command -Key Interfaces)
-        services        = @(Get-NRInventoryName -Command $Command -Key Services); hnsNetworks = @(Get-NRInventoryName -Command $Command -Key HnsNetworks)
-        appContainerMappings = @(if ($Command.ContainsKey('AppContainerMappings')) {
-                & $Command.AppContainerMappings | ForEach-Object { @{ moniker = [string]$_.Moniker; displayName = [string]$_.DisplayName } }
-            })
-        appContainerUser     = "$(if ($Command.ContainsKey('CurrentUser')) { & $Command.CurrentUser })"
-        packages             = @(& $Command.Packages | ForEach-Object {
-                @{
-                    name       = [string]$_.Name
-                    familyName = [string]$_.PackageFamilyName
-                    fullName   = [string]$_.PackageFullName
-                    version    = [string]$_.Version
-                }
-            })
+    $inventory = @{
+        capturedAt = $CapturedAt; osBuild = [string](& $Command.OsBuild)
+        rules            = @(Get-NRStoreRule -Command $Command -PolicyStore 'PersistentStore')
+        systemDefaults   = @(Get-NRStoreRule -Command $Command -PolicyStore 'SystemDefaults')
+        externalRules    = @(Get-NRExternalRule -Command $Command)
+        appContainerUser = "$(if ($Command.ContainsKey('CurrentUser')) { & $Command.CurrentUser })"
+        packages         = @(& $Command.Packages | ForEach-Object {
+                @{ name = [string]$_.Name; familyName = [string]$_.PackageFamilyName
+                    fullName = [string]$_.PackageFullName
+                    version  = [string]$_.Version
+                } })
     }
+    $declaredSection = @{ profiles = @('Profiles', 'profile'); nrpt = @('Nrpt', 'nrpt')
+        dynamicKeywords = @('DynamicKeywords', 'dynamicKeyword')
+    }
+    foreach ($key in $declaredSection.Keys) {
+        $commandKey, $kind = $declaredSection[$key]
+        $inventory[$key] = @(& $Command.$commandKey | ForEach-Object {
+                ConvertTo-NRDeclaredSetEntry -Kind $kind -Source $_ })
+    }
+    $inventory['activeProfiles'] = @(Invoke-NROptionalCommand $Command ActiveProfiles {
+            ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ })
+    foreach ($pair in @(@('interfaces', 'Interfaces'), @('services', 'Services'),
+            @('hnsNetworks', 'HnsNetworks'))) {
+        $inventory[$pair[0]] = @(Invoke-NROptionalCommand $Command $pair[1] { [string]$_ })
+    }
+    $inventory['appContainerMappings'] = @(Invoke-NROptionalCommand $Command AppContainerMappings {
+            @{ moniker = [string]$_.Moniker; displayName = [string]$_.DisplayName } })
+    $inventory
 }
 Export-ModuleMember -Function ConvertTo-NRRawRule, Get-NRDefaultCommandTable, Get-NRInventory

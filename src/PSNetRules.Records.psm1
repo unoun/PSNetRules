@@ -17,14 +17,23 @@ function Add-NRRecord {
             [System.Text.UTF8Encoding]::new($false))
     }
 }
+function Read-NRRecordLine {
+    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
+    foreach ($line in Get-Content -LiteralPath $Path -ErrorAction Stop) {
+        if ($line.Trim()) {
+            [pscustomobject]@{ Line = $line
+                Record              = $line | ConvertFrom-Json -AsHashtable
+            }
+        }
+    }
+}
 function Read-NRRecord {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
     if (-not (Test-Path -LiteralPath $Path)) { return }
-    foreach ($line in Get-Content -LiteralPath $Path -ErrorAction Stop) {
-        if (-not $line.Trim()) { continue }
-        $parsed = $line | ConvertFrom-Json
-        if ($parsed.type -notin $script:NRKnownRecordTypes) { continue }
-        $parsed
+    foreach ($entry in Read-NRRecordLine -Path $Path) {
+        if ($entry.Record.type -in $script:NRKnownRecordTypes) {
+            $entry.Record
+        }
     }
 }
 function Merge-NRTemplateRecord {
@@ -32,14 +41,14 @@ function Merge-NRTemplateRecord {
     # later occurrence moves LastSeen/Count/Class forward.
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Templates,
-        [Parameter(Mandatory)] [object] $Template,
+        [Parameter(Mandatory)] [hashtable] $Template,
         [Parameter(Mandatory)] [string] $Timestamp
     )
-    $firstSeen = if ($Template.PSObject.Properties['firstSeen']) {
-        $Template.firstSeen
+    $firstSeen = if ($Template.Contains('firstSeen')) {
+        $Template['firstSeen']
     } else { $Timestamp }
-    $lastSeen = if ($Template.PSObject.Properties['lastSeen']) {
-        $Template.lastSeen
+    $lastSeen = if ($Template.Contains('lastSeen')) {
+        $Template['lastSeen']
     } else { $Timestamp }
     if (-not $Templates.ContainsKey($Template.key)) {
         $Templates[$Template.key] = [pscustomobject]@{
@@ -54,25 +63,20 @@ function Merge-NRTemplateRecord {
 function Update-NRLastValue {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Last,
-        [Parameter(Mandatory)] [object] $Item
+        [Parameter(Mandatory)] [hashtable] $Item
     )
     $Last.OsBuild = $Item.osBuild; $Last.Timestamp = $Item.timestamp
     foreach ($field in 'policyHash', 'declarationHash', 'baselineHash') {
-        if ($Item.PSObject.Properties[$field]) {
+        if ($Item.Contains($field)) {
             $Last[$field[0].ToString().ToUpper() + $field.Substring(1)] = $Item.$field
         }
     }
-    if ($Item.PSObject.Properties['fullCheck'] -and $Item.fullCheck) {
-        $Last.FullCheck = $Item.timestamp
+    if ($Item['lastFullCheck']) { $Last.FullCheck = $Item.lastFullCheck }
+    elseif ($Item['fullCheck']) { $Last.FullCheck = $Item.timestamp }
+    if ($Item.Contains('externalKeys') -and $null -ne $Item['externalKeys']) {
+        $Last.ExternalKeys = @($Item['externalKeys'])
     }
-    if ($Item.PSObject.Properties['lastFullCheck'] -and $Item.lastFullCheck) {
-        $Last.FullCheck = $Item.lastFullCheck
-    }
-    if ($Item.PSObject.Properties['externalKeys'] -and
-        $null -ne $Item.externalKeys) { $Last.ExternalKeys = @($Item.externalKeys) }
-    if ($Item.PSObject.Properties['classCounts'] -and $Item.classCounts) {
-        $Last.ClassCounts = @{}; $Item.classCounts.PSObject.Properties | ForEach-Object { $Last.ClassCounts[$_.Name] = $_.Value }
-    }
+    if ($Item['classCounts']) { $Last.ClassCounts = $Item['classCounts'] }
 }
 function Get-NRRecordSummary {
     [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
@@ -89,30 +93,27 @@ function Get-NRRecordSummary {
             Merge-NRTemplateRecord -Templates $templates -Template $template -Timestamp $item.timestamp
         }
     }
-    [pscustomobject]@{
-        Templates = $templates; LastFullCheck = $last.FullCheck
-        LastOsBuild = $last.OsBuild; LastPolicyHash = $last.PolicyHash
-        LastDeclarationHash = $last.DeclarationHash
-        LastBaselineHash = $last.BaselineHash; LastTimestamp = $last.Timestamp
-        LastExternalKeys = $last.ExternalKeys; LastClassCounts = $last.ClassCounts
-    }
+    $result = [ordered]@{ Templates = $templates }
+    foreach ($key in $last.Keys) { $result["Last$key"] = $last[$key] }
+    [pscustomobject]$result
 }
 function ConvertTo-NRSummaryRecord {
     [CmdletBinding()] param([Parameter(Mandatory)] [object] $Summary)
-    [ordered]@{
-        schemaVersion = $script:NRRecordSchemaVersion; type = 'summary'
-        timestamp = $Summary.LastTimestamp; osBuild = $Summary.LastOsBuild
-        lastFullCheck   = $Summary.LastFullCheck
-        policyHash      = $Summary.LastPolicyHash
-        declarationHash = $Summary.LastDeclarationHash
-        baselineHash    = $Summary.LastBaselineHash
-        externalKeys    = $Summary.LastExternalKeys
-        classCounts     = $Summary.LastClassCounts
-        templates       = @($Summary.Templates.Values | Sort-Object Key | ForEach-Object {
+    $record = [ordered]@{ schemaVersion = $script:NRRecordSchemaVersion
+        type                            = 'summary'
+    }
+    $field = @{ timestamp = 'LastTimestamp'; osBuild = 'LastOsBuild'
+        lastFullCheck = 'LastFullCheck'; policyHash = 'LastPolicyHash'
+        declarationHash = 'LastDeclarationHash'; baselineHash = 'LastBaselineHash'
+        externalKeys = 'LastExternalKeys'; classCounts = 'LastClassCounts'
+    }
+    foreach ($key in $field.Keys) { $record[$key] = $Summary.($field[$key]) }
+    $record['templates'] = @($Summary.Templates.Values | Sort-Object Key |
+            ForEach-Object {
                 [ordered]@{ key = $_.Key; class = $_.Class; count = $_.Count
                     firstSeen = $_.FirstSeen; lastSeen = $_.LastSeen
                 } })
-    }
+    $record
 }
 function Invoke-NRRecordCompaction {
     # Fold old capture records into one summary record, keeping the most
@@ -126,21 +127,11 @@ function Invoke-NRRecordCompaction {
         [ValidateRange(0, 100000)] [int] $KeepRecent = 20
     )
     $result = [pscustomobject]@{ Compacted = $false; FoldedCount = 0 }
-    if ($ThresholdBytes -le 0 -or -not (Test-Path -LiteralPath $Path)) {
-        $result
-        return
+    if ($ThresholdBytes -le 0 -or -not (Test-Path -LiteralPath $Path) -or
+        (Get-Item -LiteralPath $Path).Length -le $ThresholdBytes) {
+        $result; return
     }
-    if ((Get-Item -LiteralPath $Path).Length -le $ThresholdBytes) {
-        $result
-        return
-    }
-    $entries = @(
-        foreach ($line in Get-Content -LiteralPath $Path -ErrorAction Stop) {
-            if (-not $line.Trim()) { continue }
-            $parsed = $line | ConvertFrom-Json
-            [pscustomobject]@{ Line = $line; Record = $parsed }
-        }
-    )
+    $entries = @(Read-NRRecordLine -Path $Path)
     $captures = @($entries | Where-Object { $_.Record.type -eq 'capture' })
     if ($captures.Count -le $KeepRecent) { $result; return }
     $recent = @($captures | Select-Object -Last $KeepRecent)

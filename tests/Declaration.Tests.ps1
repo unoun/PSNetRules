@@ -26,7 +26,10 @@ BeforeAll {
             capturedAt = '2026-12-19T12:00:00+09:00'; fullCheck = $true
             classCounts = [ordered]@{}; rules = @(); nrpt = @()
             packages = @(); profiles = @(); activeProfiles = @()
-            dynamicKeywords = @()
+            dynamicKeywords = @(); externalRules = @()
+            previousExternalKeys = $null; summaryClasses = @()
+            previousClassCounts = $null; previousBaselineHash = $null
+            baselineHash = 'base'
         }
         foreach ($key in $Override.Keys) { $snapshot[$key] = $Override[$key] }
         $snapshot
@@ -250,9 +253,21 @@ Describe 'report output to declare' {
                 -InputText '{"Attention":[{"Declaration":null}]}' `
                 -PolicyId @('inbox') } |
             Should-Throw '*no Declaration to import*'
+        { Invoke-NRDeclare -Path $script:path `
+                -InputText '{"Attention":[{}]}' `
+                -PolicyId @('inbox') } |
+            Should-Throw '*no Declaration to import*'
+        { Invoke-NRDeclare -Path $script:path `
+                -InputText '{"Attention":["x"]}' `
+                -PolicyId @('inbox') } |
+            Should-Throw '*no Declaration to import*'
+        { Invoke-NRDeclare -Path $script:path `
+                -InputText '{"Attention":[1]}' `
+                -PolicyId @('inbox') } |
+            Should-Throw '*no Declaration to import*'
         { Invoke-NRDeclare -Path $script:path -InputText 'null' `
                 -PolicyId @('inbox') } |
-            Should-Throw '*Cannot bind argument to parameter*'
+            Should-Throw '*Declaration needs a kind*'
         (Read-NRDeclarationFile -Path $script:path).Accepted.Count |
             Should-Be 0
     }
@@ -296,14 +311,14 @@ Describe 'declaration primitives' {
     It 'converts declaration entries with kind and typed fields' {
         $entry = ConvertTo-NRDeclarationEntry -InputObject (
             '{"kind":"deviation","policy":"inbox","name":"R","enabled":"True"}' |
-                ConvertFrom-Json)
+                ConvertFrom-Json -AsHashtable)
         $entry.enabled | Should-BeTrue
         $entry.kind | Should-Be 'deviation'
         { ConvertTo-NRDeclarationEntry -InputObject (
-                '{"name":"R"}' | ConvertFrom-Json) } | Should-Throw
+                '{"name":"R"}' | ConvertFrom-Json -AsHashtable) } | Should-Throw
         $nrpt = ConvertTo-NRDeclarationEntry -InputObject (
             '{"kind":"nrpt","namespace":[".a"],"daEnable":true}' |
-                ConvertFrom-Json)
+                ConvertFrom-Json -AsHashtable)
         $nrpt.daEnable | Should-BeTrue
     }
     It 'reads sections with and without kind, and missing sections' {
@@ -317,7 +332,7 @@ Describe 'declaration primitives' {
         @(Get-NRDeclarationSection -Declaration ([pscustomobject]@{}) `
                 -Kind profile).Count | Should-Be 0
         $plain = [pscustomobject]@{
-            Accepted = @([pscustomobject]@{ templateKey = 'k' })
+            Accepted = @([ordered]@{ templateKey = 'k' })
         }
         @(Get-NRDeclarationSection -Declaration $plain -Kind accepted)[0]['templateKey'] |
             Should-Be 'k'
@@ -385,20 +400,17 @@ Describe 'declaration primitives' {
 }
 
 Describe 'report declared-set sections in isolation' {
-    It 'handles snapshots with only one declared-set section' {
+    It 'handles snapshots with one populated declared-set section' {
         $dynamic = ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source (
             [pscustomobject]@{ Id = '{DK}'; Keyword = 'kw'
                 Addresses = @('192.0.2.1')
             })
         $snapshot = New-Snapshot @{ dynamicKeywords = @($dynamic) }
-        $snapshot.Remove('profiles'); $snapshot.Remove('activeProfiles')
-        $snapshot.Remove('nrpt')
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:emptyDeclaration -RecordSummary $null
         $report.Summary.dynamicUndeclared[0].Keyword | Should-Be 'kw'
         $report.Summary.profileActiveDiff.Count | Should-Be 0
         $onlyNrpt = New-Snapshot @{ nrpt = @(New-NrptEntry) }
-        $onlyNrpt.Remove('profiles'); $onlyNrpt.Remove('dynamicKeywords')
         (Get-NRReport -Snapshot $onlyNrpt `
             -Declaration $script:emptyDeclaration `
             -RecordSummary $null).Attention[0].Kind |
@@ -409,11 +421,11 @@ Describe 'report declared-set sections in isolation' {
 Describe 'declaration mutant killers' {
     It 'handles numeric booleans, missing identities, and empty input' {
         $entry = ConvertTo-NRDeclarationEntry -InputObject (
-            '{"kind":"deviation","name":"R","enabled":1}' | ConvertFrom-Json)
+            '{"kind":"deviation","name":"R","enabled":1}' | ConvertFrom-Json -AsHashtable)
         $entry.enabled | Should-BeTrue
         @($entry.Keys).Count | Should-Be 3
         { ConvertTo-NRDeclarationEntry -InputObject (
-                '{"name":"R"}' | ConvertFrom-Json) } |
+                '{"name":"R"}' | ConvertFrom-Json -AsHashtable) } |
             Should-Throw '*needs a kind*'
         Get-NRDeclarationIdentity -Kind deviation -Entry ([ordered]@{}) |
             Should-Be ''
@@ -423,6 +435,8 @@ Describe 'declaration mutant killers' {
                 -PolicyId @('inbox') } | Should-Throw '*needs declaration JSON*'
         (Read-NRDeclarationFile -Path (Join-Path $TestDrive 'none.json')).Nrpt.Count |
             Should-Be 0
+        '[]' | Set-Content $path
+        (Read-NRDeclarationFile -Path $path).Accepted.Count | Should-Be 0
     }
     It 'reports missing and duplicate identities directly' {
         $declaration = [pscustomobject]@{

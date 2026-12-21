@@ -47,17 +47,17 @@ Describe 'Add-NRRecord and Read-NRRecord' {
 Describe 'Get-NRRecordSummary' {
     It 'derives first-seen, last-seen, and last full check' {
         $records = @(
-            [pscustomobject]@{
+            [ordered]@{
                 timestamp = '2026-12-01T00:00:00+09:00'; osBuild = '26100'; fullCheck = $true
                 templates = @(
-                    [pscustomobject]@{ key = 'a'; class = 'inbox'; count = 1 }
-                    [pscustomobject]@{ key = 'b'; class = 'capability'; count = 2 }
+                    [ordered]@{ key = 'a'; class = 'inbox'; count = 1 }
+                    [ordered]@{ key = 'b'; class = 'capability'; count = 2 }
                 )
             }
-            [pscustomobject]@{
+            [ordered]@{
                 timestamp = '2026-12-19T00:00:00+09:00'; osBuild = '26200'; fullCheck = $false
                 templates = @(
-                    [pscustomobject]@{ key = 'a'; class = 'inbox'; count = 3 }
+                    [ordered]@{ key = 'a'; class = 'inbox'; count = 3 }
                 )
             }
         )
@@ -72,12 +72,12 @@ Describe 'Get-NRRecordSummary' {
     }
     It 'carries the last hashes, keeping earlier ones when a record omits them' {
         $records = @(
-            [pscustomobject]@{
+            [ordered]@{
                 timestamp = '2026-12-01T00:00:00+09:00'; osBuild = '26100'; fullCheck = $true
                 policyHash = 'policy-1'; declarationHash = 'decl-1'; baselineHash = 'base-1'
                 templates = @()
             }
-            [pscustomobject]@{
+            [ordered]@{
                 timestamp = '2026-12-19T00:00:00+09:00'; osBuild = '26100'; fullCheck = $false
                 policyHash = 'policy-2'
                 templates  = @()
@@ -99,19 +99,24 @@ Describe 'Get-NRRecordSummary' {
 
 Describe 'external keys in summary' {
     It 'tracks last external keys' {
-        $record = [pscustomobject]@{
+        $record = [ordered]@{
             type = 'capture'; timestamp = '2026-12-19T12:00:00+09:00'
             osBuild = '26100'; fullCheck = $false; templates = @()
             externalKeys = @('GroupPolicy||GPO|Inbound')
         }
-        (Get-NRRecordSummary -Record @($record)).LastExternalKeys |
+        $later = [ordered]@{
+            type = 'capture'; timestamp = '2026-12-19T13:00:00+09:00'
+            osBuild = '26100'; fullCheck = $false; templates = @()
+            externalKeys = $null
+        }
+        (Get-NRRecordSummary -Record @($record, $later)).LastExternalKeys |
             Should-BeCollection @('GroupPolicy||GPO|Inbound')
     }
     It 'treats old externalNames-only records as unknown' {
         # Records written before externalKeys existed cannot support
         # key-based comparison; $null makes report treat the next
         # capture as a first capture instead of flagging everything.
-        $record = [pscustomobject]@{
+        $record = [ordered]@{
             type = 'capture'; timestamp = '2026-12-19T12:00:00+09:00'
             osBuild = '26100'; fullCheck = $false; templates = @()
             externalNames = @('Gpo-Rule')
@@ -256,12 +261,16 @@ Describe 'Invoke-NRRecordCompaction boundaries' {
 
 Describe 'record summary class counts' {
     It 'derives the last class counts for report deltas' {
-        $record = [pscustomobject]@{
+        $record = [ordered]@{
             type = 'capture'; timestamp = '2026-12-01T00:00:00+09:00'
             osBuild = '26100'; templates = @()
-            classCounts = [pscustomobject]@{ capability = 7 }
+            classCounts = [ordered]@{ capability = 7 }
         }
-        $summary = Get-NRRecordSummary -Record @($record)
+        $later = [ordered]@{
+            type = 'capture'; timestamp = '2026-12-02T00:00:00+09:00'
+            osBuild = '26100'; templates = @(); classCounts = $null
+        }
+        $summary = Get-NRRecordSummary -Record @($record, $later)
         $summary.LastClassCounts.capability | Should-Be 7
     }
 }

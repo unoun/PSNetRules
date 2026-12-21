@@ -34,5 +34,10 @@
     "StringOperatorRemoval",
     "NumberBoundary",
     "ArithmeticOperator"
-  ]
+  ],
+  "equivalents": {
+    "src/PSNetRules.Provider.psm1:Get-NRInventory:0 -> (-1)": "PowerShell hashtable keys are case-insensitive, so storing under the command-table key (Interfaces) and the inventory key (interfaces) is the same entry.",
+    "src/PSNetRules.Provider.psm1:Get-NRInventory:0 -> 1": "PowerShell hashtable keys are case-insensitive, so storing under the command-table key (Interfaces) and the inventory key (interfaces) is the same entry.",
+    "src/PSNetRules.Provider.psm1:Get-NRInventory:1 -> 0": "PowerShell hashtable keys are case-insensitive, so looking the command up by the inventory key (interfaces) finds the command-table entry (Interfaces)."
+  }
 }

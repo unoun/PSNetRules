@@ -28,13 +28,8 @@ function Get-NRAttentionItem {
         [string] $Command = '',
         [AllowNull()] [object] $Declaration = $null
     )
-    [pscustomobject]@{
-        Kind        = $Kind
-        Name        = $Name
-        Detail      = $Detail
-        Snippet     = $Snippet
-        Command     = $Command
-        Declaration = $Declaration
+    [pscustomobject]@{ Kind = $Kind; Name = $Name; Detail = $Detail
+        Snippet = $Snippet; Command = $Command; Declaration = $Declaration
     }
 }
 function Get-NRDeviationItemForRule {
@@ -86,11 +81,11 @@ function Get-NRDeviationItem {
 }
 function Get-NRDuplicateItem {
     [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules)
-    $byTemplate = Get-NRGroupByKey -Rules $Rules -KeyOf { param($Rule) $Rule.templateKey }
-    foreach ($key in $byTemplate.Keys) {
-        $group = $byTemplate[$key]
+    foreach ($group in $Rules | Group-Object templateKey) {
         if ($group.Count -gt 1) {
-            Get-NRAttentionItem -Kind 'duplicate-template' -Name $group[0].name -Detail "Template has $($group.Count) instances: $key"
+            Get-NRAttentionItem -Kind 'duplicate-template' `
+                -Name $group.Group[0].name `
+                -Detail "Template has $($group.Count) instances: $($group.Name)"
         }
     }
 }
@@ -150,37 +145,13 @@ function Get-NRExternalAttentionItem {
         }
     }
 }
-function Get-NRExternalRemovedCount {
-    # Keys present last capture and absent now; $null previous removes none.
-    [CmdletBinding()] [OutputType([int])]
-    param(
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $External,
-        [AllowNull()] [AllowEmptyCollection()] [array] $PreviousKey
-    )
-    if ($null -eq $PreviousKey) { 0; return }
-    $currentKey = @($External |
-            ForEach-Object { Get-NRExternalRuleKey -Rule $_ })
-    @($PreviousKey | Where-Object { $_ -notin $currentKey }).Count
-}
-function ConvertTo-NREntryHashtable {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Entry)
-    foreach ($item in $Entry) {
-        if ($item -is [System.Collections.IDictionary]) { $item; continue }
-        $converted = [ordered]@{}
-        foreach ($property in $item.PSObject.Properties) {
-            $converted[$property.Name] = $property.Value
-        }
-        $converted
-    }
-}
 function Get-NRProfileActiveDiff {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Snapshot)
-    if (-not $Snapshot.ContainsKey('activeProfiles') -or -not $Snapshot.ContainsKey('profiles')) { return }
     $active = @{}
-    foreach ($entry in @(ConvertTo-NREntryHashtable -Entry @($Snapshot['activeProfiles']))) {
+    foreach ($entry in @($Snapshot['activeProfiles'])) {
         $active[$entry.name] = $entry
     }
-    foreach ($entry in @(ConvertTo-NREntryHashtable -Entry @($Snapshot['profiles']))) {
+    foreach ($entry in @($Snapshot['profiles'])) {
         if (-not $active.ContainsKey($entry.name)) { continue }
         $diff = @(Get-NRDeclarationDiff -Declared $entry -Actual $active[$entry.name])
         if ($diff.Count -gt 0) { "$($entry.name): $($diff -join '; ')" }
@@ -190,9 +161,7 @@ function Get-NRDynamicUndeclared {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Snapshot, [Parameter(Mandatory)] [object] $Declaration)
     $declared = @(Get-NRDeclarationSection -Declaration $Declaration -Kind dynamicKeyword | ForEach-Object {
             Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $_ })
-    $actual = @(if ($Snapshot.ContainsKey('dynamicKeywords')) {
-            ConvertTo-NREntryHashtable -Entry @($Snapshot['dynamicKeywords'])
-        })
+    $actual = @($Snapshot['dynamicKeywords'])
     foreach ($entry in $actual) {
         $identity = Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $entry
         if ($identity -notin $declared) {
@@ -214,14 +183,13 @@ function Get-NRReportSummaryDelta {
             $FirstSeen[$_.templateKey] -eq $Snapshot.capturedAt } |
             ForEach-Object { $_.templateKey } | Select-Object -Unique).Count
     $classDeltas = [ordered]@{}
-    if ($Snapshot.ContainsKey('previousClassCounts') -and $Snapshot.previousClassCounts) {
+    if ($Snapshot.previousClassCounts) {
         foreach ($class in @($Snapshot['summaryClasses'])) {
             $classDeltas[$class] = [int]$Snapshot.classCounts[$class] -
             [int]$Snapshot.previousClassCounts[$class]
         }
     }
-    $baselineChanged = $Snapshot.ContainsKey('previousBaselineHash') -and
-    $Snapshot.previousBaselineHash -and
+    $baselineChanged = $Snapshot.previousBaselineHash -and
     $Snapshot.previousBaselineHash -ne $Snapshot.baselineHash
     [pscustomobject]@{ OutboundNew = $outboundNew; ClassDeltas = $classDeltas
         BaselineChanged = [bool]$baselineChanged
@@ -241,24 +209,19 @@ function Get-NRReport {
     }
     $acceptedKeys = @(Get-NRDeclarationSection -Declaration $Declaration -Kind accepted |
             ForEach-Object { $_['templateKey'] })
-    $external = @(if ($Snapshot.ContainsKey('externalRules')) { $Snapshot.externalRules })
-    $previousExternal = if ($Snapshot.ContainsKey('previousExternalKeys')) {
-        $Snapshot.previousExternalKeys
-    }
+    $external = @($Snapshot['externalRules'])
+    $previousExternal = $Snapshot['previousExternalKeys']
     $externalAttention = @(Get-NRExternalAttentionItem -External $external -PreviousKey $previousExternal)
     $externalCounts = [ordered]@{}
     foreach ($group in $external | Group-Object source) {
         $externalCounts[$group.Name] = $group.Count
     }
     $declaredSet = @(
-        foreach ($kind in 'profile', 'nrpt', 'dynamicKeyword') {
-            $section = switch ($kind) {
-                'profile' { 'profiles' } 'nrpt' { 'nrpt' }
-                'dynamicKeyword' { 'dynamicKeywords' }
-            }
-            $actual = @(if ($Snapshot.ContainsKey($section)) {
-                    ConvertTo-NREntryHashtable -Entry @($Snapshot[$section])
-                })
+        $sectionByKind = [ordered]@{ profile = 'profiles'; nrpt = 'nrpt'
+            dynamicKeyword = 'dynamicKeywords'
+        }
+        foreach ($kind in $sectionByKind.Keys) {
+            $actual = @($Snapshot[$sectionByKind[$kind]])
             Get-NRDeclaredSetItem -Kind $kind -Actual $actual -Declared @(Get-NRDeclarationSection -Declaration $Declaration -Kind $kind)
         }
     )
@@ -268,6 +231,12 @@ function Get-NRReport {
         Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey $acceptedKeys -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
         $externalAttention
     )
+    $currentExternalKeys = @($external |
+            ForEach-Object { Get-NRExternalRuleKey -Rule $_ })
+    $externalRemoved = if ($null -eq $previousExternal) { 0 } else {
+        @($previousExternal |
+                Where-Object { $_ -notin $currentExternalKeys }).Count
+    }
     $summary = [ordered]@{
         capturedAt        = $Snapshot.capturedAt
         fullCheck         = $Snapshot.fullCheck
@@ -276,7 +245,7 @@ function Get-NRReport {
         nrptCount         = @($Snapshot['nrpt']).Count
         packageCount      = @($Snapshot['packages']).Count
         externalCounts    = $externalCounts
-        externalRemoved   = Get-NRExternalRemovedCount -External $external -PreviousKey $previousExternal
+        externalRemoved   = $externalRemoved
         profileActiveDiff = @(Get-NRProfileActiveDiff -Snapshot $Snapshot)
         dynamicUndeclared = @(Get-NRDynamicUndeclared -Snapshot $Snapshot -Declaration $Declaration)
         delta             = Get-NRReportSummaryDelta -Snapshot $Snapshot -FirstSeen $firstSeen

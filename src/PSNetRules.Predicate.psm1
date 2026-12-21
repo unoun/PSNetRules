@@ -1,46 +1,43 @@
 # Predicate engine shared by policy evaluation, search, backup targeting,
 # and garbage filtering (spec sections 3 and 14).
 Set-StrictMode -Version Latest
-$script:NRPredicateFields = [ordered]@{
-    nameRegex = @{ RuleKey = 'name'; Kind = 'regex' }; groupRegex = @{ RuleKey = 'group'; Kind = 'regex' }
-    ownerRegex = @{ RuleKey = 'owner'; Kind = 'regex' }; programRegex = @{ RuleKey = 'program'; Kind = 'regex' }
-    displayNameRegex = @{ RuleKey = 'displayName'; Kind = 'regex' }; packageFamilyNameRegex = @{ RuleKey = 'packageFamilyName'; Kind = 'regex' }
-    groupPackageNameRegex = @{ RuleKey = 'groupPackageName'; Kind = 'regex' }; localPortRegex = @{ RuleKey = 'localPort'; Kind = 'regex' }; inSystemDefaults = @{ RuleKey = 'inSystemDefaults'; Kind = 'boolean' }
-    hasPackage = @{ RuleKey = 'hasPackage'; Kind = 'boolean' }; hasPackageFamilyName = @{ RuleKey = 'hasPackageFamilyName'; Kind = 'boolean' }
-    hasGroupPackageName = @{ RuleKey = 'hasGroupPackageName'; Kind = 'boolean' }; enabled = @{ RuleKey = 'enabled'; Kind = 'boolean' }; direction = @{ RuleKey = 'direction'; Kind = 'equality' }
-    action = @{ RuleKey = 'action'; Kind = 'equality' }; class = @{ RuleKey = 'class'; Kind = 'equality' }
-    protocol = @{ RuleKey = 'protocol'; Kind = 'equality' }; profile = @{ RuleKey = 'profile'; Kind = 'equality' }
-    localPort = @{ RuleKey = 'localPort'; Kind = 'equality' }; interfaceAlias = @{ RuleKey = 'interfaceAlias'; Kind = 'equality' }
-    service = @{ RuleKey = 'service'; Kind = 'equality' }
+$script:NRPredicateFields = [ordered]@{}
+foreach ($field in 'name', 'group', 'owner', 'program', 'displayName',
+    'packageFamilyName', 'groupPackageName', 'localPort') {
+    $script:NRPredicateFields["${field}Regex"] = @{ RuleKey = $field; Kind = 'regex' }
+}
+foreach ($field in 'inSystemDefaults', 'hasPackage', 'hasPackageFamilyName',
+    'hasGroupPackageName', 'enabled') {
+    $script:NRPredicateFields[$field] = @{ RuleKey = $field; Kind = 'boolean' }
+}
+foreach ($field in 'direction', 'action', 'class', 'protocol', 'profile',
+    'localPort', 'interfaceAlias', 'service') {
+    $script:NRPredicateFields[$field] = @{ RuleKey = $field; Kind = 'equality' }
 }
 $script:NRRegexTimeout = [System.TimeSpan]::FromMilliseconds(100)
-function Get-NRCompiledRegex {
-    [CmdletBinding()] [OutputType([regex])]
-    param([Parameter(Mandatory)] [string] $Pattern)
-    $options = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
-    [regex]::new($Pattern, $options, $script:NRRegexTimeout)
-}
-function Test-NRPredicateFieldSpec {
-    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Field,
-        [AllowNull()] [object] $Value)
-    if ($Field -eq 'not') {
-        # 'not' holds when the nested match does not.
-        if ($Value -isnot [System.Collections.IDictionary]) { "'not' needs a nested match object" }
-        else { Test-NRPredicateSpec -Match $Value }
-        return
-    }
-    if (-not $script:NRPredicateFields.Contains($Field)) {
-        "unknown predicate field '$Field'"; return
-    }
-    if ($script:NRPredicateFields[$Field].Kind -ne 'regex') { return }
-    try { $null = Get-NRCompiledRegex -Pattern ([string]$Value) }
-    catch { "invalid regular expression for '$Field': $($_.Exception.Message)" }
-}
 function Test-NRPredicateSpec {
     # Validation error strings; empty means valid.
     [CmdletBinding()] param([Parameter(Mandatory)] [System.Collections.IDictionary] $Match)
     foreach ($field in $Match.Keys) {
-        Test-NRPredicateFieldSpec -Field $field -Value $Match[$field]
+        $value = $Match[$field]
+        if ($field -eq 'not') {
+            # 'not' holds when the nested match does not.
+            if ($value -isnot [System.Collections.IDictionary]) {
+                "'not' needs a nested match object"
+            } else { Test-NRPredicateSpec -Match $value }
+            continue
+        }
+        if (-not $script:NRPredicateFields.Contains($field)) {
+            "unknown predicate field '$field'"; continue
+        }
+        if ($script:NRPredicateFields[$field].Kind -ne 'regex') { continue }
+        try {
+            $null = [regex]::new([string]$value,
+                [System.Text.RegularExpressions.RegexOptions]::IgnoreCase,
+                $script:NRRegexTimeout)
+        } catch {
+            "invalid regular expression for '$field': $($_.Exception.Message)"
+        }
     }
 }
 function Get-NRConditionResult {
@@ -77,8 +74,9 @@ function Test-NRCondition {
     )
     switch ($Kind) {
         'regex' {
-            $regex = Get-NRCompiledRegex -Pattern ([string]$Expected)
-            $regex.IsMatch([string]$Actual)
+            [regex]::new([string]$Expected,
+                [System.Text.RegularExpressions.RegexOptions]::IgnoreCase,
+                $script:NRRegexTimeout).IsMatch([string]$Actual)
         }
         'boolean' { [bool]$Actual -eq [bool]$Expected }
         default { $Actual -eq $Expected }

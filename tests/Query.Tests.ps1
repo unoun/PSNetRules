@@ -90,7 +90,7 @@ Describe 'Get-NRExplain' {
     }
     It 'answers from declarations and records when absent' {
         $declaration = [pscustomobject]@{
-            Deviations = @([pscustomobject]@{ policy = 'inbox'; name = 'Gone'; enabled = $true })
+            Deviations = @([ordered]@{ policy = 'inbox'; name = 'Gone'; enabled = $true })
             Accepted   = @()
         }
         $result = Get-NRExplain -Snapshot @{ rules = @(); capturedAt = '2026-12-19T12:00:00+09:00' } -Policy $script:policies `
@@ -112,11 +112,11 @@ Describe 'Test-NRConfiguration' {
     It 'reports declaration errors' {
         $declaration = [pscustomobject]@{
             Deviations = @(
-                [pscustomobject]@{ policy = 'nosuch'; name = 'A'; enabled = $true }
-                [pscustomobject]@{ policy = 'inbox'; name = 'B' }
-                [pscustomobject]@{ policy = 'inbox'; enabled = $true }
+                [ordered]@{ policy = 'nosuch'; name = 'A'; enabled = $true }
+                [ordered]@{ policy = 'inbox'; name = 'B' }
+                [ordered]@{ policy = 'inbox'; enabled = $true }
             )
-            Accepted   = @([pscustomobject]@{ note = 'x' })
+            Accepted   = @([ordered]@{ note = 'x' })
         }
         $result = Test-NRConfiguration -Policy $script:policies `
             -Declaration $declaration
@@ -191,8 +191,8 @@ Describe 'Query boundaries' {
     }
     It 'accepts well-formed declarations' {
         $declaration = [pscustomobject]@{
-            Deviations = @([pscustomobject]@{ policy = 'inbox'; name = 'A'; enabled = $true })
-            Accepted   = @([pscustomobject]@{ templateKey = 't1' })
+            Deviations = @([ordered]@{ policy = 'inbox'; name = 'A'; enabled = $true })
+            Accepted   = @([ordered]@{ templateKey = 't1' })
         }
         $result = Test-NRConfiguration -Policy $script:policies `
             -Declaration $declaration

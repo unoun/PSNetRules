@@ -1,14 +1,10 @@
 # Configuration directory resolution (spec section 9).
 # Resolution order: explicit -ConfigDir, then XDG_CONFIG_HOME, then the
 Set-StrictMode -Version Latest
-$script:NRConfigFileNames = [ordered]@{
-    Settings     = 'settings.json'
-    Policies     = 'policies.json'
-    Declarations = 'declarations.json'
-    Records      = 'records.jsonl'
-    Snapshot     = 'snapshot.json'
-    BackupDir    = 'backups'
-    Lock         = '.lock'
+$script:NRConfigFileNames = [ordered]@{ Settings = 'settings.json'
+    Policies = 'policies.json'; Declarations = 'declarations.json'
+    Records = 'records.jsonl'; Snapshot = 'snapshot.json'
+    BackupDir = 'backups'; Lock = '.lock'
 }
 function Resolve-NRConfigDir {
     [CmdletBinding()] [OutputType([string])]
@@ -99,16 +95,17 @@ function Read-NRSettingsFile {
         $settings[$script:NRSetting[$key][0]] = [long]$script:NRSetting[$key][1]
     }
     if (Test-Path -LiteralPath $Path) {
-        $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json
+        $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop |
+            ConvertFrom-Json -AsHashtable
         $errors = [System.Collections.Generic.List[string]]::new()
-        foreach ($property in $parsed.PSObject.Properties) {
-            $spec = $script:NRSetting[$property.Name]
+        foreach ($name in $parsed.Keys) {
+            $spec = $script:NRSetting[$name]
             if (-not $spec) {
-                $errors.Add("settings: unknown setting '$($property.Name)'"); continue
+                $errors.Add("settings: unknown setting '$name'"); continue
             }
-            $value = $property.Value
+            $value = $parsed[$name]
             if (($value -isnot [long] -and $value -isnot [int]) -or $value -lt 0) {
-                $errors.Add("settings: $($property.Name) must be a non-negative integer")
+                $errors.Add("settings: $name must be a non-negative integer")
                 continue
             }
             $settings[$spec[0]] = [long]$value

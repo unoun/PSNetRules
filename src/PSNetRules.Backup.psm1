@@ -35,10 +35,8 @@ function Export-NRBackup {
         if (-not (Test-Path -LiteralPath $BackupDir)) {
             $null = New-Item -ItemType Directory -Path $BackupDir -Force
         }
-        $content = [ordered]@{
-            schemaVersion = 1
-            createdAt     = $Now.ToString('o')
-            rules         = @($Rule)
+        $content = [ordered]@{ schemaVersion = 1; createdAt = $Now.ToString('o')
+            rules = @($Rule)
         } | ConvertTo-Json -Depth 8
         Write-NRAtomicFile -Path $path -Content $content
     }

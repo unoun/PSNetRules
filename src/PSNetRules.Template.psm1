@@ -34,26 +34,18 @@ function Get-NRTemplateKey {
     } else { $value.ToLowerInvariant() }
     # RemoteAddress enters identity as a range category: keywords keep
     # their name, concrete addresses collapse to 'specific'.
-    $keywords = @{ any = 'Any'; localsubnet = 'LocalSubnet'; dns = 'DNS'
-        dhcp = 'DHCP'; wins = 'WINS'; defaultgateway = 'DefaultGateway'
-        playtodevice = 'PlayToDevice'
+    $keywords = @{}
+    foreach ($keyword in 'Any', 'LocalSubnet', 'DNS', 'DHCP', 'WINS',
+        'DefaultGateway', 'PlayToDevice') {
+        $keywords[$keyword.ToLowerInvariant()] = $keyword
     }
     $remoteKind = (@(([string]$Rule['remoteAddress']) -split ',' |
                 ForEach-Object { $token = $_.Trim().ToLowerInvariant()
                     if ($keywords.ContainsKey($token)) { $keywords[$token] }
                     else { 'specific' } }) | Select-Object -Unique) -join ','
-    $parts = @(
-        $Rule['class']
-        $Rule['direction']
-        $Rule['action']
-        $Rule['protocol']
-        $Rule['localPort']
-        $remoteKind
-        (@($Rule['profile']) -join ',')
-        $Rule['ownerKind']
-        $target
-    )
-    $parts -join '|'
+    @($Rule['class'], $Rule['direction'], $Rule['action'],
+        $Rule['protocol'], $Rule['localPort'], $remoteKind,
+        (@($Rule['profile']) -join ','), $Rule['ownerKind'], $target) -join '|'
 }
 function Get-NRExternalRuleKey {
     # Identity of an unmanaged-store rule: Name churns on recreation
@@ -63,20 +55,5 @@ function Get-NRExternalRuleKey {
     param([Parameter(Mandatory)] [hashtable] $Rule)
     "$($Rule['source'])|$($Rule['group'])|$($Rule['displayName'])|$($Rule['direction'])"
 }
-function Get-NRGroupByKey {
-    # Group records by a derived key, preserving every instance.
-    [CmdletBinding()] [OutputType([hashtable])]
-    param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
-        [Parameter(Mandatory)] [scriptblock] $KeyOf)
-    $groups = @{}
-    foreach ($rule in @($Rules)) {
-        $key = & $KeyOf $rule
-        if (-not $groups.ContainsKey($key)) {
-            $groups[$key] = [System.Collections.Generic.List[object]]::new()
-        }
-        $groups[$key].Add($rule)
-    }
-    $groups
-}
 Export-ModuleMember -Function ConvertTo-NRProgramTemplate, Get-NROwnerKind,
-Get-NRTemplateKey, Get-NRExternalRuleKey, Get-NRGroupByKey
+Get-NRTemplateKey, Get-NRExternalRuleKey

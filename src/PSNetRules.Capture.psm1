@@ -31,31 +31,22 @@ function ConvertTo-NRRuleRecord {
         [Parameter(Mandatory)] [hashtable] $Raw,
         [Parameter(Mandatory)] [bool] $InSystemDefaults
     )
-    $record = @{
-        name                 = $Raw.name
-        displayName          = $Raw.displayName
-        group                = $Raw.group
-        inSystemDefaults     = $InSystemDefaults
-        hasPackage           = [bool]$Raw.package
-        hasPackageFamilyName = [bool]$Raw.packageFamilyName
-        hasGroupPackageName  = [bool](Get-NRGroupPackageName -Raw $Raw)
-        enabled              = [bool]$Raw.enabled
-        direction            = $Raw.direction
-        action               = $Raw.action
-        profile              = @($Raw.profile)
-        owner                = $Raw.owner
-        ownerKind            = Get-NROwnerKind -Owner $Raw.owner
-        program              = $Raw.program
-        package              = $Raw.package
-        packageFamilyName    = [string]$Raw.packageFamilyName
-        groupPackageName     = Get-NRGroupPackageName -Raw $Raw
-        protocol             = $Raw.protocol
-        localPort            = @($Raw.localPort) -join ','
-        remotePort           = @($Raw.remotePort) -join ','
-        remoteAddress        = @($Raw.remoteAddress) -join ','
-        interfaceAlias       = @($Raw.interfaceAlias) -join ','
-        service              = $Raw.service
-        fields               = $Raw.fields
+    $groupPackageName = Get-NRGroupPackageName -Raw $Raw
+    $record = @{ inSystemDefaults = $InSystemDefaults
+        hasPackage                = [bool]$Raw.package
+        hasPackageFamilyName      = [bool]$Raw.packageFamilyName
+        hasGroupPackageName       = [bool]$groupPackageName
+        enabled = [bool]$Raw.enabled; profile = @($Raw.profile)
+        ownerKind                 = Get-NROwnerKind -Owner $Raw.owner
+        packageFamilyName         = [string]$Raw.packageFamilyName
+        groupPackageName          = $groupPackageName
+    }
+    foreach ($key in 'name', 'displayName', 'group', 'direction', 'action',
+        'owner', 'program', 'package', 'protocol', 'service', 'fields') {
+        $record[$key] = $Raw[$key]
+    }
+    foreach ($key in 'localPort', 'remotePort', 'remoteAddress', 'interfaceAlias') {
+        $record[$key] = @($Raw[$key]) -join ','
     }
     # Class/template key wait for policy evaluation in Get-NRSnapshot.
     $record.class = $null; $record.templateKey = $null
@@ -66,9 +57,15 @@ function ConvertTo-NRRuleRecord {
 function Get-NRDeviation {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [hashtable] $Baseline,
+        [AllowNull()] [hashtable] $Baseline,
         [Parameter(Mandatory)] [bool] $Full
     )
+    if (-not $Baseline) {
+        # No baseline rule is itself a deviation (BaselineEnabled null).
+        return [pscustomobject]@{ EnabledDiffers = $false
+            BaselineEnabled = $null; ChangedFields = @()
+        }
+    }
     $changedFields = @()
     if ($Full) {
         $changedFields = @(
@@ -112,32 +109,12 @@ function Test-NRFullCheckDue {
 function Get-NRTemplateSummary {
     [CmdletBinding()] [OutputType([hashtable])]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] $Records)
-    $byTemplate = Get-NRGroupByKey -Rules $Records -KeyOf { param($Rule) $Rule.templateKey }
-    foreach ($key in $byTemplate.Keys) {
-        $group = $byTemplate[$key]
-        $hashes = @($group | ForEach-Object { $_.fieldsHash } | Sort-Object)
-        @{
-            key   = $key
-            class = $group[0].class
-            count = $group.Count
-            hash  = Get-NRHash -Text ($hashes -join ',')
+    foreach ($group in $Records | Group-Object templateKey) {
+        $hashes = @($group.Group | ForEach-Object { $_.fieldsHash } | Sort-Object)
+        @{ key = $group.Name; class = $group.Group[0].class
+            count = $group.Count; hash = Get-NRHash -Text ($hashes -join ',')
         }
     }
-}
-function Get-NRDeviationOrMissing {
-    # No baseline rule is itself a deviation (BaselineEnabled null).
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [hashtable] $BaselineByName, [Parameter(Mandatory)] [bool] $Full)
-    if ($BaselineByName.ContainsKey($Rule.name)) {
-        Get-NRDeviation -Rule $Rule -Baseline $BaselineByName[$Rule.name] -Full $Full
-    } else {
-        [pscustomobject]@{ EnabledDiffers = $false; BaselineEnabled = $null; ChangedFields = @() }
-    }
-}
-function Get-NRInventoryList {
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Inventory,
-        [Parameter(Mandatory)] [string] $Key)
-    if ($Inventory.ContainsKey($Key)) { @($Inventory[$Key]) } else { @() }
 }
 function Get-NRSnapshot {
     [CmdletBinding()] [OutputType([hashtable])]
@@ -161,43 +138,35 @@ function Get-NRSnapshot {
         $record.disposition = $disposition.Disposition
         $record.anomalies = @($disposition.Anomalies)
         $record.deviation = if ($disposition.Disposition -eq 'deviation') {
-            Get-NRDeviationOrMissing -Rule $record -BaselineByName $baselineByName -Full $FullCheck
+            Get-NRDeviation -Rule $record -Baseline $baselineByName[$record.name] -Full $FullCheck
         }
         $record
     }
     $records = @($records)
-    $counts = @{}
-    for ($index = 0; $index -lt $records.Count; $index++) {
-        $class = $records[$index].class
-        $counts[$class] = 1 + [int]$counts[$class]
-    }
     $classCounts = [ordered]@{}
-    foreach ($name in $counts.Keys | Sort-Object) {
-        $classCounts[$name] = $counts[$name]
+    foreach ($group in $records | Group-Object class | Sort-Object Name) {
+        $classCounts[$group.Name] = $group.Count
     }
     $baselineText = foreach ($name in $baselineByName.Keys | Sort-Object) {
         "$name=$($baselineByName[$name].fieldsHash)"
     }
-    @{
-        schemaVersion        = $script:NRSnapshotSchemaVersion
-        capturedAt           = $Inventory.capturedAt
-        osBuild              = $Inventory.osBuild
-        fullCheck            = $FullCheck
-        classCounts          = $classCounts
-        summaryClasses       = @($Policy['classDefinitions'] | Where-Object { $_['summary']['countDelta'] } | ForEach-Object { $_.class } | Select-Object -Unique)
-        baselineHash         = Get-NRHash -Text ($baselineText -join "`n")
-        rules                = @($records)
-        profiles             = @($Inventory.profiles)
-        activeProfiles       = @(Get-NRInventoryList -Inventory $Inventory -Key 'activeProfiles')
-        nrpt                 = @($Inventory.nrpt)
-        dynamicKeywords      = @($Inventory.dynamicKeywords)
-        packages             = @($Inventory.packages)
-        externalRules        = @(Get-NRInventoryList -Inventory $Inventory -Key 'externalRules')
-        interfaces      = @(Get-NRInventoryList -Inventory $Inventory -Key 'interfaces'); services = @(Get-NRInventoryList -Inventory $Inventory -Key 'services')
-        hnsNetworks          = @(Get-NRInventoryList -Inventory $Inventory -Key 'hnsNetworks')
-        appContainerMappings = @(Get-NRInventoryList -Inventory $Inventory -Key 'appContainerMappings')
-        appContainerUser     = [string]$Inventory['appContainerUser']
+    $snapshot = @{
+        schemaVersion    = $script:NRSnapshotSchemaVersion
+        capturedAt       = $Inventory.capturedAt
+        osBuild          = $Inventory.osBuild
+        fullCheck        = $FullCheck
+        classCounts      = $classCounts
+        summaryClasses   = @($Policy['classDefinitions'] | Where-Object { $_['summary']['countDelta'] } | ForEach-Object { $_.class } | Select-Object -Unique)
+        baselineHash     = Get-NRHash -Text ($baselineText -join "`n")
+        rules            = @($records)
+        appContainerUser = [string]$Inventory['appContainerUser']
     }
+    foreach ($key in 'profiles', 'activeProfiles', 'nrpt', 'dynamicKeywords',
+        'packages', 'externalRules', 'interfaces', 'services', 'hnsNetworks',
+        'appContainerMappings') {
+        $snapshot[$key] = @($Inventory[$key])
+    }
+    $snapshot
 }
 function Invoke-NRCapture {
     # are deliberately not done here.
@@ -226,8 +195,7 @@ function Invoke-NRCapture {
     $snapshot.previousExternalKeys = $summary.LastExternalKeys
     $snapshot.previousClassCounts = $summary.LastClassCounts
     $snapshot.previousBaselineHash = $summary.LastBaselineHash
-    $snapshot.policyHash = $policyHash
-    $snapshot.declarationHash = $DeclarationHash
+    $snapshot.policyHash = $policyHash; $snapshot.declarationHash = $DeclarationHash
     if ($PSCmdlet.ShouldProcess($ConfigPath.ConfigDir, 'Write snapshot and append record')) {
         Write-NRAtomicFile -Path $ConfigPath.Snapshot -Content ($snapshot | ConvertTo-Json -Depth 8)
         Add-NRRecord -Path $ConfigPath.Records -Record @{

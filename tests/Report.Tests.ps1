@@ -23,7 +23,11 @@ BeforeAll {
         @{
             capturedAt = '2026-12-19T12:00:00+09:00'; fullCheck = $true
             classCounts = [ordered]@{ inbox = 1 }; rules = $Rules
-            nrpt = @(); packages = @()
+            nrpt = @(); packages = @(); profiles = @(); activeProfiles = @()
+            dynamicKeywords = @(); externalRules = @()
+            previousExternalKeys = $null; summaryClasses = @()
+            previousClassCounts = $null; previousBaselineHash = $null
+            baselineHash = 'base'
         }
     }
     $script:noDeclarations = [pscustomobject]@{ Deviations = @(); Accepted = @() }
@@ -89,8 +93,8 @@ Describe 'Get-NRReport' {
     It 'flags declared-but-not-realized and orphan declarations' {
         $declarations = [pscustomobject]@{
             Deviations = @(
-                [pscustomobject]@{ policy = 'inbox'; name = 'Inbox-Rule'; enabled = $false }
-                [pscustomobject]@{ policy = 'inbox'; name = 'Gone-Rule'; enabled = $true }
+                [ordered]@{ policy = 'inbox'; name = 'Inbox-Rule'; enabled = $false }
+                [ordered]@{ policy = 'inbox'; name = 'Gone-Rule'; enabled = $true }
             )
             Accepted   = @()
         }
@@ -124,7 +128,7 @@ Describe 'Get-NRReport' {
         $report.Attention[0].Kind | Should-Be 'any-program-port'
         $accepted = [pscustomobject]@{
             Deviations = @()
-            Accepted   = @([pscustomobject]@{ templateKey = 'residual-key' })
+            Accepted   = @([ordered]@{ templateKey = 'residual-key' })
         }
         (Get-NRReport -Snapshot (New-Snapshot @($msi)) -Declaration $accepted `
             -RecordSummary $null).Attention.Count | Should-Be 0
@@ -148,8 +152,8 @@ Describe 'Mutant-hardening assertions' {
     It 'names the orphan declaration, not the present one' {
         $declarations = [pscustomobject]@{
             Deviations = @(
-                [pscustomobject]@{ policy = 'inbox'; name = 'Inbox-Rule'; enabled = $true }
-                [pscustomobject]@{ policy = 'inbox'; name = 'Gone-Rule'; enabled = $true }
+                [ordered]@{ policy = 'inbox'; name = 'Inbox-Rule'; enabled = $true }
+                [ordered]@{ policy = 'inbox'; name = 'Gone-Rule'; enabled = $true }
             )
             Accepted   = @()
         }
@@ -369,7 +373,7 @@ Describe 'declared-set sections in isolation' {
             addresses = @('192.0.2.1'); autoResolve = $false
         }
         $snapshot2 = New-Snapshot @()
-        $snapshot2.Remove('nrpt'); $snapshot2.dynamicKeywords = @($dynamic)
+        $snapshot2.nrpt = @(); $snapshot2.dynamicKeywords = @($dynamic)
         $report2 = Get-NRReport -Snapshot $snapshot2 `
             -Declaration $script:noDeclarations -RecordSummary $null
         $report2.Summary.dynamicUndeclared[0].Keyword | Should-Be 'kw'
@@ -384,11 +388,11 @@ Describe 'declared-set sections in isolation' {
 }
 
 Describe 'declared-set report details' {
-    It 'converts JSON-shaped entries and compares active profiles' {
+    It 'compares active profiles from snapshot entries' {
         $snapshot = New-Snapshot @()
-        $snapshot.nrpt = @([pscustomobject]@{ id = '{N}'
+        $snapshot.nrpt = @([ordered]@{ id = '{N}'
                 namespace = @('.a'); nameServers = @(); displayName = ''
-                comment                          = ''
+                comment                   = ''
             })
         $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true })
         $snapshot.activeProfiles = @([ordered]@{ name = 'Public'
@@ -485,7 +489,10 @@ Describe 'report summary delta' {
         $text | Should-MatchString 'ベースラインが前回captureから変わっています'
     }
     It 'claims no delta without a previous capture' {
-        $report = Get-NRReport -Snapshot (New-Snapshot @(New-Record)) `
+        $snapshot = New-Snapshot @(New-Record)
+        $snapshot.classCounts = [ordered]@{ capability = 5 }
+        $snapshot.summaryClasses = @('capability')
+        $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $null
         $report.Summary.delta.OutboundNew | Should-Be 0
         $report.Summary.delta.ClassDeltas.Count | Should-Be 0

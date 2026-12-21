@@ -189,6 +189,9 @@ Describe 'Invoke-NRCommand exact outputs' {
         $copy.name = 'Copy-Out-Allow-AllCapabilities'
         $snapshot.rules = @($snapshot.rules[0], $copy)
         $snapshot | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $snapshotPath
+        [ordered]@{ accepted = @(@{ templateKey = 'unrelated' }) } |
+            ConvertTo-Json -Depth 4 | Set-Content `
+                -LiteralPath (Join-Path $script:configDir 'declarations.json')
         $result = Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir
         $result.ExitCode | Should-Be 1
         $result.Output | Should-MatchString 'exact-duplicate'

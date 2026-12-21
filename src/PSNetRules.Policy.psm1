@@ -9,104 +9,95 @@ $script:NRIdentityTargets = @('name', 'displayName', 'program', 'packageFamilyNa
 $script:NRGarbageChecks = @('duplicate', 'deviation', 'serviceExists', 'programExists',
     'ownerExists', 'interfaceExists', 'hnsNetworkExists', 'packageFamilyInstalled',
     'groupPackageInstalled', 'groupVersionMatchesInstalled')
-function ConvertTo-NRMatch {
-    [CmdletBinding()] [OutputType([hashtable])]
-    param([Parameter(Mandatory)] [AllowNull()] [object] $InputObject)
-    $match = [ordered]@{}
-    if ($null -eq $InputObject) { return $match }
-    foreach ($property in $InputObject.PSObject.Properties) {
-        $match[$property.Name] = if ($property.Name -eq 'not') {
-            ConvertTo-NRMatch -InputObject $property.Value
-        } else { $property.Value }
-    }
-    $match
+function ConvertTo-NRDictionary {
+    [CmdletBinding()] param([AllowNull()] [object] $InputObject)
+    if ($InputObject -is [System.Collections.IDictionary]) { $InputObject }
+    else { [ordered]@{} }
 }
 function Get-NRPresentKey {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowNull()] [object] $InputObject)
-    if ($null -eq $InputObject) { return @() }
-    @($InputObject.PSObject.Properties | ForEach-Object { $_.Name })
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Item)
+    if ($Item.Contains('presentKeys')) { @($Item['presentKeys']) }
+    else { @($Item.Keys) }
 }
 function ConvertTo-NRAnomaly {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowNull()] [object] $InputObject)
-    $present = Get-NRPresentKey $InputObject
-    [ordered]@{ name = if ('name' -in $present) { [string]$InputObject.name } else { '' }
-        match        = if ('match' -in $present) { ConvertTo-NRMatch -InputObject $InputObject.match } else { [ordered]@{} }
-        missingKeys  = @('name', 'match' | Where-Object { $_ -notin $present })
+    [CmdletBinding()] param([AllowNull()] [object] $InputObject)
+    $source = ConvertTo-NRDictionary $InputObject
+    [ordered]@{ name = [string]$source['name']
+        presentKeys  = @($source.Keys)
+        match        = ConvertTo-NRDictionary $source['match']
     }
 }
 function ConvertTo-NRClassSection {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowNull()] [object] $InputObject,
-        [Parameter(Mandatory)] [string] $Section)
-    $sectionObject = if ($Section -in (Get-NRPresentKey $InputObject)) {
-        $InputObject.$Section
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Source,
+        [Parameter(Mandatory)] [string] $Section,
+        [Parameter(Mandatory)] [hashtable] $Default)
+    $value = $Source[$Section]
+    if ($value -is [System.Collections.IDictionary]) {
+        if ($Section -eq 'garbage' -and $value.Contains('checks')) {
+            $value['checks'] = @($value['checks'] |
+                    ForEach-Object { [string]$_ })
+        }
+        return $value
     }
-    if ($null -eq $sectionObject) {
-        return @{ identity = @{ target = 'name' }
-            garbage        = @{ deletion = 'candidate'; checks = @() }
-            summary        = @{ countDelta = $false }
-        }[$Section]
+    if ($Source.Contains($Section) -and $null -ne $value) {
+        return [ordered]@{}
     }
-    $value = [ordered]@{}
-    foreach ($property in $sectionObject.PSObject.Properties) {
-        $value[$property.Name] = if ($property.Name -eq 'checks') {
-            , @($property.Value | ForEach-Object { [string]$_ })
-        } else { $property.Value }
-    }
-    $value
+    $Default
 }
 function ConvertTo-NRPolicyItem {
+    # Normalize one JSON item (already a hashtable) for evaluation.
+    # presentKeys preserves the file's keys so validation can still
+    # report unknown and missing keys after defaults are filled in.
     # Only a class definition may carry class/anomalies.
     [CmdletBinding()] [OutputType([hashtable])]
-    param([Parameter(Mandatory)] [AllowNull()] [object] $InputObject,
+    param([AllowNull()] [object] $InputObject,
         [Parameter(Mandatory)] [string] $List)
-    $known = @{ classDefinitions = @('id', 'class', 'match', 'disposition',
-            'baseline', 'anomalies', 'identity', 'garbage', 'summary')
-        dispositionOverrides     = @('id', 'match', 'disposition', 'baseline')
-    }[$List]
-    $present = Get-NRPresentKey $InputObject
+    $source = ConvertTo-NRDictionary $InputObject
     $item = [ordered]@{ id = ''; list = $List; class = $null
         baseline = $null; anomalies = @(); disposition = ''
-        match       = if ('match' -in $present) { ConvertTo-NRMatch -InputObject $InputObject.match } else { [ordered]@{} }
-        unknownKeys = @($present | Where-Object { $_ -notin $known })
-        missingKeys = @($known | Where-Object { $_ -notin 'baseline', 'anomalies', 'identity', 'garbage', 'summary' -and $_ -notin $present })
+        presentKeys = @($source.Keys)
+        match       = ConvertTo-NRDictionary $source['match']
     }
     foreach ($key in 'id', 'disposition', 'class', 'baseline') {
-        if ($key -in $present) { $item[$key] = [string]$InputObject.$key }
+        if ($source.Contains($key)) { $item[$key] = [string]$source[$key] }
     }
-    foreach ($section in 'identity', 'garbage', 'summary') {
-        $item[$section] = ConvertTo-NRClassSection -Section $section -InputObject $InputObject
+    $sectionDefault = @{ identity = @{ target = 'name' }
+        garbage                   = @{ deletion = 'candidate'; checks = @() }
+        summary                   = @{ countDelta = $false }
     }
-    if ('anomalies' -in $present) {
-        $item['anomalies'] = @($InputObject.anomalies |
+    foreach ($section in $sectionDefault.Keys) {
+        $item[$section] = ConvertTo-NRClassSection $source $section `
+            $sectionDefault[$section]
+    }
+    if ($source.Contains('anomalies')) {
+        $item['anomalies'] = @($source['anomalies'] |
                 ForEach-Object { ConvertTo-NRAnomaly $_ })
     }
     $item
 }
 function Read-NRPolicyFile {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
-    $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json
+    $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop |
+        ConvertFrom-Json -AsHashtable
+    $source = ConvertTo-NRDictionary $parsed
     $known = $script:NRPolicyLists + 'disabledDefaultIds'
-    $result = [ordered]@{ unknownKeys = @($parsed.PSObject.Properties | ForEach-Object { $_.Name } |
-                Where-Object { $_ -notin $known })
+    $result = [ordered]@{
+        unknownKeys = @($source.Keys | Where-Object { $_ -notin $known })
     }
     foreach ($list in $script:NRPolicyLists) {
-        $result[$list] = @(if ($parsed.PSObject.Properties[$list]) {
-                $parsed.$list | ForEach-Object {
-                    ConvertTo-NRPolicyItem -InputObject $_ -List $list }
+        $result[$list] = @(if ($source.Contains($list)) {
+                $source[$list] | ForEach-Object {
+                    ConvertTo-NRPolicyItem $_ $list }
             })
     }
-    $result['disabledDefaultIds'] = @(if ($parsed.PSObject.Properties['disabledDefaultIds']) {
-            $parsed.disabledDefaultIds
+    $result['disabledDefaultIds'] = @(if ($source.Contains('disabledDefaultIds')) {
+            $source['disabledDefaultIds']
         })
-    [pscustomobject]$result
+    $result
 }
 function Get-NRDefaultPolicy {
     [CmdletBinding()] param()
-    $parsed = Read-NRPolicyFile (Join-Path $PSScriptRoot 'default-policies.json')
-    [ordered]@{ classDefinitions = @($parsed.classDefinitions)
-        dispositionOverrides     = @($parsed.dispositionOverrides)
-        unknownKeys              = @($parsed.unknownKeys)
-    }
+    Read-NRPolicyFile (Join-Path $PSScriptRoot 'default-policies.json')
 }
 function Merge-NRPolicy {
     # Per list: user items first; same-list id replacement or disabled id drops a default.
@@ -131,18 +122,27 @@ function Test-NRPolicyMatchSpec {
 }
 function Test-NRPolicyKeyError {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Item,
+        [Parameter(Mandatory)] [string] $List,
         [Parameter(Mandatory)] [string] $Label)
-    foreach ($kind in 'unknownKeys', 'missingKeys') {
-        $word = if ($kind -eq 'unknownKeys') { 'unknown key' } else { 'missing required key' }
-        foreach ($key in @($Item[$kind])) {
-            if ($key) { "$Label '$($Item.id)': $word '$key'" }
-        }
+    $known = @{ classDefinitions = @('id', 'class', 'match', 'disposition',
+            'baseline', 'anomalies', 'identity', 'garbage', 'summary')
+        dispositionOverrides     = @('id', 'match', 'disposition', 'baseline')
+    }[$List]
+    $required = if ($List -eq 'classDefinitions') {
+        'id', 'class', 'match', 'disposition'
+    } else { 'id', 'match', 'disposition' }
+    $present = Get-NRPresentKey $Item
+    foreach ($key in @($present | Where-Object { $_ -notin $known })) {
+        "$Label '$($Item.id)': unknown key '$key'"
+    }
+    foreach ($key in @($required | Where-Object { $_ -notin $present })) {
+        "$Label '$($Item.id)': missing required key '$key'"
     }
 }
 function Test-NRPolicyItemError {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Item, [Parameter(Mandatory)] [string] $List, [bool] $ClassBaseline = $false)
     $label = if ($List -eq 'dispositionOverrides') { 'disposition override' } else { 'class definition' }
-    Test-NRPolicyKeyError -Item $Item -Label $label
+    Test-NRPolicyKeyError -Item $Item -List $List -Label $label
     if ($Item.disposition -notin $script:NRDispositions) {
         "$label '$($Item.id)': unknown disposition '$($Item.disposition)'"
     }
@@ -168,10 +168,12 @@ function Test-NRClassSectionKeyError {
     }
     foreach ($section in $spec.Keys) {
         if (-not $Item[$section]) { continue }
-        foreach ($key in @($Item[$section].Keys | Where-Object { $_ -notin $spec[$section].allowed })) {
+        foreach ($key in @($Item[$section].Keys |
+                    Where-Object { $_ -notin $spec[$section].allowed })) {
             "$Label '$($Item.id)': unknown key '$section.$key'"
         }
-        foreach ($key in @($spec[$section].required | Where-Object { $_ -notin $Item[$section].Keys })) {
+        foreach ($key in @($spec[$section].required |
+                    Where-Object { $_ -notin $Item[$section].Keys })) {
             "$Label '$($Item.id)': missing required key '$section.$key'"
         }
     }
@@ -202,8 +204,10 @@ function Test-NRAnomalyError {
     $names = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($anomaly in @($Item['anomalies'])) {
         if (-not $anomaly) { continue }
-        foreach ($key in @($anomaly['missingKeys'])) {
-            if ($key) { "$Label '$($Item.id)' anomaly: missing required key '$key'" }
+        $present = Get-NRPresentKey $anomaly
+        foreach ($key in @('name', 'match' |
+                    Where-Object { $_ -notin $present })) {
+            "$Label '$($Item.id)' anomaly: missing required key '$key'"
         }
         if (-not $anomaly.name -or -not $names.Add($anomaly.name)) {
             "$Label '$($Item.id)': anomaly names must be unique and non-empty"
@@ -233,10 +237,12 @@ function Test-NRPolicySet {
                 $_.match -is [System.Collections.IDictionary] -and $_.match.Count -eq 0 })) {
         'classDefinitions must include a catch-all definition (empty match) so every rule can be classified'
     }
-    Get-NRDisabledIdError -DefaultPolicy $DefaultPolicy -DisabledDefaultId $DisabledDefaultId
+    Get-NRDisabledIdError -DefaultPolicy $DefaultPolicy `
+        -DisabledDefaultId $DisabledDefaultId
 }
 function Get-NRDisabledIdError {
-    [CmdletBinding()] param([Parameter(Mandatory)] [System.Collections.IDictionary] $DefaultPolicy,
+    [CmdletBinding()] param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $DefaultPolicy,
         [AllowEmptyCollection()] [array] $DisabledDefaultId = @())
     $defaultIds = @($script:NRPolicyLists | ForEach-Object {
             @($DefaultPolicy[$_]) | ForEach-Object { $_.id } })
@@ -322,22 +328,28 @@ function Get-NRDisposition {
     if (-not $classItem) {
         throw "No class definition matches rule '$($Rule.name)'; policy needs a catch-all class definition (empty match)"
     }
-    $result = [pscustomobject]@{ PolicyId = $null; Disposition = 'report'; Baseline = $null
-        Class = $classItem['class']; ClassPolicyId = $classItem.id
-        Evaluated = $evaluated.ToArray(); Anomalies = @()
-        Identity = if ($classItem['identity']) { $classItem['identity'] } else { @{ target = 'name' } }
-        Garbage  = if ($classItem['garbage']) { $classItem['garbage'] } else { @{ deletion = 'candidate'; checks = @() } }
-        Summary  = if ($classItem['summary']) { $classItem['summary'] } else { @{ countDelta = $false } }
-    }
-    $result.Anomalies = @(@($classItem['anomalies']) | Where-Object {
-            $_ -and (Test-NRPredicate -Rule $Rule -Match $_.match) } |
-            ForEach-Object { $_.name })
     $dispositionItem = if ($overrideItem) { $overrideItem } else { $classItem }
-    $result.PolicyId = $dispositionItem.id
-    $result.Disposition = $dispositionItem.disposition
-    $result.Baseline = $dispositionItem.baseline
-    if ($overrideItem -and $result.Disposition -eq 'deviation' -and
-        -not $result.Baseline -and $classItem) { $result.Baseline = $classItem.baseline }
+    $baseline = $dispositionItem.baseline
+    if ($dispositionItem.disposition -eq 'deviation' -and -not $baseline) {
+        $baseline = $classItem.baseline
+    }
+    $result = [pscustomobject]@{ PolicyId = $dispositionItem.id
+        Disposition = $dispositionItem.disposition; Baseline = $baseline
+        Class = $classItem['class']; ClassPolicyId = $classItem.id
+        Evaluated                         = $evaluated.ToArray()
+        Anomalies                         = @(@($classItem['anomalies']) | Where-Object {
+                $_ -and (Test-NRPredicate -Rule $Rule -Match $_.match) } |
+                ForEach-Object { $_.name })
+        Identity = $classItem['identity']; Garbage = $classItem['garbage']
+        Summary                           = $classItem['summary']
+    }
+    $sectionDefault = @{ Identity = @{ target = 'name' }
+        Garbage                   = @{ deletion = 'candidate'; checks = @() }
+        Summary                   = @{ countDelta = $false }
+    }
+    foreach ($section in $sectionDefault.Keys) {
+        if (-not $result.$section) { $result.$section = $sectionDefault[$section] }
+    }
     $result
 }
 Export-ModuleMember -Function Read-NRPolicyFile, Get-NRDefaultPolicy, Merge-NRPolicy, Test-NRPolicySet, Get-NRUnreachablePolicy, Get-NRDisposition

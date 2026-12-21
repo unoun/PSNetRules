@@ -26,6 +26,7 @@ BeforeAll {
             nrpt = @(); dynamicKeywords = @(); packages = @()
             appContainerMappings = @(@{ moniker = 'Contoso.App_abc'; displayName = 'App' })
             appContainerUser     = 'PC\user'
+            externalRules = @(); interfaces = @(); services = @(); hnsNetworks = @()
         }
     }
     $script:policies = Merge-NRPolicy -UserPolicy @{ classDefinitions = @(); dispositionOverrides = @() } -DefaultPolicy (Get-NRDefaultPolicy)
@@ -196,7 +197,7 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         $capability.deviation | Should-BeNull
         $snapshot.baselineHash.Length | Should-Be 64
         $withoutActive = $script:inventory.Clone()
-        $withoutActive.Remove('activeProfiles'); $withoutActive.Remove('appContainerMappings')
+        $withoutActive.activeProfiles = @(); $withoutActive.appContainerMappings = @()
         $bare = Get-NRSnapshot -Inventory $withoutActive -Policy $script:policies -FullCheck $false
         $bare.activeProfiles.Count | Should-Be 0
         $bare.appContainerMappings.Count | Should-Be 0
