@@ -812,6 +812,28 @@ Describe 'Get-NRGarbage existence inventories' {
         @($items | Where-Object Signal -EQ 'service-missing')[0].Reason |
             Should-Be "Service 'GoneService' does not exist"
     }
+    It 'fills inventories from the snapshot and lets explicit lists override them' {
+        $hns = New-Rule @{ name = 'HNS Container Networking - DNS - {11111111-2222-3333-4444-555555555555} - 0'
+            class = 'hns'; templateKey = 't1'; interfaceAlias = 'vEthernet (WSL)'
+            fields              = [ordered]@{ Name = 'hns'; Protocol = 'UDP' }
+        }
+        $inbox = New-Rule @{ name = 'Inbox1'; class = 'inbox'; templateKey = 't2'
+            service = 'Svc'; fields = [ordered]@{ Name = 'Inbox1'; Protocol = 'TCP' }
+        }
+        $snapshot = New-Snapshot @($hns, $inbox)
+        $snapshot.interfaces = @('OtherInterface')
+        $snapshot.services = @('Svc')
+        $snapshot.hnsNetworks = @('11111111-2222-3333-4444-555555555555')
+        @((Get-NRGarbage -Snapshot $snapshot `
+                    -ProgramExists $script:exists -OwnerExists $script:exists).Signal) |
+            Should-BeCollection @('interface-missing')
+        $items = @(Get-NRGarbage -Snapshot $snapshot `
+                -ProgramExists $script:exists -OwnerExists $script:exists `
+                -InterfaceAlias @('vEthernet (WSL)') -Service @('OtherService') `
+                -HnsNetwork @('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'))
+        @($items.Signal | Sort-Object) |
+            Should-BeCollection @('hns-network-missing', 'service-missing')
+    }
     It 'stays silent when inventories are unknown or contain the names' {
         $hns = New-Rule @{ name = 'HNS Container Networking - DNS - {11111111-2222-3333-4444-555555555555} - 0'
             class = 'hns'; templateKey = 't1'

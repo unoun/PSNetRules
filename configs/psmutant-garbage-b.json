@@ -30,6 +30,6 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Garbage.psm1:Get-NRGarbageDetail:$traffic -join ' ' -> $traffic": "Interpolating the array into the detail string joins elements with a space, identical to the explicit join."
+    "src/PSNetRules.Garbage.psm1:Get-NRGarbageItem:$traffic -join ' ' -> $traffic": "Interpolating the array into the detail string joins elements with a space, identical to the explicit join."
   }
 }

@@ -3,9 +3,8 @@
 # only ever touches files matching the PSNetRules naming pattern, so a
 # renamed backup is exempt by design.
 Set-StrictMode -Version Latest
-foreach ($moduleName in 'Config', 'Predicate') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
-}
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Predicate.psm1') -DisableNameChecking
 $script:NRBackupNamePattern = '^backup-\d{8}-\d{6}\.json$'
 function Select-NRBackupRule {
     [CmdletBinding()] param(
@@ -27,7 +26,7 @@ function Export-NRBackup {
     [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [string] $BackupDir,
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rule,
-        [Parameter(Mandatory)] [DateTimeOffset] $Now
+        [DateTimeOffset] $Now = [DateTimeOffset]::Now
     )
     $fileName = 'backup-{0}.json' -f $Now.ToString('yyyyMMdd-HHmmss')
     $path = Join-Path $BackupDir $fileName
@@ -61,17 +60,18 @@ function Get-NRBackupRetention {
     }
 }
 function Invoke-NRBackupRetention {
+    # Settings carries BackupRetentionDays/BackupMaxCount/BackupMinKeep
+    # (Read-NRSettingsFile shape); defaults live there, not here.
     [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [string] $BackupDir,
-        [Parameter(Mandatory)] [DateTimeOffset] $Now,
-        [int] $RetentionDays = 90,
-        [int] $MaxCount = 0,
-        [ValidateRange(0, 100000)] [int] $MinKeep = 10
+        [Parameter(Mandatory)] [object] $Settings,
+        [DateTimeOffset] $Now = [DateTimeOffset]::Now
     )
     if (-not (Test-Path -LiteralPath $BackupDir)) { return }
     $files = @(Get-ChildItem -LiteralPath $BackupDir -File)
     $remove = @(Get-NRBackupRetention -File $files -Now $Now `
-            -RetentionDays $RetentionDays -MaxCount $MaxCount -MinKeep $MinKeep)
+            -RetentionDays $Settings.BackupRetentionDays `
+            -MaxCount $Settings.BackupMaxCount -MinKeep $Settings.BackupMinKeep)
     foreach ($file in $remove) {
         if ($PSCmdlet.ShouldProcess($file.FullName, 'Remove expired backup')) {
             Remove-Item -LiteralPath $file.FullName -Force

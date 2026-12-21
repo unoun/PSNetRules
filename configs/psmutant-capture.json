@@ -37,10 +37,10 @@
   ],
   "equivalents": {
     "src/PSNetRules.Capture.psm1:Get-NRSnapshot:$true -> $false": "Baseline records are only read for Enabled, fields, and fieldsHash; their class and template key are never exposed, so the InSystemDefaults flag on the baseline conversion is unobservable.",
-    "src/PSNetRules.Capture.psm1:206:0 -> (-1)": "Template key includes the class, so every member of a template group has the same class; first and last member give the same value.",
-    "src/PSNetRules.Capture.psm1:173:8 -> 7": "Depth 7 and 8 emit identical JSON for policy records nested at most 7 deep by construction.",
-    "src/PSNetRules.Capture.psm1:173:8 -> 9": "Depth 8 and 9 emit identical JSON for policy records nested at most 8 deep by construction.",
-    "src/PSNetRules.Capture.psm1:191:8 -> 7": "Depth 7 and 8 emit identical JSON for snapshots nested at most 7 deep by construction.",
-    "src/PSNetRules.Capture.psm1:191:8 -> 9": "Depth 8 and 9 emit identical JSON for snapshots nested at most 8 deep by construction."
+    "src/PSNetRules.Capture.psm1:195:0 -> (-1)": "Template key includes the class, so every member of a template group has the same class; first and last member give the same value.",
+    "src/PSNetRules.Capture.psm1:162:8 -> 7": "Depth 7 and 8 emit identical JSON for policy records nested at most 7 deep by construction.",
+    "src/PSNetRules.Capture.psm1:162:8 -> 9": "Depth 8 and 9 emit identical JSON for policy records nested at most 8 deep by construction.",
+    "src/PSNetRules.Capture.psm1:180:8 -> 7": "Depth 7 and 8 emit identical JSON for snapshots nested at most 7 deep by construction.",
+    "src/PSNetRules.Capture.psm1:180:8 -> 9": "Depth 8 and 9 emit identical JSON for snapshots nested at most 8 deep by construction."
   }
 }

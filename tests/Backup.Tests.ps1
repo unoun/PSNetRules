@@ -122,19 +122,25 @@ Describe 'Invoke-NRBackupRetention' {
         Set-Content -LiteralPath $old -Value '{}'
         Set-Content -LiteralPath $renamed -Value '{}'
         (Get-Item -LiteralPath $old).LastWriteTime = $script:now.AddDays(-300).DateTime
+        $settings = [pscustomobject]@{ BackupRetentionDays = 90
+            BackupMaxCount = 0; BackupMinKeep = 0
+        }
         $reported = @(Invoke-NRBackupRetention -BackupDir $dir -Now $script:now `
-                -RetentionDays 90 -MinKeep 0 -WhatIf)
+                -Settings $settings -WhatIf)
         $reported | Should-BeCollection @('backup-20250101-120000.json')
         Test-Path -LiteralPath $old | Should-BeTrue
         $reported = @(Invoke-NRBackupRetention -BackupDir $dir -Now $script:now `
-                -RetentionDays 90 -MinKeep 0)
+                -Settings $settings)
         $reported.Count | Should-Be 1
         Test-Path -LiteralPath $old | Should-BeFalse
         Test-Path -LiteralPath $renamed | Should-BeTrue
     }
     It 'does nothing when the directory is absent' {
+        $settings = [pscustomobject]@{ BackupRetentionDays = 90
+            BackupMaxCount = 0; BackupMinKeep = 0
+        }
         @(Invoke-NRBackupRetention -BackupDir (Join-Path $TestDrive 'absent') `
-                -Now $script:now -ErrorAction Stop).Count | Should-Be 0
+                -Settings $settings -ErrorAction Stop).Count | Should-Be 0
     }
 }
 

@@ -421,7 +421,9 @@ Describe 'Get-NRDisposition' {
     It 'lets a class definition redefine the class' {
         $policy = New-Set -Classes @(@{ id = 'mine'; class = 'mine-class'
                 disposition = 'ignore'; match = @{}; baseline = $null
-                anomalies = @()
+                anomalies = @(); identity = @{ target = 'name' }
+                garbage = @{ deletion = 'candidate'; checks = @() }
+                summary = @{ countDelta = $false }
             })
         $result = Get-NRDisposition -Policy $policy -Rule @{ name = 'X' }
         $result.Class | Should-Be 'mine-class'

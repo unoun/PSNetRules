@@ -3,10 +3,8 @@
 Set-StrictMode -Version Latest
 $script:NRVersionSegmentPattern = '^\d+(\.\d+){2,}$'
 $script:NRWindowsAppsPattern = '^(?<prefix>.*\\WindowsApps\\)[^\\]+_(?:\d+(?:\.\d+){2,})_[^\\]+(?<rest>\\.*)$'
-$script:NRRemoteKeyword = @{ any = 'Any'; localsubnet = 'LocalSubnet'
-    dns = 'DNS'; dhcp = 'DHCP'; wins = 'WINS'
-    defaultgateway = 'DefaultGateway'; playtodevice = 'PlayToDevice'
-}
+$script:NRRemoteKeyword = @('Any', 'LocalSubnet', 'DNS', 'DHCP', 'WINS',
+    'DefaultGateway', 'PlayToDevice')
 function ConvertTo-NRProgramTemplate {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Program)
     $expanded = [Environment]::ExpandEnvironmentVariables($Program)
@@ -39,10 +37,11 @@ function Get-NRTemplateKey {
     # RemoteAddress enters identity as a range category: keywords keep
     # their name, concrete addresses collapse to 'specific'.
     $remoteKind = (@(([string]$Rule['remoteAddress']) -split ',' |
-                ForEach-Object { $token = $_.Trim().ToLowerInvariant()
-                    if ($script:NRRemoteKeyword.ContainsKey($token)) {
-                        $script:NRRemoteKeyword[$token]
-                    } else { 'specific' } }) | Select-Object -Unique) -join ','
+                ForEach-Object { $token = $_.Trim()
+                    # -eq is case-insensitive; the list holds canonical casing.
+                    $keyword = @($script:NRRemoteKeyword | Where-Object { $_ -eq $token })
+                    if ($keyword) { $keyword[0] } else { 'specific' } }) |
+                Select-Object -Unique) -join ','
     @($Rule['class'], $Rule['direction'], $Rule['action'],
         $Rule['protocol'], $Rule['localPort'], $remoteKind,
         (@($Rule['profile']) -join ','), $Rule['ownerKind'], $target) -join '|'

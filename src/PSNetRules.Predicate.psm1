@@ -16,19 +16,25 @@ foreach ($field in 'direction', 'action', 'class', 'protocol', 'profile',
 }
 $script:NRRegexTimeout = [System.TimeSpan]::FromMilliseconds(100)
 function Test-NRPredicateSpec {
-    # Validation error strings; empty means valid.
-    [CmdletBinding()] param([Parameter(Mandatory)] [System.Collections.IDictionary] $Match)
+    # Validation error strings; empty means valid. Forbidden fields are
+    # known predicates the caller does not allow in this context.
+    [CmdletBinding()] param([Parameter(Mandatory)] [System.Collections.IDictionary] $Match,
+        [AllowEmptyCollection()] [array] $ForbiddenField = @())
     foreach ($field in $Match.Keys) {
         $value = $Match[$field]
         if ($field -eq 'not') {
             # 'not' holds when the nested match does not.
             if ($value -isnot [System.Collections.IDictionary]) {
                 "'not' needs a nested match object"
-            } else { Test-NRPredicateSpec -Match $value }
+            } else { Test-NRPredicateSpec -Match $value -ForbiddenField $ForbiddenField }
             continue
         }
-        if (-not $script:NRPredicateFields.Contains($field)) {
-            "unknown predicate field '$field'"; continue
+        if ($field -in $ForbiddenField -or
+            -not $script:NRPredicateFields.Contains($field)) {
+            @{ $true   = "'$field' cannot be used in a policy match"
+                $false = "unknown predicate field '$field'"
+            }[$field -in $ForbiddenField]
+            continue
         }
         if ($script:NRPredicateFields[$field].Kind -ne 'regex') { continue }
         try {
@@ -47,21 +53,17 @@ function Get-NRConditionResult {
         [Parameter(Mandatory)] [System.Collections.IDictionary] $Match
     )
     foreach ($field in $Match.Keys) {
-        if ($field -eq 'not') {
-            $nested = Test-NRPredicate -Rule $Rule -Match $Match[$field]
-            [pscustomobject]@{ Field = 'not'; Expected = $Match[$field]
-                Actual = $nested; Matched = -not $nested
-            }
-            continue
-        }
-        $spec = $script:NRPredicateFields[$field]
-        $actual = $Rule[$spec.RuleKey]
         $expected = $Match[$field]
-        [pscustomobject]@{
-            Field    = $field
-            Expected = $expected
-            Actual   = $actual
-            Matched  = Test-NRCondition -Kind $spec.Kind -Actual $actual -Expected $expected
+        if ($field -eq 'not') {
+            $actual = Test-NRPredicate -Rule $Rule -Match $expected
+            $matched = -not $actual
+        } else {
+            $spec = $script:NRPredicateFields[$field]
+            $actual = $Rule[$spec.RuleKey]
+            $matched = Test-NRCondition -Kind $spec.Kind -Actual $actual -Expected $expected
+        }
+        [pscustomobject]@{ Field = $field; Expected = $expected
+            Actual = $actual; Matched = $matched
         }
     }
 }

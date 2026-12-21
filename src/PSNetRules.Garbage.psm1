@@ -4,10 +4,11 @@ Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Predicate.psm1') -DisableName
 $script:NRVersionInPath = '\\(?<version>\d+(?:\.\d+){2,})\\'
 $script:NRResourceVersion = '^@\{[^_]+_(?<version>\d+(?:\.\d+){2,})_'
 $script:NRExactExcludedFields = @('Name', 'DisplayName', 'Description')
-function Get-NRGarbageDetail {
+function Get-NRGarbageItem {
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
+        [Parameter(Mandatory)] [string] $Signal, [Parameter(Mandatory)] [string] $Confidence,
+        [Parameter(Mandatory)] [string] $Reason)
     # Judging context for a candidate whose Name is a GUID.
-    [CmdletBinding()] [OutputType([string])]
-    param([Parameter(Mandatory)] [hashtable] $Rule)
     $parts = [System.Collections.Generic.List[string]]::new()
     if ($Rule.displayName -and $Rule.displayName -ne $Rule.name) {
         $parts.Add([string]$Rule.displayName)
@@ -21,19 +22,13 @@ function Get-NRGarbageDetail {
     if ($Rule.program -and $Rule.program -ne 'Any') {
         $parts.Add([string]$Rule.program)
     } elseif ($package) { $parts.Add("package $package") }
-    $parts -join '; '
-}
-function Get-NRGarbageItem {
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [string] $Signal, [Parameter(Mandatory)] [string] $Confidence,
-        [Parameter(Mandatory)] [string] $Reason)
     [pscustomobject]@{
         Name       = $Rule.name
         Class      = $Rule.class
         Signal     = $Signal
         Confidence = $Confidence
         Reason     = $Reason
-        Detail     = Get-NRGarbageDetail -Rule $Rule
+        Detail     = $parts -join '; '
         Command    = if ($Rule.garbage['deletion'] -eq 'reportOnly') { '' } else { "Remove-NetFirewallRule -Name '$($Rule.name -replace "'", "''")'" }
     }
 }
@@ -181,34 +176,30 @@ function Get-NRPackageGarbage {
         }
     }
 }
-function Get-NRCheckSignal {
-    # Existence/deviation primitives; which run is garbage-check data.
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [hashtable] $Check)
-    @(
-        @('programExists', 'program-missing', 'high', { $Rule.program -match '^[A-Za-z]:\\' -and
-                -not (& $Check.ProgramExists $Rule.program) },
-            { "Program '$($Rule.program)' does not exist" }),
-        @('ownerExists', 'owner-missing', 'high', { $Rule.ownerKind -eq 'user' -and
-                -not (& $Check.OwnerExists $Rule.owner) },
-            { "Owner SID '$($Rule.owner)' does not exist" }),
-        @('interfaceExists', 'interface-missing', 'medium', { $Check.InterfaceAlias.Count -gt 0 -and
-                -not @($Rule.interfaceAlias -split ',' | ForEach-Object { $_.Trim() } |
-                        Where-Object { $_ -eq 'Any' -or $_ -in $Check.InterfaceAlias }) },
-            { "Interface '$($Rule.interfaceAlias)' does not exist" }),
-        @('hnsNetworkExists', 'hns-network-missing', 'medium', { $Check.HnsNetwork.Count -gt 0 -and
-                $Rule.name -match '\{(?<guid>[0-9A-Fa-f-]{36})\}' -and
-                $Matches.guid -notin $Check.HnsNetwork },
-            { "HNS network $([regex]::Match($Rule.name, '[0-9A-Fa-f-]{36}').Value) does not exist" }),
-        @('deviation', 'baseline-deviation', 'low',
-            { $Rule.deviation -and $Rule.deviation.EnabledDiffers },
-            { 'Enabled differs from SystemDefaults baseline' }),
-        @('serviceExists', 'service-missing', 'low', { $Check.Service.Count -gt 0 -and
-                $Rule['service'] -and $Rule['service'] -ne 'Any' -and
-                $Rule['service'] -notin $Check.Service },
-            { "Service '$($Rule['service'])' does not exist" })
-    )
-}
+# Existence/deviation primitives; which run is garbage-check data.
+$script:NRCheckSignal = @(
+    @('programExists', 'program-missing', 'high', { param($Rule, $Check) $Rule.program -match '^[A-Za-z]:\\' -and
+            -not (& $Check.ProgramExists $Rule.program) },
+        { param($Rule) "Program '$($Rule.program)' does not exist" }),
+    @('ownerExists', 'owner-missing', 'high', { param($Rule, $Check) $Rule.ownerKind -eq 'user' -and
+            -not (& $Check.OwnerExists $Rule.owner) },
+        { param($Rule) "Owner SID '$($Rule.owner)' does not exist" }),
+    @('interfaceExists', 'interface-missing', 'medium', { param($Rule, $Check) $Check.InterfaceAlias.Count -gt 0 -and
+            -not @($Rule.interfaceAlias -split ',' | ForEach-Object { $_.Trim() } |
+                    Where-Object { $_ -eq 'Any' -or $_ -in $Check.InterfaceAlias }) },
+        { param($Rule) "Interface '$($Rule.interfaceAlias)' does not exist" }),
+    @('hnsNetworkExists', 'hns-network-missing', 'medium', { param($Rule, $Check) $Check.HnsNetwork.Count -gt 0 -and
+            $Rule.name -match '\{(?<guid>[0-9A-Fa-f-]{36})\}' -and
+            $Matches.guid -notin $Check.HnsNetwork },
+        { param($Rule) "HNS network $([regex]::Match($Rule.name, '[0-9A-Fa-f-]{36}').Value) does not exist" }),
+    @('deviation', 'baseline-deviation', 'low',
+        { param($Rule, $Check) $Rule.deviation -and $Rule.deviation.EnabledDiffers },
+        { 'Enabled differs from SystemDefaults baseline' }),
+    @('serviceExists', 'service-missing', 'low', { param($Rule, $Check) $Check.Service.Count -gt 0 -and
+            $Rule['service'] -and $Rule['service'] -ne 'Any' -and
+            $Rule['service'] -notin $Check.Service },
+        { param($Rule) "Service '$($Rule['service'])' does not exist" })
+)
 function Get-NRGarbage {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
@@ -230,12 +221,9 @@ function Get-NRGarbage {
         [AllowEmptyCollection()] [array] $AcceptedKey = @()
     )
     # Snapshot inventories unless overridden; empty means unknown.
-    foreach ($pair in @(@('InterfaceAlias', 'interfaces'),
-            @('Service', 'services'), @('HnsNetwork', 'hnsNetworks'))) {
-        if ((Get-Variable $pair[0]).Value.Count -eq 0) {
-            Set-Variable $pair[0] @($Snapshot[$pair[1]])
-        }
-    }
+    if ($InterfaceAlias.Count -eq 0) { $InterfaceAlias = @($Snapshot['interfaces']) }
+    if ($Service.Count -eq 0) { $Service = @($Snapshot['services']) }
+    if ($HnsNetwork.Count -eq 0) { $HnsNetwork = @($Snapshot['hnsNetworks']) }
     $rules = @($Snapshot['rules'])
     $check = @{ ProgramExists = $ProgramExists; OwnerExists = $OwnerExists
         InterfaceAlias = $InterfaceAlias; HnsNetwork = $HnsNetwork
@@ -246,9 +234,9 @@ function Get-NRGarbage {
         Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages) -AcceptedKey $AcceptedKey `
             -Mapping @($Snapshot['appContainerMappings'])
         foreach ($rule in $rules) {
-            foreach ($signal in (Get-NRCheckSignal -Rule $rule -Check $check)) {
-                if ($signal[0] -in @($rule.garbage['checks']) -and (& $signal[3])) {
-                    Get-NRGarbageItem -Rule $rule -Signal $signal[1] -Confidence $signal[2] -Reason (& $signal[4])
+            foreach ($signal in $script:NRCheckSignal) {
+                if ($signal[0] -in @($rule.garbage['checks']) -and (& $signal[3] $rule $check)) {
+                    Get-NRGarbageItem -Rule $rule -Signal $signal[1] -Confidence $signal[2] -Reason (& $signal[4] $rule)
                 }
             }
         }
@@ -268,19 +256,18 @@ function Format-NRGarbage {
     )
     if ($Commands) {
         # Emit each command once, aggregating its signals/reasons.
-        $lines = [System.Collections.Generic.List[string]]::new()
-        foreach ($group in $Item | Where-Object { $_.Command } |
-                Group-Object Command) {
-            $same = @($group.Group); $entry = $same[0]
-            if ($entry.PSObject.Properties['Signal']) {
-                $confidence = @($same.Confidence | Select-Object -Unique) -join '/'
-                $signal = @($same.Signal | Select-Object -Unique) -join ', '
-                $reason = @($same.Reason | Select-Object -Unique) -join "`n"
-                $lines.Add("# [$confidence] $signal; $($entry.Detail)")
-                $lines.Add('#   ' + ($reason -replace "`n", "`n#   "))
-            }
-            $lines.Add($group.Name)
-        }
+        $lines = @(foreach ($group in $Item | Where-Object { $_.Command } |
+                    Group-Object Command) {
+                $same = @($group.Group); $entry = $same[0]
+                if ($entry.PSObject.Properties['Signal']) {
+                    $confidence = @($same.Confidence | Select-Object -Unique) -join '/'
+                    $signal = @($same.Signal | Select-Object -Unique) -join ', '
+                    $reason = @($same.Reason | Select-Object -Unique) -join "`n"
+                    "# [$confidence] $signal; $($entry.Detail)"
+                    '#   ' + ($reason -replace "`n", "`n#   ")
+                }
+                $group.Name
+            })
         $lines -join "`n"
         return
     }

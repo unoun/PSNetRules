@@ -39,6 +39,6 @@
     "src/PSNetRules.Backup.psm1:Export-NRBackup:8 -> 7": "Depth 7 and 8 emit identical JSON for backup records nested at most 7 deep by construction.",
     "src/PSNetRules.Backup.psm1:Export-NRBackup:8 -> 9": "Depth 8 and 9 emit identical JSON for backup records nested at most 8 deep by construction.",
     "src/PSNetRules.Backup.psm1:Invoke-NRBackupRetention:$PSCmdlet.ShouldProcess($file.FullName, 'Remove expired backup') -> $true": "Remove-Item honors $WhatIfPreference itself, so forcing the guard to $true still deletes nothing under -WhatIf.",
-    "src/PSNetRules.Backup.psm1:55:0 -> (-1)": "MinKeep is validated non-negative, so index -1 always satisfies index -lt MinKeep or, when MinKeep is 0, -1 -lt 0 also continues; the extra iteration never emits."
+    "src/PSNetRules.Backup.psm1:54:0 -> (-1)": "MinKeep is validated non-negative, so index -1 always satisfies index -lt MinKeep or, when MinKeep is 0, -1 -lt 0 also continues; the extra iteration never emits."
   }
 }

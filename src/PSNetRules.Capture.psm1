@@ -19,19 +19,14 @@ function Get-NRHash {
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
     [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 }
-function Get-NRGroupPackageName {
-    # Package name in a Group resource reference, for every rule.
-    [CmdletBinding()] [OutputType([string])]
-    param([Parameter(Mandatory)] [hashtable] $Raw)
-    if ($Raw.group -match $script:NRResourceRefPattern) { $Matches.full } else { '' }
-}
 function ConvertTo-NRRuleRecord {
     [CmdletBinding()] [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)] [hashtable] $Raw,
         [Parameter(Mandatory)] [bool] $InSystemDefaults
     )
-    $groupPackageName = Get-NRGroupPackageName -Raw $Raw
+    # Package name in a Group resource reference, for every rule.
+    $groupPackageName = if ($Raw.group -match $script:NRResourceRefPattern) { $Matches.full } else { '' }
     $record = @{ inSystemDefaults = $InSystemDefaults
         hasPackage                = [bool]$Raw.package
         hasPackageFamilyName      = [bool]$Raw.packageFamilyName
@@ -60,14 +55,9 @@ function Get-NRDeviation {
         [AllowNull()] [hashtable] $Baseline,
         [Parameter(Mandatory)] [bool] $Full
     )
-    if (-not $Baseline) {
-        # No baseline rule is itself a deviation (BaselineEnabled null).
-        return [pscustomobject]@{ EnabledDiffers = $false
-            BaselineEnabled = $null; ChangedFields = @()
-        }
-    }
+    # No baseline rule is itself a deviation (BaselineEnabled null).
     $changedFields = @()
-    if ($Full) {
+    if ($Baseline -and $Full) {
         $changedFields = @(
             foreach ($key in $Rule.fields.Keys) {
                 if ($key -in $script:NRStoreMetadataField) { continue }
@@ -76,8 +66,8 @@ function Get-NRDeviation {
         )
     }
     [pscustomobject]@{
-        EnabledDiffers  = $Rule.enabled -ne $Baseline.enabled
-        BaselineEnabled = $Baseline.enabled
+        EnabledDiffers  = [bool]($Baseline -and $Rule.enabled -ne $Baseline.enabled)
+        BaselineEnabled = if ($Baseline) { $Baseline.enabled }
         ChangedFields   = $changedFields
     }
 }
@@ -92,19 +82,20 @@ function Test-NRFullCheckDue {
         [bool] $UndeclaredEnabledDeviation = $false,
         [int] $IntervalDays = 30
     )
-    $reasons = [System.Collections.Generic.List[string]]::new()
-    if ($Manual) { $reasons.Add('manual') }
-    if ($UndeclaredEnabledDeviation) { $reasons.Add('undeclared-enabled-deviation') }
-    if (-not $Summary -or -not $Summary.LastFullCheck) {
-        $reasons.Add('no-previous-full-check')
-    } else {
-        $last = [DateTimeOffset]::Parse([string]$Summary.LastFullCheck)
-        if (($Now - $last).TotalDays -ge $IntervalDays) { $reasons.Add('interval-elapsed') }
-        if ($Summary.LastOsBuild -ne $OsBuild) { $reasons.Add('os-build-changed') }
-        if ($Summary.LastPolicyHash -ne $PolicyHash) { $reasons.Add('policy-changed') }
-        if ($Summary.LastDeclarationHash -ne $DeclarationHash) { $reasons.Add('declarations-changed') }
-    }
-    [pscustomobject]@{ Due = $reasons.Count -gt 0; Reasons = $reasons.ToArray() }
+    $reasons = @(
+        if ($Manual) { 'manual' }
+        if ($UndeclaredEnabledDeviation) { 'undeclared-enabled-deviation' }
+        if (-not $Summary -or -not $Summary.LastFullCheck) {
+            'no-previous-full-check'
+        } else {
+            $last = [DateTimeOffset]::Parse([string]$Summary.LastFullCheck)
+            if (($Now - $last).TotalDays -ge $IntervalDays) { 'interval-elapsed' }
+            if ($Summary.LastOsBuild -ne $OsBuild) { 'os-build-changed' }
+            if ($Summary.LastPolicyHash -ne $PolicyHash) { 'policy-changed' }
+            if ($Summary.LastDeclarationHash -ne $DeclarationHash) { 'declarations-changed' }
+        }
+    )
+    [pscustomobject]@{ Due = $reasons.Count -gt 0; Reasons = $reasons }
 }
 function Get-NRSnapshot {
     [CmdletBinding()] [OutputType([hashtable])]
@@ -117,21 +108,19 @@ function Get-NRSnapshot {
     foreach ($raw in @($Inventory['systemDefaults'])) {
         $baselineByName[$raw.name] = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $true
     }
-    $records = foreach ($raw in @($Inventory['rules'])) {
-        $record = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $baselineByName.ContainsKey($raw.name)
-        $disposition = Get-NRDisposition -Rule $record -Policy $Policy
-        foreach ($field in 'class', 'identity', 'garbage', 'summary',
-            'policyId', 'disposition') {
-            $record[$field] = $disposition.($field.Substring(0, 1).ToUpperInvariant() + $field.Substring(1))
-        }
-        $record.templateKey = Get-NRTemplateKey -Rule $record
-        $record.anomalies = @($disposition.Anomalies)
-        $record.deviation = if ($disposition.Disposition -eq 'deviation') {
-            Get-NRDeviation -Rule $record -Baseline $baselineByName[$record.name] -Full $FullCheck
-        }
-        $record
-    }
-    $records = @($records)
+    $records = @(foreach ($raw in @($Inventory['rules'])) {
+            $record = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $baselineByName.ContainsKey($raw.name)
+            $disposition = Get-NRDisposition -Rule $record -Policy $Policy
+            foreach ($field in 'class', 'identity', 'garbage', 'summary',
+                'policyId', 'disposition', 'anomalies') {
+                $record[$field] = $disposition.($field.Substring(0, 1).ToUpperInvariant() + $field.Substring(1))
+            }
+            $record.templateKey = Get-NRTemplateKey -Rule $record
+            $record.deviation = if ($disposition.Disposition -eq 'deviation') {
+                Get-NRDeviation -Rule $record -Baseline $baselineByName[$record.name] -Full $FullCheck
+            }
+            $record
+        })
     $classCounts = [ordered]@{}
     foreach ($group in $records | Group-Object class | Sort-Object Name) {
         $classCounts[$group.Name] = $group.Count
@@ -218,5 +207,5 @@ function Invoke-NRCapture {
         FullCheck = $decision
     }
 }
-Export-ModuleMember -Function Get-NRHash, Get-NRGroupPackageName, ConvertTo-NRRuleRecord,
+Export-ModuleMember -Function Get-NRHash, ConvertTo-NRRuleRecord,
 Get-NRDeviation, Test-NRFullCheckDue, Get-NRSnapshot, Invoke-NRCapture

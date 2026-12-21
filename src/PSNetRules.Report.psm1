@@ -66,30 +66,6 @@ function Get-NRDeviationItem {
         }
     }
 }
-function Get-NRRuleAttentionItem {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $AcceptedKey,
-        [Parameter(Mandatory)] [hashtable] $TemplateFirstSeen,
-        [Parameter(Mandatory)] [string] $CapturedAt
-    )
-    foreach ($anomaly in @($Rule.anomalies)) {
-        Get-NRAttentionItem -Kind 'class-anomaly' -Name $Rule.name -Detail "$($Rule.class) rule has anomalous attribute: $anomaly"
-    }
-    $declared = $Rule.templateKey -in $AcceptedKey
-    $isNew = $TemplateFirstSeen.ContainsKey($Rule.templateKey) -and
-    $TemplateFirstSeen[$Rule.templateKey] -eq $CapturedAt
-    $severity = Get-NRSeverity -Rule $Rule -Disposition $Rule.disposition -Declared $declared -IsNew $isNew
-    if ($severity -eq 'attention') {
-        $kind = if ($isNew) { 'new-inbound-allow' } else { 'any-program-port' }
-        $declaration = [ordered]@{
-            kind = 'accepted'; templateKey = $Rule.templateKey
-        }
-        Get-NRAttentionItem -Kind $kind -Name $Rule.name `
-            -Detail "$($Rule.class) $($Rule.direction) $($Rule.protocol) port $($Rule.localPort) program $($Rule.program)" `
-            -Snippet ($declaration | ConvertTo-Json -Compress) -Declaration ([pscustomobject]$declaration) -Command "Disable-NetFirewallRule -Name '$($Rule.name)'"
-    }
-}
 function Get-NRRuleItem {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
@@ -98,7 +74,22 @@ function Get-NRRuleItem {
         [Parameter(Mandatory)] [string] $CapturedAt
     )
     foreach ($rule in $Rules) {
-        Get-NRRuleAttentionItem -Rule $rule -AcceptedKey $AcceptedKey -TemplateFirstSeen $TemplateFirstSeen -CapturedAt $CapturedAt
+        foreach ($anomaly in @($rule.anomalies)) {
+            Get-NRAttentionItem -Kind 'class-anomaly' -Name $rule.name -Detail "$($rule.class) rule has anomalous attribute: $anomaly"
+        }
+        $declared = $rule.templateKey -in $AcceptedKey
+        $isNew = $TemplateFirstSeen.ContainsKey($rule.templateKey) -and
+        $TemplateFirstSeen[$rule.templateKey] -eq $CapturedAt
+        $severity = Get-NRSeverity -Rule $rule -Disposition $rule.disposition -Declared $declared -IsNew $isNew
+        if ($severity -eq 'attention') {
+            $kind = if ($isNew) { 'new-inbound-allow' } else { 'any-program-port' }
+            $declaration = [ordered]@{
+                kind = 'accepted'; templateKey = $rule.templateKey
+            }
+            Get-NRAttentionItem -Kind $kind -Name $rule.name `
+                -Detail "$($rule.class) $($rule.direction) $($rule.protocol) port $($rule.localPort) program $($rule.program)" `
+                -Snippet ($declaration | ConvertTo-Json -Compress) -Declaration ([pscustomobject]$declaration) -Command "Disable-NetFirewallRule -Name '$($rule.name)'"
+        }
     }
     foreach ($group in $Rules | Group-Object templateKey) {
         if ($group.Count -gt 1) {
@@ -192,15 +183,11 @@ function Get-NRReport {
     $previousExternal = $Snapshot['previousExternalKeys']
     $externalCounts = [ordered]@{}
     foreach ($group in $external | Group-Object source) { $externalCounts[$group.Name] = $group.Count }
-    $declaredSet = @(
-        $sectionByKind = [ordered]@{ profile = 'profiles'; nrpt = 'nrpt'; dynamicKeyword = 'dynamicKeywords' }
-        foreach ($kind in $sectionByKind.Keys) {
-            $actual = @($Snapshot[$sectionByKind[$kind]])
-            Get-NRDeclaredSetItem -Kind $kind -Actual $actual -Declared @(Get-NRDeclarationSection -Declaration $Declaration -Kind $kind)
-        }
-    )
+    $sectionByKind = [ordered]@{ profile = 'profiles'; nrpt = 'nrpt'; dynamicKeyword = 'dynamicKeywords' }
     $attention = @(
-        $declaredSet
+        foreach ($kind in $sectionByKind.Keys) {
+            Get-NRDeclaredSetItem -Kind $kind -Actual @($Snapshot[$sectionByKind[$kind]]) -Declared @(Get-NRDeclarationSection -Declaration $Declaration -Kind $kind)
+        }
         Get-NRDeviationItem -Rules @($Snapshot['rules']) -Deviation @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation)
         Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey (Get-NRAcceptedKey -Declaration $Declaration) -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
         Get-NRExternalAttentionItem -External $external -PreviousKey $previousExternal

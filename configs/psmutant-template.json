@@ -34,5 +34,8 @@
     "StringOperatorRemoval",
     "NumberBoundary",
     "ArithmeticOperator"
-  ]
+  ],
+  "equivalents": {
+    "src/PSNetRules.Template.psm1:43:0 -> (-1)": "The remote-address keyword list has distinct values under case-insensitive comparison, so at most one keyword matches a token and its first and last elements are the same."
+  }
 }

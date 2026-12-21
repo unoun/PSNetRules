@@ -36,8 +36,8 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Provider.psm1:Get-NRInventory:0 -> (-1)": "PowerShell hashtable keys are case-insensitive, so storing under the command-table key (Interfaces) and the inventory key (interfaces) is the same entry.",
-    "src/PSNetRules.Provider.psm1:Get-NRInventory:0 -> 1": "PowerShell hashtable keys are case-insensitive, so storing under the command-table key (Interfaces) and the inventory key (interfaces) is the same entry.",
-    "src/PSNetRules.Provider.psm1:Get-NRInventory:1 -> 0": "PowerShell hashtable keys are case-insensitive, so looking the command up by the inventory key (interfaces) finds the command-table entry (Interfaces)."
+    "src/PSNetRules.Provider.psm1:Get-NRInventory:0 -> 1": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so storing under the command-table key is the same entry as the inventory key.",
+    "src/PSNetRules.Provider.psm1:172:1 -> 0": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so looking the command up by the inventory key finds the command-table entry.",
+    "src/PSNetRules.Provider.psm1:173:1 -> 0": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so looking the command up by the inventory key finds the command-table entry."
   }
 }

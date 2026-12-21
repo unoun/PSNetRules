@@ -32,22 +32,23 @@ BeforeAll {
     $script:policies = Merge-NRPolicy -UserPolicy @{ classDefinitions = @(); dispositionOverrides = @() } -DefaultPolicy (Get-NRDefaultPolicy)
 }
 
-Describe 'Get-NRHash and Get-NRGroupPackageName' {
+Describe 'Get-NRHash and group package name derivation' {
     It 'hashes deterministically' {
         Get-NRHash -Text 'abc' | Should-Be (Get-NRHash -Text 'abc')
         Get-NRHash -Text 'abc' | Should-NotBe (Get-NRHash -Text 'abd')
         (Get-NRHash -Text '').Length | Should-Be 64
     }
     It 'derives the package name from the resource group for any rule' {
-        Get-NRGroupPackageName -Raw (New-RawRule @{
+        (ConvertTo-NRRuleRecord -InSystemDefaults $false -Raw (New-RawRule @{
                 name  = '{11111111-1111-1111-1111-111111111111}'
                 group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
-            }) | Should-Be 'Contoso.App'
-        Get-NRGroupPackageName -Raw (New-RawRule @{
+            })).groupPackageName | Should-Be 'Contoso.App'
+        (ConvertTo-NRRuleRecord -InSystemDefaults $false -Raw (New-RawRule @{
                 name  = 'Contoso.App_abc-Out-Allow-AllCapabilities'
                 group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
-            }) | Should-Be 'Contoso.App'
-        Get-NRGroupPackageName -Raw (New-RawRule) | Should-Be ''
+            })).groupPackageName | Should-Be 'Contoso.App'
+        (ConvertTo-NRRuleRecord -Raw (New-RawRule) -InSystemDefaults $true).groupPackageName |
+            Should-Be ''
     }
     It 'records both package names without classifying at capture' {
         # Name prefix may carry the owner SID; PackageFamilyName is the

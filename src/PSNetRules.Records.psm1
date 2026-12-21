@@ -52,29 +52,16 @@ function Merge-NRTemplateRecord {
     )
     $firstSeen = $Template['firstSeen'] ?? $Timestamp
     $lastSeen = $Template['lastSeen'] ?? $Timestamp
-    if (-not $Templates.ContainsKey($Template.key)) {
+    if ($Templates.ContainsKey($Template.key)) {
+        $entry = $Templates[$Template.key]
+        $entry.LastSeen = $lastSeen; $entry.Count = $Template.count
+        $entry.Class = $Template.class
+    } else {
         $Templates[$Template.key] = [pscustomobject]@{
             Key = $Template.key; Class = $Template.class
             FirstSeen = $firstSeen; LastSeen = $lastSeen; Count = $Template.count
         }
     }
-    $Templates[$Template.key].LastSeen = $lastSeen
-    $Templates[$Template.key].Count = $Template.count
-    $Templates[$Template.key].Class = $Template.class
-}
-function Update-NRLastValue {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [System.Collections.IDictionary] $Last,
-        [Parameter(Mandatory)] [hashtable] $Item
-    )
-    # A null field records nothing: the previous value stands. That keeps
-    # a summary with no external keys yet ($null) from erasing them.
-    foreach ($field in $script:NRRecordField.Keys) {
-        if ($Item.Contains($field) -and $null -ne $Item[$field]) {
-            $Last[$script:NRRecordField[$field]] = $Item[$field]
-        }
-    }
-    if ($Item['fullCheck']) { $Last.LastFullCheck = $Item.timestamp }
 }
 function Get-NRRecordSummary {
     [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
@@ -82,7 +69,14 @@ function Get-NRRecordSummary {
     $result = [ordered]@{ Templates = $templates }
     foreach ($name in $script:NRRecordField.Values) { $result[$name] = $null }
     foreach ($item in $Record) {
-        Update-NRLastValue -Last $result -Item $item
+        # A null field records nothing: the previous value stands. That
+        # keeps a summary with no external keys yet ($null) from erasing them.
+        foreach ($field in $script:NRRecordField.Keys) {
+            if ($item.Contains($field) -and $null -ne $item[$field]) {
+                $result[$script:NRRecordField[$field]] = $item[$field]
+            }
+        }
+        if ($item['fullCheck']) { $result.LastFullCheck = $item.timestamp }
         foreach ($template in @($item.templates)) {
             Merge-NRTemplateRecord -Templates $templates -Template $template -Timestamp $item.timestamp
         }

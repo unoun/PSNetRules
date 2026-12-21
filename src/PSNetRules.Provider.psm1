@@ -138,15 +138,18 @@ function Get-NRExternalRule {
         $external
     }
 }
-function Invoke-NROptionalCommand {
-    # Optional command-table entries: absent means unknown (empty list).
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Command,
-        [Parameter(Mandatory)] [string] $Key,
-        [Parameter(Mandatory)] [scriptblock] $Transform)
-    if ($Command.ContainsKey($Key)) {
-        & $Command.$Key | ForEach-Object $Transform
-    }
-}
+# Inventory sections: name, command-table key, required, transform.
+# Optional entries absent from the command table mean unknown (empty).
+$script:NRInventorySection = @(
+    @('profiles', 'Profiles', $true, { ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ }),
+    @('nrpt', 'Nrpt', $true, { ConvertTo-NRDeclaredSetEntry -Kind nrpt -Source $_ }),
+    @('dynamicKeywords', 'DynamicKeywords', $true, { ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source $_ }),
+    @('activeProfiles', 'ActiveProfiles', $false, { ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ }),
+    @('interfaces', 'Interfaces', $false, { [string]$_ }),
+    @('services', 'Services', $false, { [string]$_ }),
+    @('hnsNetworks', 'HnsNetworks', $false, { [string]$_ }),
+    @('appContainerMappings', 'AppContainerMappings', $false, { @{ moniker = [string]$_.Moniker; displayName = [string]$_.DisplayName } })
+)
 function Get-NRInventory {
     [CmdletBinding()] [OutputType([hashtable])]
     param(
@@ -165,21 +168,11 @@ function Get-NRInventory {
                     version  = [string]$_.Version
                 } })
     }
-    foreach ($pair in @(@('profiles', 'Profiles', 'profile'),
-            @('nrpt', 'Nrpt', 'nrpt'),
-            @('dynamicKeywords', 'DynamicKeywords', 'dynamicKeyword'))) {
-        $section, $commandKey, $kind = $pair
-        $inventory[$section] = @(& $Command.$commandKey | ForEach-Object {
-                ConvertTo-NRDeclaredSetEntry -Kind $kind -Source $_ })
+    foreach ($section in $script:NRInventorySection) {
+        $inventory[$section[0]] = @(if ($section[2] -or $Command.ContainsKey($section[1])) {
+                & ($Command[$section[1]]) | ForEach-Object $section[3]
+            })
     }
-    $inventory['activeProfiles'] = @(Invoke-NROptionalCommand $Command ActiveProfiles {
-            ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ })
-    foreach ($pair in @(@('interfaces', 'Interfaces'), @('services', 'Services'),
-            @('hnsNetworks', 'HnsNetworks'))) {
-        $inventory[$pair[0]] = @(Invoke-NROptionalCommand $Command $pair[1] { [string]$_ })
-    }
-    $inventory['appContainerMappings'] = @(Invoke-NROptionalCommand $Command AppContainerMappings {
-            @{ moniker = [string]$_.Moniker; displayName = [string]$_.DisplayName } })
     $inventory
 }
 Export-ModuleMember -Function ConvertTo-NRRawRule, Get-NRDefaultCommandTable, Get-NRInventory

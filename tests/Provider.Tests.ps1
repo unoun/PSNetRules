@@ -95,6 +95,17 @@ Describe 'Get-NRInventory' {
         $inventory.dynamicKeywords[0].keyword | Should-Be 'kw'
         $inventory.packages[0].familyName | Should-Be 'Contoso.App_abc'
     }
+    It 'requires the profile, NRPT, and dynamic keyword enumerations' {
+        foreach ($missing in 'Profiles', 'Nrpt', 'DynamicKeywords') {
+            $command = @{
+                Rules = { param($Store) @() }; Filters = { param($Kind, $Store) @() }
+                Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
+                Packages = { @() }; OsBuild = { '26100' }
+            }
+            $command.Remove($missing)
+            { Get-NRInventory -Command $command } | Should-Throw
+        }
+    }
     It 'exposes a default command table with every enumeration' {
         $table = Get-NRDefaultCommandTable
         foreach ($key in 'Rules', 'Filters', 'Profiles', 'ActiveProfiles', 'Nrpt', 'DynamicKeywords', 'Packages', 'OsBuild', 'AppContainerMappings', 'CurrentUser') {

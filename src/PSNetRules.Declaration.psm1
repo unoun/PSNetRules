@@ -21,6 +21,7 @@ $script:NRDynamicField = [ordered]@{
 $script:NRDeclarationKind = [ordered]@{
     deviation      = @{ section = 'deviations'; property = 'Deviations'
         identity = 'name'; allowed = @('kind', 'policy', 'name', 'enabled')
+        fields = @{ enabled = @('Enabled', 'bool') }
     }
     accepted       = @{ section = 'accepted'; property = 'Accepted'
         identity = 'templateKey'; allowed = @('kind', 'templateKey')
@@ -28,13 +29,17 @@ $script:NRDeclarationKind = [ordered]@{
     profile        = @{ section = 'profiles'; property = 'Profiles'
         identity = 'name'; fields = $script:NRProfileField; prefix = @('kind', 'name')
         entryId = 'name'; sourceId = 'Name'
+        commands = @('Set-NetFirewallProfile -Name {1} {0}')
     }
     nrpt           = @{ section = 'nrpt'; property = 'Nrpt'
         fields = $script:NRNrptField; prefix = @('kind'); entryId = 'id'; sourceId = 'Name'
+        commands = @('Add-DnsClientNrptRule {0}', "Set-DnsClientNrptRule -Name '{1}' {0}")
     }
     dynamicKeyword = @{ section = 'dynamicKeywords'
         property = 'DynamicKeywords'; identity = 'keyword'
         fields = $script:NRDynamicField; prefix = @('kind'); entryId = 'id'; sourceId = 'Id'
+        commands                = @('New-NetFirewallDynamicKeywordAddress {0}',
+            "Set-NetFirewallDynamicKeywordAddress -Id '{1}' {0}")
     }
 }
 function Get-NRAllowedField {
@@ -60,7 +65,7 @@ function ConvertTo-NRDeclaredSetEntry {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [object] $Source)
     $spec = $script:NRDeclarationKind[$Kind]
     $entry = [ordered]@{ $spec['entryId'] = [string]$Source.($spec['sourceId']) }
-    $table = $script:NRDeclarationKind[$Kind]['fields']
+    $table = $spec['fields']
     foreach ($field in $table.Keys) {
         $property = $Source.PSObject.Properties[$table[$field][0]]
         $value = if ($property) { $property.Value }
@@ -80,8 +85,13 @@ function Get-NRDeclarationIdentity {
     ([string]$Entry[$field]).ToLowerInvariant()
 }
 function ConvertTo-NRDeclarationEntry {
-    # Declaration JSON is read as hashtables throughout.
-    [CmdletBinding()] param([AllowNull()] [object] $InputObject)
+    # Declaration JSON is read as hashtables throughout. A section entry
+    # carries no kind of its own; the caller supplies it.
+    [CmdletBinding()] param([AllowNull()] [object] $InputObject,
+        [AllowEmptyString()] [string] $Kind = '')
+    if ($Kind -and $InputObject -is [System.Collections.IDictionary]) {
+        $InputObject['kind'] = $Kind
+    }
     $kind = if ($InputObject -is [System.Collections.IDictionary]) {
         [string]$InputObject['kind']
     }
@@ -94,17 +104,9 @@ function ConvertTo-NRDeclarationEntry {
         $value = $InputObject[$key]
         $entry[$key] = if ($table -and $table.Contains($key)) {
             ConvertTo-NRFieldValue -Value $value -Kind $table[$key][1]
-        } elseif ($key -eq 'enabled') {
-            ConvertTo-NRFieldValue -Value $value -Kind 'bool'
         } else { [string]$value }
     }
     $entry
-}
-function ConvertTo-NRDeclarationSectionEntry {
-    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind,
-        [AllowNull()] [object] $Entry)
-    $Entry['kind'] = $Kind
-    ConvertTo-NRDeclarationEntry $Entry
 }
 function Read-NRDeclarationFile {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
@@ -115,7 +117,7 @@ function Read-NRDeclarationFile {
         $result[$spec['property']] = @(if ($parsed -is [System.Collections.IDictionary] -and
                 $parsed.Contains($spec['section'])) {
                 $parsed[$spec['section']] | ForEach-Object {
-                    ConvertTo-NRDeclarationSectionEntry $kind $_ }
+                    ConvertTo-NRDeclarationEntry $_ -Kind $kind }
             })
     }
     [pscustomobject]$result
@@ -127,7 +129,7 @@ function Get-NRDeclarationSection {
     $script:NRDeclarationKind[$Kind]['property']]
     if (-not $property) { return }
     foreach ($entry in @($property.Value)) {
-        ConvertTo-NRDeclarationSectionEntry $Kind $entry
+        ConvertTo-NRDeclarationEntry $entry -Kind $Kind
     }
 }
 function Get-NRDeclarationEntryError {
@@ -174,9 +176,8 @@ function Get-NRDeclarationDiff {
 }
 function Get-NRDeclarationSnippet {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [object] $Entry)
-    $spec = $script:NRDeclarationKind[$Kind]
     $snippet = [ordered]@{}
-    foreach ($field in @($spec['prefix']) + @($spec['fields'].Keys)) {
+    foreach ($field in Get-NRAllowedField -Kind $Kind) {
         $snippet[$field] = if ($field -eq 'kind') { $Kind } else { $Entry[$field] }
     }
     $snippet
@@ -199,14 +200,8 @@ function Get-NRRealizeCommand {
         } elseif ($value -is [bool]) { "`$$value" } else { "'$value'" }
         "-$($table[$field][0]) $rendered"
     }
-    $template = @{
-        profile        = @('Set-NetFirewallProfile -Name {1} {0}',
-            'Set-NetFirewallProfile -Name {1} {0}')
-        nrpt           = @('Add-DnsClientNrptRule {0}',
-            "Set-DnsClientNrptRule -Name '{1}' {0}")
-        dynamicKeyword = @('New-NetFirewallDynamicKeywordAddress {0}',
-            "Set-NetFirewallDynamicKeywordAddress -Id '{1}' {0}")
-    }[$Kind][[int][bool]$Actual]
+    $commands = $script:NRDeclarationKind[$Kind]['commands']
+    $template = $commands[[Math]::Min([int][bool]$Actual, $commands.Count - 1)]
     $target = if ($Kind -eq 'profile') { $Declared.name }
     elseif ($Actual) { $Actual.id } else { '' }
     $template -f ($parts -join ' '), $target
