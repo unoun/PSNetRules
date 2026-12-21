@@ -47,12 +47,13 @@ function ConvertTo-NRFieldValue {
     [CmdletBinding()] param([AllowNull()] [object] $Value, [Parameter(Mandatory)] [string] $Kind)
     switch ($Kind) {
         'bool' { [bool]($Value -eq $true -or [string]$Value -eq 'True') }
-        'number' { if ($null -eq $Value) { 0 } else { [long]$Value } }
+        'number' { [long]$Value }
         'array' {
-            if ($null -eq $Value) { , @() }
-            else { , @($Value | ForEach-Object { [string]$_ }) }
+            , @(if ($null -ne $Value) {
+                    $Value | ForEach-Object { [string]$_ }
+                })
         }
-        default { if ($null -eq $Value) { '' } else { [string]$Value } }
+        default { [string]$Value }
     }
 }
 function ConvertTo-NRDeclaredSetEntry {
@@ -76,7 +77,6 @@ function Get-NRDeclarationIdentity {
             $_.Trim().ToLowerInvariant() } | Sort-Object) -join ','
         return
     }
-    if (-not $Entry.Contains($field)) { ''; return }
     ([string]$Entry[$field]).ToLowerInvariant()
 }
 function ConvertTo-NRDeclarationEntry {
@@ -91,7 +91,6 @@ function ConvertTo-NRDeclarationEntry {
     $entry = [ordered]@{ kind = $kind }
     $table = $script:NRDeclarationKind[$kind]['fields']
     foreach ($key in $InputObject.Keys) {
-        if ($key -eq 'kind') { continue }
         $value = $InputObject[$key]
         $entry[$key] = if ($table -and $table.Contains($key)) {
             ConvertTo-NRFieldValue -Value $value -Kind $table[$key][1]
@@ -104,34 +103,20 @@ function ConvertTo-NRDeclarationEntry {
 function ConvertTo-NRDeclarationSectionEntry {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind,
         [AllowNull()] [object] $Entry)
-    if ($Entry -is [System.Collections.IDictionary]) { $Entry['kind'] = $Kind }
+    $Entry['kind'] = $Kind
     ConvertTo-NRDeclarationEntry $Entry
-}
-function Get-NRDeclarationFileSection {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [System.Collections.IDictionary] $Parsed,
-        [Parameter(Mandatory)] [string] $Kind)
-    $spec = $script:NRDeclarationKind[$Kind]
-    if ($Parsed.Contains($spec['section'])) {
-        @($Parsed[$spec['section']] | ForEach-Object {
-                ConvertTo-NRDeclarationSectionEntry $Kind $_ })
-    }
 }
 function Read-NRDeclarationFile {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
+    $parsed = Read-NRJsonFile -Path $Path -Optional
     $result = [ordered]@{}
     foreach ($kind in $script:NRDeclarationKind.Keys) {
-        $result[$script:NRDeclarationKind[$kind]['property']] = @()
-    }
-    if (Test-Path -LiteralPath $Path) {
-        $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop |
-            ConvertFrom-Json -AsHashtable
-        if ($parsed -is [System.Collections.IDictionary]) {
-            foreach ($kind in $script:NRDeclarationKind.Keys) {
-                $property = $script:NRDeclarationKind[$kind]['property']
-                $result[$property] = @(Get-NRDeclarationFileSection $parsed $kind)
-            }
-        }
+        $spec = $script:NRDeclarationKind[$kind]
+        $result[$spec['property']] = @(if ($parsed -is [System.Collections.IDictionary] -and
+                $parsed.Contains($spec['section'])) {
+                $parsed[$spec['section']] | ForEach-Object {
+                    ConvertTo-NRDeclarationSectionEntry $kind $_ }
+            })
     }
     [pscustomobject]$result
 }
@@ -175,8 +160,7 @@ function Get-NRDeclarationError {
 }
 function Format-NRFieldValue {
     [CmdletBinding()] [OutputType([string])] param([AllowNull()] [object] $Value)
-    if ($null -eq $Value) { '' }
-    elseif ($Value -is [array]) { @($Value | Sort-Object) -join ',' }
+    if ($Value -is [array]) { @($Value | Sort-Object) -join ',' }
     else { [string]$Value }
 }
 function Get-NRDeclarationDiff {
@@ -184,25 +168,18 @@ function Get-NRDeclarationDiff {
     foreach ($field in $Declared.Keys) {
         if ($field -eq 'kind') { continue }
         $declaredValue = Format-NRFieldValue $Declared[$field]
-        $actualValue = if ($Actual.Contains($field)) { Format-NRFieldValue $Actual[$field] }
+        $actualValue = Format-NRFieldValue $Actual[$field]
         if ($declaredValue -ne $actualValue) { "$field`: declared=$declaredValue actual=$actualValue" }
     }
 }
 function Get-NRDeclarationSnippet {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [object] $Entry)
-    $snippet = [ordered]@{ kind = $Kind }
-    if ($Kind -eq 'profile') { $snippet.name = $Entry.name }
-    $table = $script:NRDeclarationKind[$Kind]['fields']
-    foreach ($field in $table.Keys) { $snippet[$field] = $Entry[$field] }
+    $spec = $script:NRDeclarationKind[$Kind]
+    $snippet = [ordered]@{}
+    foreach ($field in @($spec['prefix']) + @($spec['fields'].Keys)) {
+        $snippet[$field] = if ($field -eq 'kind') { $Kind } else { $Entry[$field] }
+    }
     $snippet
-}
-function Format-NRCommandPart {
-    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Parameter,
-        [AllowNull()] [object] $Value)
-    $rendered = if ($Value -is [array]) {
-        '@(' + ((@($Value) | ForEach-Object { "'$_'" }) -join ', ') + ')'
-    } elseif ($Value -is [bool]) { "`$$Value" } else { "'$Value'" }
-    "-$Parameter $rendered"
 }
 function Get-NRRealizeCommand {
     [CmdletBinding()] [OutputType([string])] param(
@@ -212,13 +189,15 @@ function Get-NRRealizeCommand {
     )
     $table = $script:NRDeclarationKind[$Kind]['fields']
     $parts = foreach ($field in $Declared.Keys) {
-        if ($field -in 'kind', 'name' -or -not $table.Contains($field)) { continue }
         $value = $Declared[$field]
-        if ($Actual -and
-            (Format-NRFieldValue $value) -eq (Format-NRFieldValue $Actual[$field])) {
-            continue
-        }
-        Format-NRCommandPart -Parameter $table[$field][0] -Value $value
+        $unchanged = $Actual -and
+        (Format-NRFieldValue $value) -eq (Format-NRFieldValue $Actual[$field])
+        if ($field -in 'kind', 'name' -or -not $table.Contains($field) -or
+            $unchanged) { continue }
+        $rendered = if ($value -is [array]) {
+            '@(' + ((@($value) | ForEach-Object { "'$_'" }) -join ', ') + ')'
+        } elseif ($value -is [bool]) { "`$$value" } else { "'$value'" }
+        "-$($table[$field][0]) $rendered"
     }
     $template = @{
         profile        = @('Set-NetFirewallProfile -Name {1} {0}',
@@ -232,7 +211,8 @@ function Get-NRRealizeCommand {
     elseif ($Actual) { $Actual.id } else { '' }
     $template -f ($parts -join ' '), $target
 }
-function New-NRDeclaredSetItem {
+function Get-NRAttentionItem {
+    # Attention item shape shared by declared-set and report items.
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind,
         [Parameter(Mandatory)] [string] $Name,
         [Parameter(Mandatory)] [string] $Detail,
@@ -255,7 +235,7 @@ function Get-NRDeclaredSetItem {
     foreach ($entry in $Actual) {
         $identity = Get-NRDeclarationIdentity -Kind $kind -Entry $entry
         if ($actualByIdentity.ContainsKey($identity)) {
-            New-NRDeclaredSetItem -Kind "duplicate-$kind" -Name $identity `
+            Get-NRAttentionItem -Kind "duplicate-$kind" -Name $identity `
                 -Detail "Multiple $kind entries share identity '$identity'"
         }
         $actualByIdentity[$identity] = $entry
@@ -266,7 +246,7 @@ function Get-NRDeclaredSetItem {
         if (-not $declaration) {
             if ($kind -eq 'dynamicKeyword') { continue }
             $snippet = Get-NRDeclarationSnippet -Kind $kind -Entry $entry
-            New-NRDeclaredSetItem -Kind "undeclared-$kind" -Name $identity `
+            Get-NRAttentionItem -Kind "undeclared-$kind" -Name $identity `
                 -Detail "Undeclared $kind '$identity'" `
                 -Snippet ($snippet | ConvertTo-Json -Compress -Depth 4) `
                 -Declaration ([pscustomobject]$snippet)
@@ -274,14 +254,14 @@ function Get-NRDeclaredSetItem {
         }
         $diff = @(Get-NRDeclarationDiff -Declared $declaration -Actual $entry)
         if ($diff.Count -gt 0) {
-            New-NRDeclaredSetItem -Kind "$kind-mismatch" -Name $identity `
+            Get-NRAttentionItem -Kind "$kind-mismatch" -Name $identity `
                 -Detail "$kind '$identity' differs: $($diff -join '; ')" `
                 -Command (Get-NRRealizeCommand -Kind $kind -Declared $declaration -Actual $entry)
         }
     }
     foreach ($identity in $declaredByIdentity.Keys) {
         if (-not $actualByIdentity.ContainsKey($identity)) {
-            New-NRDeclaredSetItem -Kind "declared-$kind-missing" -Name $identity `
+            Get-NRAttentionItem -Kind "declared-$kind-missing" -Name $identity `
                 -Detail "Declared $kind '$identity' does not exist" `
                 -Command (Get-NRRealizeCommand -Kind $kind -Declared $declaredByIdentity[$identity] -Actual $null)
         }
@@ -309,21 +289,17 @@ function Invoke-NRDeclare {
             ConvertFrom-Json -AsHashtable -ErrorAction Stop)
     $incoming = @($source | ForEach-Object { ConvertTo-NRDeclarationEntry -InputObject $_ })
     $current = Read-NRDeclarationFile -Path $Path
-    $sections = [ordered]@{}
-    foreach ($kind in $script:NRDeclarationKind.Keys) {
-        $sections[$script:NRDeclarationKind[$kind]['section']] =
-        [System.Collections.Generic.List[object]]::new([object[]]@(
-                Get-NRDeclarationSection -Declaration $current -Kind $kind))
-    }
-    $lines = foreach ($entry in $incoming) {
-        Merge-NRDeclarationEntry -Entry $entry -List $sections[$script:NRDeclarationKind[$entry.kind]['section']]
-    }
-    $merged = [ordered]@{}; $output = [ordered]@{}
+    $sections = @{}; $merged = [ordered]@{}; $output = [ordered]@{}
     foreach ($kind in $script:NRDeclarationKind.Keys) {
         $spec = $script:NRDeclarationKind[$kind]
-        $entries = @($sections[$spec['section']])
+        $entries = [System.Collections.Generic.List[object]]::new([object[]]@(
+                Get-NRDeclarationSection -Declaration $current -Kind $kind))
+        $sections[$kind] = $entries
         $merged[$spec['property']] = $entries
         $output[$spec['section']] = $entries
+    }
+    $lines = foreach ($entry in $incoming) {
+        Merge-NRDeclarationEntry -Entry $entry -List $sections[$entry.kind]
     }
     $errors = @(Get-NRDeclarationError `
             -Declaration ([pscustomobject]$merged) -PolicyId $PolicyId)
@@ -349,6 +325,11 @@ function Get-NRDeclareSource {
     }
     , $source
 }
+function Get-NRAcceptedKey {
+    [CmdletBinding()] param([Parameter(Mandatory)] [object] $Declaration)
+    , @(Get-NRDeclarationSection -Declaration $Declaration -Kind accepted |
+            ForEach-Object { $_['templateKey'] })
+}
 Export-ModuleMember -Function ConvertTo-NRDeclaredSetEntry, Get-NRDeclarationIdentity,
 ConvertTo-NRDeclarationEntry, Read-NRDeclarationFile, Get-NRDeclarationSection, Get-NRDeclarationError,
-Get-NRDeclarationDiff, Format-NRFieldValue, Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField
+Get-NRDeclarationDiff, Format-NRFieldValue, Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField, Get-NRAttentionItem, Get-NRAcceptedKey

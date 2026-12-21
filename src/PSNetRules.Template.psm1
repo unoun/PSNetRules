@@ -1,8 +1,12 @@
 # Template keys: rule identity independent of Name (spec section 4).
-# Only pure-version path segments and the WindowsApps package full name are
+# Only pure-version segments and WindowsApps package names are normalized.
 Set-StrictMode -Version Latest
 $script:NRVersionSegmentPattern = '^\d+(\.\d+){2,}$'
 $script:NRWindowsAppsPattern = '^(?<prefix>.*\\WindowsApps\\)[^\\]+_(?:\d+(?:\.\d+){2,})_[^\\]+(?<rest>\\.*)$'
+$script:NRRemoteKeyword = @{ any = 'Any'; localsubnet = 'LocalSubnet'
+    dns = 'DNS'; dhcp = 'DHCP'; wins = 'WINS'
+    defaultgateway = 'DefaultGateway'; playtodevice = 'PlayToDevice'
+}
 function ConvertTo-NRProgramTemplate {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Program)
     $expanded = [Environment]::ExpandEnvironmentVariables($Program)
@@ -34,15 +38,11 @@ function Get-NRTemplateKey {
     } else { $value.ToLowerInvariant() }
     # RemoteAddress enters identity as a range category: keywords keep
     # their name, concrete addresses collapse to 'specific'.
-    $keywords = @{}
-    foreach ($keyword in 'Any', 'LocalSubnet', 'DNS', 'DHCP', 'WINS',
-        'DefaultGateway', 'PlayToDevice') {
-        $keywords[$keyword.ToLowerInvariant()] = $keyword
-    }
     $remoteKind = (@(([string]$Rule['remoteAddress']) -split ',' |
                 ForEach-Object { $token = $_.Trim().ToLowerInvariant()
-                    if ($keywords.ContainsKey($token)) { $keywords[$token] }
-                    else { 'specific' } }) | Select-Object -Unique) -join ','
+                    if ($script:NRRemoteKeyword.ContainsKey($token)) {
+                        $script:NRRemoteKeyword[$token]
+                    } else { 'specific' } }) | Select-Object -Unique) -join ','
     @($Rule['class'], $Rule['direction'], $Rule['action'],
         $Rule['protocol'], $Rule['localPort'], $remoteKind,
         (@($Rule['profile']) -join ','), $Rule['ownerKind'], $target) -join '|'

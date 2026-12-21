@@ -27,13 +27,6 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Declaration.psm1:Get-NRDeclarationIdentity:-not $Entry.Contains($field) -> $false": "A missing identity field reads as null and normalizes to the empty string, the same as the explicit missing branch.",
-    "src/PSNetRules.Declaration.psm1:Format-NRFieldValue:$null -eq $Value -> $false": "Formatting null as the empty string matches [string]$null, so the branch is unobservable.",
-    "src/PSNetRules.Declaration.psm1:Format-NRFieldValue:$Value -is [array] -> $true": "Joining a scalar as a one-element array yields the scalar text, so forcing the array branch is unobservable.",
-    "src/PSNetRules.Declaration.psm1:Get-NRDeclarationDiff:$Actual.Contains($field) -> $true": "A missing actual field reads as null and formats as empty, the same as the explicit missing branch.",
-    "src/PSNetRules.Declaration.psm1:ConvertTo-NRDeclarationSectionEntry:$Entry -is [System.Collections.IDictionary] -> $true": "A non-dictionary entry fails in ConvertTo-NRDeclarationEntry either way, and setting kind on a dictionary entry is the section normalization itself, so forcing the guard is unobservable.",
-    "src/PSNetRules.Declaration.psm1:ConvertTo-NRDeclarationEntry:$key -eq 'kind' -> $false": "Copying kind over the identical kind value is unobservable.",
-    "src/PSNetRules.Declaration.psm1:50:$null -eq $Value -> $false": "A missing number and an explicit null both normalize to 0, and [long]$null is also 0, so the branch is unobservable.",
-    "src/PSNetRules.Declaration.psm1:55:$null -eq $Value -> $false": "A missing string and an explicit null both normalize to the empty string, and [string]$null is also empty, so the branch is unobservable."
+    "src/PSNetRules.Declaration.psm1:Format-NRFieldValue:$Value -is [array] -> $true": "Joining a scalar as a one-element array yields the scalar text, so forcing the array branch is unobservable."
   }
 }

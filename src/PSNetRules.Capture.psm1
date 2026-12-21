@@ -106,16 +106,6 @@ function Test-NRFullCheckDue {
     }
     [pscustomobject]@{ Due = $reasons.Count -gt 0; Reasons = $reasons.ToArray() }
 }
-function Get-NRTemplateSummary {
-    [CmdletBinding()] [OutputType([hashtable])]
-    param([Parameter(Mandatory)] [AllowEmptyCollection()] $Records)
-    foreach ($group in $Records | Group-Object templateKey) {
-        $hashes = @($group.Group | ForEach-Object { $_.fieldsHash } | Sort-Object)
-        @{ key = $group.Name; class = $group.Group[0].class
-            count = $group.Count; hash = Get-NRHash -Text ($hashes -join ',')
-        }
-    }
-}
 function Get-NRSnapshot {
     [CmdletBinding()] [OutputType([hashtable])]
     param(
@@ -130,12 +120,11 @@ function Get-NRSnapshot {
     $records = foreach ($raw in @($Inventory['rules'])) {
         $record = ConvertTo-NRRuleRecord -Raw $raw -InSystemDefaults $baselineByName.ContainsKey($raw.name)
         $disposition = Get-NRDisposition -Rule $record -Policy $Policy
-        $record.class = $disposition.Class
-        $record.identity = $disposition.Identity; $record.garbage = $disposition.Garbage
-        $record.summary = $disposition.Summary
+        foreach ($field in 'class', 'identity', 'garbage', 'summary',
+            'policyId', 'disposition') {
+            $record[$field] = $disposition.($field.Substring(0, 1).ToUpperInvariant() + $field.Substring(1))
+        }
         $record.templateKey = Get-NRTemplateKey -Rule $record
-        $record.policyId = $disposition.PolicyId
-        $record.disposition = $disposition.Disposition
         $record.anomalies = @($disposition.Anomalies)
         $record.deviation = if ($disposition.Disposition -eq 'deviation') {
             Get-NRDeviation -Rule $record -Baseline $baselineByName[$record.name] -Full $FullCheck
@@ -172,7 +161,6 @@ function Get-NRSnapshot {
     $snapshot
 }
 function Invoke-NRCapture {
-    # are deliberately not done here.
     [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [hashtable] $Inventory,
         [Parameter(Mandatory)] [System.Collections.IDictionary] $Policy,
@@ -211,7 +199,15 @@ function Invoke-NRCapture {
             declarationHash  = $DeclarationHash
             baselineHash     = $snapshot.baselineHash
             classCounts      = $snapshot.classCounts
-            templates        = @(Get-NRTemplateSummary -Records @($snapshot['rules']))
+            templates        = @(foreach ($group in $snapshot['rules'] |
+                        Group-Object templateKey) {
+                    $hashes = @($group.Group | ForEach-Object { $_.fieldsHash } |
+                            Sort-Object)
+                    @{ key = $group.Name; class = $group.Group[0].class
+                        count = $group.Count
+                        hash  = Get-NRHash -Text ($hashes -join ',')
+                    }
+                })
             externalKeys     = @($snapshot.externalRules |
                     ForEach-Object { Get-NRExternalRuleKey -Rule $_ } |
                     Select-Object -Unique)

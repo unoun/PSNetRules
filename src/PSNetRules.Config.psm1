@@ -1,5 +1,5 @@
 # Configuration directory resolution (spec section 9).
-# Resolution order: explicit -ConfigDir, then XDG_CONFIG_HOME, then the
+# Resolution order: explicit -ConfigDir, then XDG_CONFIG_HOME, then APPDATA.
 Set-StrictMode -Version Latest
 $script:NRConfigFileNames = [ordered]@{ Settings = 'settings.json'
     Policies = 'policies.json'; Declarations = 'declarations.json'
@@ -79,11 +79,17 @@ function Write-NRAtomicFile {
         } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction Ignore }
     }
 }
-$script:NRSetting = [ordered]@{
-    recordsCompactionThresholdBytes = @('RecordsCompactionThresholdBytes', 8388608)
-    backupRetentionDays             = @('BackupRetentionDays', 90)
-    backupMaxCount = @('BackupMaxCount', 0); backupMinKeep = @('BackupMinKeep', 10)
-    fullCheckIntervalDays           = @('FullCheckIntervalDays', 30)
+function Read-NRJsonFile {
+    # JSON as hashtables; -Optional returns $null for a missing file.
+    [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path, [switch] $Optional)
+    if ($Optional -and -not (Test-Path -LiteralPath $Path)) { return $null }
+    Get-Content -LiteralPath $Path -Raw -ErrorAction Stop |
+        ConvertFrom-Json -AsHashtable
+}
+# Setting name -> default; the settings property is the capitalized name.
+$script:NRSetting = [ordered]@{ recordsCompactionThresholdBytes = 8388608
+    backupRetentionDays = 90; backupMaxCount = 0; backupMinKeep = 10
+    fullCheckIntervalDays                                       = 30
 }
 function Read-NRSettingsFile {
     # Optional settings.json. Every setting is a non-negative integer;
@@ -92,15 +98,14 @@ function Read-NRSettingsFile {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Path)
     $settings = [ordered]@{ Errors = @() }
     foreach ($key in $script:NRSetting.Keys) {
-        $settings[$script:NRSetting[$key][0]] = [long]$script:NRSetting[$key][1]
+        $property = $key.Substring(0, 1).ToUpperInvariant() + $key.Substring(1)
+        $settings[$property] = [long]$script:NRSetting[$key]
     }
     if (Test-Path -LiteralPath $Path) {
-        $parsed = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop |
-            ConvertFrom-Json -AsHashtable
+        $parsed = Read-NRJsonFile -Path $Path
         $errors = [System.Collections.Generic.List[string]]::new()
         foreach ($name in $parsed.Keys) {
-            $spec = $script:NRSetting[$name]
-            if (-not $spec) {
+            if (-not $script:NRSetting.Contains($name)) {
                 $errors.Add("settings: unknown setting '$name'"); continue
             }
             $value = $parsed[$name]
@@ -108,11 +113,12 @@ function Read-NRSettingsFile {
                 $errors.Add("settings: $name must be a non-negative integer")
                 continue
             }
-            $settings[$spec[0]] = [long]$value
+            $property = $name.Substring(0, 1).ToUpperInvariant() + $name.Substring(1)
+            $settings[$property] = [long]$value
         }
         $settings.Errors = $errors.ToArray()
     }
     [pscustomobject]$settings
 }
 Export-ModuleMember -Function Resolve-NRConfigDir, Get-NRConfigPath,
-Enter-NRConfigLock, Write-NRAtomicFile, Read-NRSettingsFile
+Enter-NRConfigLock, Write-NRAtomicFile, Read-NRJsonFile, Read-NRSettingsFile

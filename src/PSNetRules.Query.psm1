@@ -55,11 +55,11 @@ function Get-NRExplain {
     )
     $rule = @($Snapshot['rules'] | Where-Object { $_.name -eq $Name }) |
         Select-Object -First 1
-    $declared = @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation |
-            Where-Object { $_['name'] -eq $Name })
     $result = [pscustomobject]@{ Name = $Name; Found = [bool]$rule
         CapturedAt = $Snapshot['capturedAt']; Rule = $rule
-        Disposition = $null; Anomalies = @(); DeclaredDeviation = $declared
+        Disposition = $null; Anomalies = @()
+        DeclaredDeviation = @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation |
+                Where-Object { $_['name'] -eq $Name })
         FirstSeen = $null; LastSeen = $null; RecordTemplates = @()
     }
     if (-not $rule) {

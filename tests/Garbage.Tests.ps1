@@ -367,6 +367,7 @@ Describe 'Format-NRGarbage' {
     It 'shows the package when there is no program' {
         $rule = New-Rule @{ name = 'Cap'; class = 'capability'
             packageFamilyName = 'Contoso.App_abcdefghijklm'; ownerKind = 'user'
+            groupPackageName = 'Contoso.App'; package = 'S-1-15-2-1'
             owner = 'S-1-5-21-0-0-0-9999'
         }
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `

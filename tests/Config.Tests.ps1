@@ -134,6 +134,19 @@ Describe 'atomic write encoding' {
     }
 }
 
+Describe 'Read-NRJsonFile' {
+    It 'reads JSON as hashtables' {
+        $path = Join-Path $TestDrive 'data.json'
+        '{"a": {"b": 1}}' | Set-Content -LiteralPath $path
+        (Read-NRJsonFile -Path $path)['a']['b'] | Should-Be 1
+    }
+    It 'returns null for a missing optional file and throws otherwise' {
+        $path = Join-Path $TestDrive 'absent.json'
+        Read-NRJsonFile -Path $path -Optional | Should-BeNull
+        { Read-NRJsonFile -Path $path } | Should-Throw
+    }
+}
+
 Describe 'Read-NRSettingsFile' {
     It 'defaults the compaction threshold to 8 MiB' {
         $settings = Read-NRSettingsFile -Path (Join-Path $TestDrive 'absent.json')

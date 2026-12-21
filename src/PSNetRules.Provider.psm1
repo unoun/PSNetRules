@@ -35,28 +35,28 @@ function ConvertTo-NRRawRule {
             $fields[$property.Name] = (ConvertTo-NRStringArray $property.Value) -join ','
         }
     }
-    $source = @{ rule = $Rule; application = $Filter.application
-        port = $Filter.port; address = $Filter.address
-        interface = $Filter.interface; service = $Filter.service
-    }
     $record = @{ enabled = [string]$Rule.Enabled -eq 'True'; fields = $fields }
-    $stringField = @{ name = @('rule', 'Name'); displayName = @('rule', 'DisplayName')
-        group = @('rule', 'Group'); direction = @('rule', 'Direction')
-        action = @('rule', 'Action'); owner = @('rule', 'Owner')
-        packageFamilyName = @('rule', 'PackageFamilyName')
-        program = @('application', 'Program'); package = @('application', 'Package')
-        protocol = @('port', 'Protocol'); service = @('service', 'Service')
+    # Record field -> (source object, property, shape).
+    $field = [ordered]@{
+        name = @('rule', 'Name', 'string'); displayName = @('rule', 'DisplayName', 'string')
+        group = @('rule', 'Group', 'string'); direction = @('rule', 'Direction', 'string')
+        action = @('rule', 'Action', 'string'); owner = @('rule', 'Owner', 'string')
+        packageFamilyName = @('rule', 'PackageFamilyName', 'string')
+        program           = @('application', 'Program', 'string')
+        package           = @('application', 'Package', 'string')
+        protocol = @('port', 'Protocol', 'string'); service = @('service', 'Service', 'string')
+        profile = @('rule', 'Profile', 'array'); localPort = @('port', 'LocalPort', 'array')
+        remotePort        = @('port', 'RemotePort', 'array')
+        remoteAddress     = @('address', 'RemoteAddress', 'array')
+        interfaceAlias    = @('interface', 'InterfaceAlias', 'array')
     }
-    foreach ($key in $stringField.Keys) {
-        $record[$key] = [string]$source[$stringField[$key][0]].($stringField[$key][1])
-    }
-    $arrayField = @{ profile = @('rule', 'Profile')
-        localPort = @('port', 'LocalPort'); remotePort = @('port', 'RemotePort')
-        remoteAddress        = @('address', 'RemoteAddress')
-        interfaceAlias       = @('interface', 'InterfaceAlias')
-    }
-    foreach ($key in $arrayField.Keys) {
-        $record[$key] = ConvertTo-NRStringArray $source[$arrayField[$key][0]].($arrayField[$key][1])
+    foreach ($key in $field.Keys) {
+        $spec = $field[$key]
+        $owner = if ($spec[0] -eq 'rule') { $Rule } else { $Filter[$spec[0]] }
+        $value = $owner.($spec[1])
+        $record[$key] = if ($spec[2] -eq 'array') {
+            ConvertTo-NRStringArray $value
+        } else { [string]$value }
     }
     $record
 }
@@ -125,20 +125,17 @@ function Get-NRDefaultCommandTable {
     }
 }
 function Get-NRExternalRule {
-    # enumeration only: no filters. Managed nowhere, reported always.
+    # Enumeration only: no filters. Managed nowhere, reported always.
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Command)
     if (-not $Command.ContainsKey('ActiveRules')) { return }
     foreach ($rule in @(& $Command.ActiveRules)) {
         $source = [string]$rule.PolicyStoreSourceType
-        if ($source -and $source -ne 'Local') {
-            $external = @{ enabled = [string]$rule.Enabled -eq 'True'
-                source             = $source
-            }
-            foreach ($key in 'name', 'direction', 'displayName', 'group', 'action') {
-                $external[$key] = [string]$rule.($key.Substring(0, 1).ToUpperInvariant() + $key.Substring(1))
-            }
-            $external
+        if (-not $source -or $source -eq 'Local') { continue }
+        $external = @{ enabled = [string]$rule.Enabled -eq 'True'; source = $source }
+        foreach ($key in 'name', 'direction', 'displayName', 'group', 'action') {
+            $external[$key] = [string]$rule.($key.Substring(0, 1).ToUpperInvariant() + $key.Substring(1))
         }
+        $external
     }
 }
 function Invoke-NROptionalCommand {
@@ -168,12 +165,11 @@ function Get-NRInventory {
                     version  = [string]$_.Version
                 } })
     }
-    $declaredSection = @{ profiles = @('Profiles', 'profile'); nrpt = @('Nrpt', 'nrpt')
-        dynamicKeywords = @('DynamicKeywords', 'dynamicKeyword')
-    }
-    foreach ($key in $declaredSection.Keys) {
-        $commandKey, $kind = $declaredSection[$key]
-        $inventory[$key] = @(& $Command.$commandKey | ForEach-Object {
+    foreach ($pair in @(@('profiles', 'Profiles', 'profile'),
+            @('nrpt', 'Nrpt', 'nrpt'),
+            @('dynamicKeywords', 'DynamicKeywords', 'dynamicKeyword'))) {
+        $section, $commandKey, $kind = $pair
+        $inventory[$section] = @(& $Command.$commandKey | ForEach-Object {
                 ConvertTo-NRDeclaredSetEntry -Kind $kind -Source $_ })
     }
     $inventory['activeProfiles'] = @(Invoke-NROptionalCommand $Command ActiveProfiles {

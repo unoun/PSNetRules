@@ -1,8 +1,6 @@
 # Garbage detection (spec 10); ignore does not exempt a rule.
 Set-StrictMode -Version Latest
-foreach ($moduleName in 'Template', 'Predicate') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
-}
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Predicate.psm1') -DisableNameChecking
 $script:NRVersionInPath = '\\(?<version>\d+(?:\.\d+){2,})\\'
 $script:NRResourceVersion = '^@\{[^_]+_(?<version>\d+(?:\.\d+){2,})_'
 $script:NRExactExcludedFields = @('Name', 'DisplayName', 'Description')
@@ -18,13 +16,11 @@ function Get-NRGarbageDetail {
     $traffic = @($Rule.direction, $Rule.action, $state, $Rule.protocol, $Rule.localPort) | Where-Object { $_ }
     $parts.Add($traffic -join ' ')
     if ($Rule.group) { $parts.Add("group $($Rule.group)") }
+    $package = @($Rule['packageFamilyName'], $Rule['groupPackageName'],
+        $Rule.package) | Where-Object { $_ } | Select-Object -First 1
     if ($Rule.program -and $Rule.program -ne 'Any') {
         $parts.Add([string]$Rule.program)
-    } elseif ($Rule['packageFamilyName'] -or $Rule['groupPackageName']) {
-        $parts.Add("package $(if ($Rule['packageFamilyName']) { $Rule['packageFamilyName'] } else { $Rule['groupPackageName'] })")
-    } elseif ($Rule.package) {
-        $parts.Add("package $($Rule.package)")
-    }
+    } elseif ($package) { $parts.Add("package $package") }
     $parts -join '; '
 }
 function Get-NRGarbageItem {
@@ -60,19 +56,6 @@ function Get-NRExactKey {
         if ($key -notin $script:NRExactExcludedFields) { "$key=$($Rule.fields[$key])" }
     }
     $parts -join "`n"
-}
-function Get-NRExactDuplicate {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Groups)
-    foreach ($entry in $Groups) {
-        $group = @($entry.Group)
-        if ($group.Count -gt 1) {
-            for ($index = 1; $index -lt $group.Count; $index++) {
-                if ('duplicate' -notin @($group[$index].garbage['checks'])) { continue }
-                Get-NRGarbageItem -Rule $group[$index] -Signal 'exact-duplicate' -Confidence 'high' `
-                    -Reason "$(Get-NRDuplicateLabel -Rule $group[$index] -Label 'Deletion candidate')`n$(Get-NRDuplicateLabel -Rule $group[0] -Label 'Duplicate counterpart')`nIdentical in every field except the name"
-            }
-        }
-    }
 }
 function Get-NRDuplicateLabel {
     [CmdletBinding()] [OutputType([string])]
@@ -114,25 +97,26 @@ function Get-NRSupersededGroup {
             -Reason (Get-NRSupersededReason -Rule $entry.rule -Other $newest -Kind 'Newest' -Tail $tail -Mapping $Mapping)
     }
 }
-function Get-NRSuperseded {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Groups,
-        [Parameter(Mandatory)] [hashtable] $ExactNames, [AllowEmptyCollection()] [array] $Mapping = @())
-    foreach ($entry in $Groups) {
-        $group = @($entry.Group | Where-Object { -not $ExactNames[$_.name] -and
+function Get-NRDuplicateGarbage {
+    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules, [AllowEmptyCollection()] [array] $Mapping = @())
+    $exact = @(foreach ($entry in $Rules |
+                Group-Object { Get-NRExactKey -Rule $_ }) {
+            $group = @($entry.Group)
+            for ($index = 1; $index -lt $group.Count; $index++) {
+                if ('duplicate' -notin @($group[$index].garbage['checks'])) { continue }
+                Get-NRGarbageItem -Rule $group[$index] -Signal 'exact-duplicate' -Confidence 'high' `
+                    -Reason "$(Get-NRDuplicateLabel -Rule $group[$index] -Label 'Deletion candidate')`n$(Get-NRDuplicateLabel -Rule $group[0] -Label 'Duplicate counterpart')`nIdentical in every field except the name"
+            }
+        })
+    $exactNames = @{}; foreach ($item in $exact) { $exactNames[$item.Name] = $true }
+    $exact
+    foreach ($entry in $Rules | Group-Object templateKey) {
+        $group = @($entry.Group | Where-Object { -not $exactNames[$_.name] -and
                 'duplicate' -in @($_.garbage['checks']) })
         if ($group.Count -gt 1) {
             Get-NRSupersededGroup -Group $group -Mapping $Mapping
         }
     }
-}
-function Get-NRDuplicateGarbage {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules, [AllowEmptyCollection()] [array] $Mapping = @())
-    $exact = @(Get-NRExactDuplicate -Groups @($Rules |
-                Group-Object { Get-NRExactKey -Rule $_ }))
-    $exactNames = @{}; foreach ($item in $exact) { $exactNames[$item.Name] = $true }
-    $exact
-    Get-NRSuperseded -ExactNames $exactNames -Mapping $Mapping `
-        -Groups @($Rules | Group-Object templateKey)
 }
 function Get-NRPackageFamilyGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
@@ -153,10 +137,11 @@ function Get-NRPackageFamilyGarbage {
     }
     if ('packageFamilyInstalled' -notin $checks) { return }
     $state = if ($null -eq $Moniker) { 'unknown' } elseif ($Moniker) { 'present' } else { 'absent' }
-    $note = @{ unknown = ''; present = '; AppContainer moniker present for capture user'
-        absent = '; no AppContainer moniker for capture user'
+    $monikerInfo = @{ unknown = @('', 'high', 'low')
+        present               = @('; AppContainer moniker present for capture user', 'medium', 'medium')
+        absent                = @('; no AppContainer moniker for capture user', 'high', 'low')
     }[$state]
-    $confidence = @{ unknown = @('high', 'low'); present = @('medium', 'medium'); absent = @('high', 'low') }[$state]
+    $note = $monikerInfo[0]; $confidence = $monikerInfo[1..2]
     if ($Rule.packageFamilyName -match '_[0-9a-z]{13}$') {
         Get-NRGarbageItem -Rule $Rule -Signal 'package-family-missing' -Confidence $confidence[0] `
             -Reason "Package family '$($Rule.packageFamilyName)' is not installed$note"
@@ -166,15 +151,6 @@ function Get-NRPackageFamilyGarbage {
         $reason = if ($Rule.packageFamilyName) { "'$($Rule.packageFamilyName)' is not a package family name; origin unknown$note" }
         else { 'PackageFamilyName is empty; origin unknown' }
         Get-NRGarbageItem -Rule $Rule -Signal 'package-family-unknown-origin' -Confidence $confidence[1] -Reason $reason
-    }
-}
-function Get-NRGroupPackageGarbage {
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
-        [AllowNull()] [object] $Installed)
-    if (-not $Installed) {
-        Get-NRGarbageItem -Rule $Rule -Signal 'package-missing' -Confidence 'high' -Reason "Package '$($Rule['groupPackageName'])' is not installed"
-    } elseif ((Get-NRProgramVersion -Rule $Rule) -lt [version]$Installed.version) {
-        Get-NRGarbageItem -Rule $Rule -Signal 'package-version-old' -Confidence 'medium' -Reason "Resource reference is older than installed $($Installed.version)"
     }
 }
 function Get-NRPackageGarbage {
@@ -196,7 +172,12 @@ function Get-NRPackageGarbage {
         Get-NRPackageFamilyGarbage -Rule $rule -AcceptedKey $AcceptedKey -Moniker $moniker `
             -Installed $families[([string]$rule.packageFamilyName).ToLowerInvariant()]
         if ('groupPackageInstalled' -in $checks) {
-            Get-NRGroupPackageGarbage -Rule $rule -Installed $names[([string]$rule.groupPackageName).ToLowerInvariant()]
+            $installed = $names[([string]$rule.groupPackageName).ToLowerInvariant()]
+            if (-not $installed) {
+                Get-NRGarbageItem -Rule $rule -Signal 'package-missing' -Confidence 'high' -Reason "Package '$($rule['groupPackageName'])' is not installed"
+            } elseif ((Get-NRProgramVersion -Rule $rule) -lt [version]$installed.version) {
+                Get-NRGarbageItem -Rule $rule -Signal 'package-version-old' -Confidence 'medium' -Reason "Resource reference is older than installed $($installed.version)"
+            }
         }
     }
 }
@@ -228,16 +209,6 @@ function Get-NRCheckSignal {
             { "Service '$($Rule['service'])' does not exist" })
     )
 }
-function Get-NRCheckGarbage {
-    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
-        [Parameter(Mandatory)] [hashtable] $Check)
-    $selected = @($Rule.garbage['checks'])
-    foreach ($signal in (Get-NRCheckSignal -Rule $Rule -Check $Check)) {
-        if ($signal[0] -in $selected -and (& $signal[3])) {
-            Get-NRGarbageItem -Rule $Rule -Signal $signal[1] -Confidence $signal[2] -Reason (& $signal[4])
-        }
-    }
-}
 function Get-NRGarbage {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
@@ -266,15 +237,19 @@ function Get-NRGarbage {
         }
     }
     $rules = @($Snapshot['rules'])
+    $check = @{ ProgramExists = $ProgramExists; OwnerExists = $OwnerExists
+        InterfaceAlias = $InterfaceAlias; HnsNetwork = $HnsNetwork
+        Service = $Service
+    }
     $items = @(
         Get-NRDuplicateGarbage -Rules $rules -Mapping @($Snapshot['appContainerMappings'])
         Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages) -AcceptedKey $AcceptedKey `
             -Mapping @($Snapshot['appContainerMappings'])
         foreach ($rule in $rules) {
-            Get-NRCheckGarbage -Rule $rule -Check @{
-                ProgramExists = $ProgramExists; OwnerExists = $OwnerExists
-                InterfaceAlias = $InterfaceAlias; HnsNetwork = $HnsNetwork
-                Service = $Service
+            foreach ($signal in (Get-NRCheckSignal -Rule $rule -Check $check)) {
+                if ($signal[0] -in @($rule.garbage['checks']) -and (& $signal[3])) {
+                    Get-NRGarbageItem -Rule $rule -Signal $signal[1] -Confidence $signal[2] -Reason (& $signal[4])
+                }
             }
         }
     )

@@ -32,9 +32,7 @@ function Export-NRBackup {
     $fileName = 'backup-{0}.json' -f $Now.ToString('yyyyMMdd-HHmmss')
     $path = Join-Path $BackupDir $fileName
     if ($PSCmdlet.ShouldProcess($path, 'Write backup')) {
-        if (-not (Test-Path -LiteralPath $BackupDir)) {
-            $null = New-Item -ItemType Directory -Path $BackupDir -Force
-        }
+        # Write-NRAtomicFile creates the backup directory.
         $content = [ordered]@{ schemaVersion = 1; createdAt = $Now.ToString('o')
             rules = @($Rule)
         } | ConvertTo-Json -Depth 8

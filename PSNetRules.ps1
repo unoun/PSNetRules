@@ -19,11 +19,8 @@ param([Parameter(Position = 0)] [string] $Command = '', [string] $ConfigDir = ''
 Import-Module (Join-Path $PSScriptRoot 'src/PSNetRules.Cli.psm1') -DisableNameChecking
 
 try {
-    $result = Invoke-NRCommand -Command $Command -ConfigDir $ConfigDir `
-        -Name $Name -Match $Match -TemplateKey $TemplateKey -Json:$Json `
-        -Full:$Full -Commands:$Commands -Garbage:$Garbage `
-        -InputFile $InputFile `
-        -WhatIf:$WhatIfPreference
+    # Parameter names match Invoke-NRCommand; unbound ones take its defaults.
+    $result = Invoke-NRCommand @PSBoundParameters
     Write-Output $result.Output
     exit $result.ExitCode
 } catch {

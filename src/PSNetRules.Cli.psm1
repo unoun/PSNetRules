@@ -7,17 +7,10 @@ foreach ($moduleName in 'Config', 'Policy', 'Records', 'Provider', 'Capture',
 }
 function Get-NRState {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [object] $Path)
-    $userPolicies = @{ classDefinitions = @(); dispositionOverrides = @() }
-    $disabledIds = @()
-    if (Test-Path -LiteralPath $Path.Policies) {
-        $userPolicies = Read-NRPolicyFile -Path $Path.Policies
-        $disabledIds = @($userPolicies['disabledDefaultIds'])
-    }
+    $userPolicies = Read-NRPolicyFile -Path $Path.Policies -Optional
+    $disabledIds = @($userPolicies['disabledDefaultIds'])
     $defaults = Get-NRDefaultPolicy
-    $snapshot = $null
-    if (Test-Path -LiteralPath $Path.Snapshot) {
-        $snapshot = Get-Content -LiteralPath $Path.Snapshot -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
-    }
+    $snapshot = Read-NRJsonFile -Path $Path.Snapshot -Optional
     [pscustomobject]@{ Path = $Path; DefaultPolicy = $defaults; DisabledIds = $disabledIds
         Policy        = Merge-NRPolicy -UserPolicy $userPolicies -DefaultPolicy $defaults -DisabledDefaultId $disabledIds
         Declaration   = Read-NRDeclarationFile -Path $Path.Declarations
@@ -25,25 +18,17 @@ function Get-NRState {
         RecordSummary = Get-NRRecordSummary -Record @(Read-NRRecord -Path $Path.Records)
     }
 }
-function Assert-NRSnapshot {
-    [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [object] $State)
-    if (-not $State.Snapshot) { throw 'No snapshot yet: run capture first.' }
-    $State.Snapshot
-}
 function New-NRResult {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [int] $ExitCode, [AllowEmptyString()] [string] $Output)
     [pscustomobject]@{ ExitCode = $ExitCode; Output = $Output }
 }
-function Format-NRCommandOutput {
-    [CmdletBinding()] param([Parameter(Mandatory)] [bool] $Json,
-        [AllowNull()] [object] $Data, [AllowEmptyString()] [string] $Text = '')
-    if ($Json) { $Data | ConvertTo-Json -Depth $script:NRJsonDepth }
+function New-NRCommandResult {
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [int] $ExitCode,
+        [Parameter(Mandatory)] [bool] $Json, [AllowNull()] [object] $Data,
+        [AllowEmptyString()] [string] $Text = '')
+    $output = if ($Json) { $Data | ConvertTo-Json -Depth $script:NRJsonDepth }
     else { $Text }
-}
-function Get-NRAcceptedKey {
-    [CmdletBinding()] param([Parameter(Mandatory)] [object] $Declaration)
-    , @(Get-NRDeclarationSection -Declaration $Declaration -Kind accepted |
-            ForEach-Object { $_['templateKey'] })
+    New-NRResult $ExitCode $output
 }
 function Invoke-NRStateRetention {
     [CmdletBinding(SupportsShouldProcess)] param(
@@ -99,25 +84,24 @@ function Invoke-NRReportCommand {
     $state = $Ctx.State
     if ($Ctx.Command -eq 'garbage') {
         $accepted = Get-NRAcceptedKey -Declaration $state.Declaration
-        $items = @(Get-NRGarbage -Snapshot (Assert-NRSnapshot $state) `
+        $items = @(Get-NRGarbage -Snapshot $state.Snapshot `
                 -AcceptedKey $accepted `
                 -Match (ConvertFrom-NRSearchText -Text $Ctx.Options.Match))
-        New-NRResult $(if ($items.Count -gt 0) { 1 } else { 0 }) (
-            Format-NRCommandOutput -Json $Ctx.Options.Json -Data $items `
-                -Text (Format-NRGarbage -Item $items -Commands:$Ctx.Options.Commands))
+        New-NRCommandResult $(if ($items.Count -gt 0) { 1 } else { 0 }) `
+            -Json $Ctx.Options.Json -Data $items `
+            -Text (Format-NRGarbage -Item $items -Commands:$Ctx.Options.Commands)
         return
     }
-    $report = Get-NRReport -Snapshot (Assert-NRSnapshot $state) `
+    $report = Get-NRReport -Snapshot $state.Snapshot `
         -Declaration $state.Declaration -RecordSummary $state.RecordSummary
-    New-NRResult $report.ExitCode (
-        Format-NRCommandOutput -Json $Ctx.Options.Json -Data $report `
-            -Text (Format-NRReport $report))
+    New-NRCommandResult $report.ExitCode -Json $Ctx.Options.Json -Data $report `
+        -Text (Format-NRReport $report)
 }
 function Invoke-NRExplainCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)
     $state = $Ctx.State; $opt = $Ctx.Options
     if (-not $opt.Name) { throw 'explain requires a rule Name.' }
-    $explain = Get-NRExplain -Snapshot (Assert-NRSnapshot $state) `
+    $explain = Get-NRExplain -Snapshot $state.Snapshot `
         -Policy $state.Policy -Declaration $state.Declaration `
         -RecordSummary $state.RecordSummary -Name $opt.Name
     New-NRResult $(if ($explain.Found) { 0 } else { 1 }) `
@@ -134,37 +118,35 @@ function Invoke-NRValidateCommand {
     @($validation.Warnings | ForEach-Object { "WARNING: $_" })
     if ($lines.Count -eq 0) { $lines = @('Configuration is valid.') }
     $valid = $errors.Count -eq 0
-    New-NRResult $(if ($valid) { 0 } else { 1 }) (
-        Format-NRCommandOutput -Json $Ctx.Options.Json `
-            -Data ([pscustomobject]@{ Errors = $errors
-                Warnings = $validation.Warnings; Valid = $valid
-            }) `
-            -Text ($lines -join "`n"))
+    New-NRCommandResult $(if ($valid) { 0 } else { 1 }) -Json $Ctx.Options.Json `
+        -Data ([pscustomobject]@{ Errors = $errors
+            Warnings = $validation.Warnings; Valid = $valid
+        }) -Text ($lines -join "`n")
 }
 function Invoke-NRPolicyCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)
-    $changed = @(Get-NRPolicyChange -Snapshot (Assert-NRSnapshot $Ctx.State) `
+    $changed = @(Get-NRPolicyChange -Snapshot $Ctx.State.Snapshot `
             -Policy $Ctx.State.Policy)
     $lines = foreach ($item in $changed) {
         "$($item.Name): $($item.FromDisposition) ($($item.FromPolicy)) -> $($item.ToDisposition) ($($item.ToPolicy)); class $($item.Class) -> $($item.ToClass)"
     }
-    New-NRResult 0 (Format-NRCommandOutput -Json $Ctx.Options.Json -Data $changed `
-            -Text $(if ($lines) { $lines -join "`n" } else { 'No disposition or class changes.' }))
+    New-NRCommandResult 0 -Json $Ctx.Options.Json -Data $changed `
+        -Text $(if ($lines) { $lines -join "`n" } else { 'No disposition or class changes.' })
 }
 function Invoke-NRSearchCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)
-    $found = @(Search-NRRule -Snapshot (Assert-NRSnapshot $Ctx.State) `
+    $found = @(Search-NRRule -Snapshot $Ctx.State.Snapshot `
             -Match $Ctx.Options.Match)
     $lines = foreach ($rule in $found) {
         "$($rule.name) [$($rule.class)/$($rule.disposition)] $($rule.direction) $($rule.protocol) $($rule.localPort) $($rule.program)"
     }
-    New-NRResult 0 (Format-NRCommandOutput -Json $Ctx.Options.Json -Data $found `
-            -Text $(if ($lines) { $lines -join "`n" } else { 'No matching rules.' }))
+    New-NRCommandResult 0 -Json $Ctx.Options.Json -Data $found `
+        -Text $(if ($lines) { $lines -join "`n" } else { 'No matching rules.' })
 }
 function Invoke-NRBackupCommand {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [hashtable] $Ctx)
     $state = $Ctx.State; $path = $Ctx.Path; $opt = $Ctx.Options
-    $snapshot = Assert-NRSnapshot $state
+    $snapshot = $state.Snapshot
     $accepted = Get-NRAcceptedKey -Declaration $state.Declaration
     $garbageNames = if ($opt.Garbage) {
         @(Get-NRGarbage -Snapshot $snapshot -AcceptedKey $accepted |
@@ -193,38 +175,34 @@ function Invoke-NRDeclareCommand {
         -WhatIf:$WhatIfPreference
     New-NRResult 0 $output
 }
-$script:NRHelpText = @(
-    'Usage: PSNetRules.ps1 <command> [options]'; 'Commands:'
-    '  init [-WhatIf]'; '  capture [-Full] [-WhatIf]'; '  report [-Json]'
-    '  garbage [-Match <predicate>] [-Commands] [-Json]'; '  explain -Name <ruleName>'
-    '  validate [-Json]'; '  policy [-Json]'
-    '  backup [-Name <ruleName>] [-TemplateKey <key>] [-Garbage] [-Match <predicate>] [-WhatIf]'
-    '  search [-Match <predicate>] [-Json]'; '  declare [-InputFile <path>] [-WhatIf]'
-    'Common option: -ConfigDir <path> (all commands)'
-    'Exit codes: 0 = nothing needs attention, 1 = attention items, 2 = error.'
-) -join "`n"
-$script:NRCommandOptions = @{ init = @('WhatIf'); report = @('Json'); explain = @('Name')
-    capture = @('Full', 'WhatIf', 'InventoryCommand'); validate = @('Json')
-    garbage = @('Match', 'Commands', 'Json'); policy = @('Json')
-    backup = @('Name', 'TemplateKey', 'Garbage', 'Match', 'WhatIf')
-    search = @('Match', 'Json'); declare = @('InputFile', 'WhatIf', 'DeclarationInput')
+# One table per command: allowed options and help usage. Handler names
+# follow Invoke-NR<Command>Command, except garbage shares report's.
+$script:NRCommand = [ordered]@{
+    init     = @{ Options = @('WhatIf'); Usage = 'init [-WhatIf]' }
+    capture  = @{ Options = @('Full', 'WhatIf', 'InventoryCommand'); Usage = 'capture [-Full] [-WhatIf]' }
+    report   = @{ Options = @('Json'); Usage = 'report [-Json]' }
+    garbage  = @{ Options = @('Match', 'Commands', 'Json'); Usage = 'garbage [-Match <predicate>] [-Commands] [-Json]' }
+    explain  = @{ Options = @('Name'); Usage = 'explain -Name <ruleName>' }
+    validate = @{ Options = @('Json'); Usage = 'validate [-Json]' }
+    policy   = @{ Options = @('Json'); Usage = 'policy [-Json]' }
+    backup   = @{ Options = @('Name', 'TemplateKey', 'Garbage', 'Match', 'WhatIf'); Usage = 'backup [-Name <ruleName>] [-TemplateKey <key>] [-Garbage] [-Match <predicate>] [-WhatIf]' }
+    search   = @{ Options = @('Match', 'Json'); Usage = 'search [-Match <predicate>] [-Json]' }
+    declare  = @{ Options = @('InputFile', 'WhatIf', 'DeclarationInput'); Usage = 'declare [-InputFile <path>] [-WhatIf]' }
 }
+$script:NRHelpText = (@('Usage: PSNetRules.ps1 <command> [options]', 'Commands:') +
+    @($script:NRCommand.Values | ForEach-Object { "  $($_.Usage)" }) +
+    @('Common option: -ConfigDir <path> (all commands)',
+        'Exit codes: 0 = nothing needs attention, 1 = attention items, 2 = error.')) -join "`n"
 function Assert-NRCommandOption {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Command,
         [Parameter(Mandatory)] [hashtable] $Options)
     foreach ($key in $Options.Keys) {
         $value = $Options[$key]
         $specified = if ($value -is [hashtable]) { $value.Count -gt 0 } else { [bool]$value }
-        if ($specified -and $key -notin $script:NRCommandOptions[$Command]) {
+        if ($specified -and $key -notin $script:NRCommand[$Command].Options) {
             throw "Option -$key is not valid for command '$Command'."
         }
     }
-}
-$script:NRCommandHandlers = @{ capture = 'Invoke-NRCaptureCommand'
-    report = 'Invoke-NRReportCommand'; garbage = 'Invoke-NRReportCommand'
-    explain = 'Invoke-NRExplainCommand'; validate = 'Invoke-NRValidateCommand'
-    policy = 'Invoke-NRPolicyCommand'; search = 'Invoke-NRSearchCommand'
-    backup = 'Invoke-NRBackupCommand'; declare = 'Invoke-NRDeclareCommand'
 }
 function Invoke-NRCommand {
     [CmdletBinding(SupportsShouldProcess)] param(
@@ -235,7 +213,7 @@ function Invoke-NRCommand {
         [AllowEmptyString()] [string] $InputFile = '',
         [AllowEmptyString()] [string] $DeclarationInput = '', [hashtable] $InventoryCommand = @{})
     if (-not $Command) { return New-NRResult 0 $script:NRHelpText }
-    if ($Command -ne 'init' -and -not $script:NRCommandHandlers.ContainsKey($Command)) {
+    if (-not $script:NRCommand.Contains($Command)) {
         return New-NRResult 2 "Unknown command '$Command'.`n`n$script:NRHelpText"
     }
     $options = @{ Name = $Name; Match = $Match; TemplateKey = $TemplateKey
@@ -253,10 +231,17 @@ function Invoke-NRCommand {
         if ($Command -eq 'init') {
             New-NRResult 0 (Initialize-NRConfig -Path $path -WhatIf:$WhatIfPreference); return
         }
-        $ctx = @{ Command = $Command; Path = $path; State = Get-NRState -Path $path
+        $state = Get-NRState -Path $path
+        if ($Command -in 'report', 'garbage', 'explain', 'policy', 'search',
+            'backup' -and -not $state.Snapshot) {
+            throw 'No snapshot yet: run capture first.'
+        }
+        $ctx = @{ Command = $Command; Path = $path; State = $state
             Options = $options
         }
-        & $script:NRCommandHandlers[$Command] -Ctx $ctx -WhatIf:$WhatIfPreference
+        $handler = if ($Command -eq 'garbage') { 'Invoke-NRReportCommand' }
+        else { "Invoke-NR$($Command.Substring(0, 1).ToUpperInvariant())$($Command.Substring(1))Command" }
+        & $handler -Ctx $ctx -WhatIf:$WhatIfPreference
     } finally { if ($lock) { $lock.Dispose() } }
 }
 Export-ModuleMember -Function Initialize-NRConfig, Invoke-NRCommand

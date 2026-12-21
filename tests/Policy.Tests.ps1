@@ -117,6 +117,15 @@ Describe 'Read-NRPolicyFile' {
         @($result.dispositionOverrides[0].presentKeys | Sort-Object) |
             Should-BeCollection @('anomalies', 'class', 'disposition', 'id', 'match')
     }
+    It 'reads a missing optional file as empty and throws otherwise' {
+        $path = Join-Path $TestDrive 'absent-policies.json'
+        $result = Read-NRPolicyFile -Path $path -Optional
+        $result.classDefinitions.Count | Should-Be 0
+        $result.dispositionOverrides.Count | Should-Be 0
+        @($result.disabledDefaultIds).Count | Should-Be 0
+        @($result.unknownKeys).Count | Should-Be 0
+        { Read-NRPolicyFile -Path $path } | Should-Throw
+    }
 }
 
 Describe 'Test-NRPolicySet' {
@@ -498,6 +507,19 @@ Describe 'Get-NRUnreachablePolicy implication' {
             @{ id = 'c'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
         )
         @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
+        # One-way coverage of two different boolean fields is not a split.
+        $policy = New-Set -Overrides @(
+            @{ id = 'a'; match = @{ hasPackage = $true; direction = 'Inbound' }
+                disposition = 'ignore'
+            }
+            @{ id = 'b'; match = @{ hasGroupPackageName = $false
+                    direction                           = 'Inbound'
+                }
+                disposition = 'ignore'
+            }
+            @{ id = 'c'; match = @{ direction = 'Inbound' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
     }
 }
 
@@ -579,8 +601,10 @@ Describe 'Test-NRPolicySet class sections and catch-all' {
             @{ id = 'a'; class = 'a-class'; match = @{}; disposition = 'report'
                 baseline = $null
                 identity = @{ target = 'moon'; fallback = 'sun'; extra = 1 }
-                garbage  = @{ deletion = 'shred'; checks = @('duplicate', 'nope') }
-                summary  = @{ countDelta = 'yes' }
+                garbage  = @{ deletion = 'shred'; checks = @('duplicate', 'nope')
+                    fallback = 'name'
+                }
+                summary  = @{ countDelta = 'yes'; extra = 1 }
             }
         ) -Overrides @(
             @{ id = 'b'; match = @{}; disposition = 'report'; baseline = $null
@@ -594,7 +618,9 @@ Describe 'Test-NRPolicySet class sections and catch-all' {
             "class definition 'a': unknown garbage deletion 'shred'"
             "class definition 'a': unknown identity fallback 'sun'"
             "class definition 'a': unknown identity target 'moon'"
+            "class definition 'a': unknown key 'garbage.fallback'"
             "class definition 'a': unknown key 'identity.extra'"
+            "class definition 'a': unknown key 'summary.extra'"
             "disposition override 'b': unknown key 'garbage'"
             "disposition override 'b': unknown key 'identity'"
             "disposition override 'b': unknown key 'summary'"

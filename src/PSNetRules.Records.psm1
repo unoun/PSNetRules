@@ -4,6 +4,12 @@ Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking
 $script:NRRecordSchemaVersion = 1
 $script:NRKnownRecordTypes = @('capture', 'summary')
+# Record field -> summary-state name; one table for replay and compaction.
+$script:NRRecordField = [ordered]@{ timestamp = 'LastTimestamp'; osBuild = 'LastOsBuild'
+    lastFullCheck = 'LastFullCheck'; policyHash = 'LastPolicyHash'
+    declarationHash = 'LastDeclarationHash'; baselineHash = 'LastBaselineHash'
+    externalKeys = 'LastExternalKeys'; classCounts = 'LastClassCounts'
+}
 function Add-NRRecord {
     [CmdletBinding(SupportsShouldProcess)] param(
         [Parameter(Mandatory)] [string] $Path,
@@ -44,12 +50,8 @@ function Merge-NRTemplateRecord {
         [Parameter(Mandatory)] [hashtable] $Template,
         [Parameter(Mandatory)] [string] $Timestamp
     )
-    $firstSeen = if ($Template.Contains('firstSeen')) {
-        $Template['firstSeen']
-    } else { $Timestamp }
-    $lastSeen = if ($Template.Contains('lastSeen')) {
-        $Template['lastSeen']
-    } else { $Timestamp }
+    $firstSeen = $Template['firstSeen'] ?? $Timestamp
+    $lastSeen = $Template['lastSeen'] ?? $Timestamp
     if (-not $Templates.ContainsKey($Template.key)) {
         $Templates[$Template.key] = [pscustomobject]@{
             Key = $Template.key; Class = $Template.class
@@ -62,58 +64,30 @@ function Merge-NRTemplateRecord {
 }
 function Update-NRLastValue {
     [CmdletBinding()] param(
-        [Parameter(Mandatory)] [hashtable] $Last,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Last,
         [Parameter(Mandatory)] [hashtable] $Item
     )
-    $Last.OsBuild = $Item.osBuild; $Last.Timestamp = $Item.timestamp
-    foreach ($field in 'policyHash', 'declarationHash', 'baselineHash') {
-        if ($Item.Contains($field)) {
-            $Last[$field[0].ToString().ToUpper() + $field.Substring(1)] = $Item.$field
+    # A null field records nothing: the previous value stands. That keeps
+    # a summary with no external keys yet ($null) from erasing them.
+    foreach ($field in $script:NRRecordField.Keys) {
+        if ($Item.Contains($field) -and $null -ne $Item[$field]) {
+            $Last[$script:NRRecordField[$field]] = $Item[$field]
         }
     }
-    if ($Item['lastFullCheck']) { $Last.FullCheck = $Item.lastFullCheck }
-    elseif ($Item['fullCheck']) { $Last.FullCheck = $Item.timestamp }
-    if ($Item.Contains('externalKeys') -and $null -ne $Item['externalKeys']) {
-        $Last.ExternalKeys = @($Item['externalKeys'])
-    }
-    if ($Item['classCounts']) { $Last.ClassCounts = $Item['classCounts'] }
+    if ($Item['fullCheck']) { $Last.LastFullCheck = $Item.timestamp }
 }
 function Get-NRRecordSummary {
     [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
     $templates = @{}
-    $last = @{ FullCheck = $null; OsBuild = $null; PolicyHash = $null
-        DeclarationHash = $null; BaselineHash = $null; Timestamp = $null
-        # $null: no capture has recorded external keys yet; report
-        # treats that as a first capture and flags nothing as new.
-        ExternalKeys = $null; ClassCounts = $null
-    }
+    $result = [ordered]@{ Templates = $templates }
+    foreach ($name in $script:NRRecordField.Values) { $result[$name] = $null }
     foreach ($item in $Record) {
-        Update-NRLastValue -Last $last -Item $item
+        Update-NRLastValue -Last $result -Item $item
         foreach ($template in @($item.templates)) {
             Merge-NRTemplateRecord -Templates $templates -Template $template -Timestamp $item.timestamp
         }
     }
-    $result = [ordered]@{ Templates = $templates }
-    foreach ($key in $last.Keys) { $result["Last$key"] = $last[$key] }
     [pscustomobject]$result
-}
-function ConvertTo-NRSummaryRecord {
-    [CmdletBinding()] param([Parameter(Mandatory)] [object] $Summary)
-    $record = [ordered]@{ schemaVersion = $script:NRRecordSchemaVersion
-        type                            = 'summary'
-    }
-    $field = @{ timestamp = 'LastTimestamp'; osBuild = 'LastOsBuild'
-        lastFullCheck = 'LastFullCheck'; policyHash = 'LastPolicyHash'
-        declarationHash = 'LastDeclarationHash'; baselineHash = 'LastBaselineHash'
-        externalKeys = 'LastExternalKeys'; classCounts = 'LastClassCounts'
-    }
-    foreach ($key in $field.Keys) { $record[$key] = $Summary.($field[$key]) }
-    $record['templates'] = @($Summary.Templates.Values | Sort-Object Key |
-            ForEach-Object {
-                [ordered]@{ key = $_.Key; class = $_.Class; count = $_.Count
-                    firstSeen = $_.FirstSeen; lastSeen = $_.LastSeen
-                } })
-    $record
 }
 function Invoke-NRRecordCompaction {
     # Fold old capture records into one summary record, keeping the most
@@ -139,7 +113,17 @@ function Invoke-NRRecordCompaction {
     $summary = Get-NRRecordSummary -Record @($folded | ForEach-Object {
             $_.Record } | Where-Object {
             $_.type -in $script:NRKnownRecordTypes })
-    $summaryRecord = ConvertTo-NRSummaryRecord -Summary $summary
+    $summaryRecord = [ordered]@{ schemaVersion = $script:NRRecordSchemaVersion
+        type                                   = 'summary'
+    }
+    foreach ($key in $script:NRRecordField.Keys) {
+        $summaryRecord[$key] = $summary.($script:NRRecordField[$key])
+    }
+    $summaryRecord['templates'] = @($summary.Templates.Values | Sort-Object Key |
+            ForEach-Object {
+                [ordered]@{ key = $_.Key; class = $_.Class; count = $_.Count
+                    firstSeen = $_.FirstSeen; lastSeen = $_.LastSeen
+                } })
     $unknown = @($folded | Where-Object {
             $_.Record.type -notin $script:NRKnownRecordTypes } |
             ForEach-Object { $_.Line })

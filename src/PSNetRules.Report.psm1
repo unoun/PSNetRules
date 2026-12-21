@@ -1,5 +1,5 @@
 # Report generation (spec sections 5, 11, 14): attention items shown
-# individually, everything else as summary counts. Each attention item
+# individually, everything else as summary counts.
 Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Template.psm1') -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking
@@ -18,19 +18,6 @@ function Get-NRSeverity {
     if ($opens -and ($IsNew -or ($Rule['program'] -eq 'Any' -and
                 $Rule['localPort'] -ne 'Any'))) { 'attention'; return }
     'summary'
-}
-function Get-NRAttentionItem {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [string] $Kind,
-        [Parameter(Mandatory)] [string] $Name,
-        [Parameter(Mandatory)] [string] $Detail,
-        [string] $Snippet = '',
-        [string] $Command = '',
-        [AllowNull()] [object] $Declaration = $null
-    )
-    [pscustomobject]@{ Kind = $Kind; Name = $Name; Detail = $Detail
-        Snippet = $Snippet; Command = $Command; Declaration = $Declaration
-    }
 }
 function Get-NRDeviationItemForRule {
     [CmdletBinding()] param(
@@ -79,16 +66,6 @@ function Get-NRDeviationItem {
         }
     }
 }
-function Get-NRDuplicateItem {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules)
-    foreach ($group in $Rules | Group-Object templateKey) {
-        if ($group.Count -gt 1) {
-            Get-NRAttentionItem -Kind 'duplicate-template' `
-                -Name $group.Group[0].name `
-                -Detail "Template has $($group.Count) instances: $($group.Name)"
-        }
-    }
-}
 function Get-NRRuleAttentionItem {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Rule,
@@ -123,7 +100,13 @@ function Get-NRRuleItem {
     foreach ($rule in $Rules) {
         Get-NRRuleAttentionItem -Rule $rule -AcceptedKey $AcceptedKey -TemplateFirstSeen $TemplateFirstSeen -CapturedAt $CapturedAt
     }
-    Get-NRDuplicateItem -Rules $Rules
+    foreach ($group in $Rules | Group-Object templateKey) {
+        if ($group.Count -gt 1) {
+            Get-NRAttentionItem -Kind 'duplicate-template' `
+                -Name $group.Group[0].name `
+                -Detail "Template has $($group.Count) instances: $($group.Name)"
+        }
+    }
 }
 function Get-NRExternalAttentionItem {
     # Compared by external key, not Name (names churn on recreation).
@@ -163,8 +146,7 @@ function Get-NRDynamicUndeclared {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Snapshot, [Parameter(Mandatory)] [object] $Declaration)
     $declared = @(Get-NRDeclarationSection -Declaration $Declaration -Kind dynamicKeyword | ForEach-Object {
             Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $_ })
-    $actual = @($Snapshot['dynamicKeywords'])
-    foreach ($entry in $actual) {
+    foreach ($entry in @($Snapshot['dynamicKeywords'])) {
         $identity = Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $entry
         if ($identity -notin $declared) {
             $snippet = Get-NRDeclarationSnippet -Kind dynamicKeyword -Entry $entry
@@ -206,11 +188,8 @@ function Get-NRReport {
     if ($RecordSummary) {
         foreach ($key in $RecordSummary.Templates.Keys) { $firstSeen[$key] = $RecordSummary.Templates[$key].FirstSeen }
     }
-    $acceptedKeys = @(Get-NRDeclarationSection -Declaration $Declaration -Kind accepted |
-            ForEach-Object { $_['templateKey'] })
     $external = @($Snapshot['externalRules'])
     $previousExternal = $Snapshot['previousExternalKeys']
-    $externalAttention = @(Get-NRExternalAttentionItem -External $external -PreviousKey $previousExternal)
     $externalCounts = [ordered]@{}
     foreach ($group in $external | Group-Object source) { $externalCounts[$group.Name] = $group.Count }
     $declaredSet = @(
@@ -223,8 +202,8 @@ function Get-NRReport {
     $attention = @(
         $declaredSet
         Get-NRDeviationItem -Rules @($Snapshot['rules']) -Deviation @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation)
-        Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey $acceptedKeys -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
-        $externalAttention
+        Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey (Get-NRAcceptedKey -Declaration $Declaration) -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
+        Get-NRExternalAttentionItem -External $external -PreviousKey $previousExternal
     )
     $currentExternalKeys = @($external | ForEach-Object { Get-NRExternalRuleKey -Rule $_ })
     $externalRemoved = if ($null -eq $previousExternal) { 0 } else { @($previousExternal | Where-Object { $_ -notin $currentExternalKeys }).Count }
