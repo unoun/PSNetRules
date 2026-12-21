@@ -135,8 +135,14 @@ Describe 'report declared-set items' {
             -Declaration $declaration -RecordSummary $null
         $report.Attention.Count | Should-Be 0
         $report.Summary.dynamicUndeclared[0].Keyword | Should-Be 'kw'
-        $report.Summary.profileActiveDiff[0] |
-            Should-MatchString 'Public: defaultInboundAction'
+        $report.Summary.profileActiveDiff[0].Name | Should-Be 'Public'
+        $report.Summary.profileActiveDiff[0].Fields.Count | Should-Be 1
+        $report.Summary.profileActiveDiff[0].Fields[0].Field |
+            Should-Be 'defaultInboundAction'
+        $report.Summary.profileActiveDiff[0].Fields[0].Persistent |
+            Should-Be 'Block'
+        $report.Summary.profileActiveDiff[0].Fields[0].Active |
+            Should-Be 'Allow'
         Format-NRReport -Report $report |
             Should-MatchString '未宣言のDynamic Keyword: kw'
     }

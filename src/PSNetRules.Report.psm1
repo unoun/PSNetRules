@@ -148,13 +148,15 @@ function Get-NRExternalAttentionItem {
 function Get-NRProfileActiveDiff {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Snapshot)
     $active = @{}
-    foreach ($entry in @($Snapshot['activeProfiles'])) {
-        $active[$entry.name] = $entry
-    }
+    foreach ($entry in @($Snapshot['activeProfiles'])) { $active[$entry.name] = $entry }
     foreach ($entry in @($Snapshot['profiles'])) {
         if (-not $active.ContainsKey($entry.name)) { continue }
-        $diff = @(Get-NRDeclarationDiff -Declared $entry -Actual $active[$entry.name])
-        if ($diff.Count -gt 0) { "$($entry.name): $($diff -join '; ')" }
+        $fields = @(foreach ($field in $entry.Keys) {
+                $persistent = Format-NRFieldValue $entry[$field]
+                $effective = Format-NRFieldValue $active[$entry.name][$field]
+                if ($persistent -ne $effective) { [pscustomobject]@{ Field = $field; Persistent = $persistent; Active = $effective } }
+            })
+        if ($fields.Count -gt 0) { [pscustomobject]@{ Name = $entry.name; Fields = $fields } }
     }
 }
 function Get-NRDynamicUndeclared {
@@ -166,10 +168,9 @@ function Get-NRDynamicUndeclared {
         $identity = Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $entry
         if ($identity -notin $declared) {
             $snippet = Get-NRDeclarationSnippet -Kind dynamicKeyword -Entry $entry
-            [pscustomobject]@{
-                Keyword     = $entry.keyword
-                Snippet     = $snippet | ConvertTo-Json -Compress -Depth 4
-                Declaration = [pscustomobject]$snippet
+            [pscustomobject]@{ Keyword = $entry.keyword
+                Snippet                = $snippet | ConvertTo-Json -Compress -Depth 4
+                Declaration            = [pscustomobject]$snippet
             }
         }
     }
@@ -203,9 +204,7 @@ function Get-NRReport {
     )
     $firstSeen = @{}
     if ($RecordSummary) {
-        foreach ($key in $RecordSummary.Templates.Keys) {
-            $firstSeen[$key] = $RecordSummary.Templates[$key].FirstSeen
-        }
+        foreach ($key in $RecordSummary.Templates.Keys) { $firstSeen[$key] = $RecordSummary.Templates[$key].FirstSeen }
     }
     $acceptedKeys = @(Get-NRDeclarationSection -Declaration $Declaration -Kind accepted |
             ForEach-Object { $_['templateKey'] })
@@ -213,13 +212,9 @@ function Get-NRReport {
     $previousExternal = $Snapshot['previousExternalKeys']
     $externalAttention = @(Get-NRExternalAttentionItem -External $external -PreviousKey $previousExternal)
     $externalCounts = [ordered]@{}
-    foreach ($group in $external | Group-Object source) {
-        $externalCounts[$group.Name] = $group.Count
-    }
+    foreach ($group in $external | Group-Object source) { $externalCounts[$group.Name] = $group.Count }
     $declaredSet = @(
-        $sectionByKind = [ordered]@{ profile = 'profiles'; nrpt = 'nrpt'
-            dynamicKeyword = 'dynamicKeywords'
-        }
+        $sectionByKind = [ordered]@{ profile = 'profiles'; nrpt = 'nrpt'; dynamicKeyword = 'dynamicKeywords' }
         foreach ($kind in $sectionByKind.Keys) {
             $actual = @($Snapshot[$sectionByKind[$kind]])
             Get-NRDeclaredSetItem -Kind $kind -Actual $actual -Declared @(Get-NRDeclarationSection -Declaration $Declaration -Kind $kind)
@@ -231,12 +226,8 @@ function Get-NRReport {
         Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey $acceptedKeys -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
         $externalAttention
     )
-    $currentExternalKeys = @($external |
-            ForEach-Object { Get-NRExternalRuleKey -Rule $_ })
-    $externalRemoved = if ($null -eq $previousExternal) { 0 } else {
-        @($previousExternal |
-                Where-Object { $_ -notin $currentExternalKeys }).Count
-    }
+    $currentExternalKeys = @($external | ForEach-Object { Get-NRExternalRuleKey -Rule $_ })
+    $externalRemoved = if ($null -eq $previousExternal) { 0 } else { @($previousExternal | Where-Object { $_ -notin $currentExternalKeys }).Count }
     $summary = [ordered]@{
         capturedAt        = $Snapshot.capturedAt
         fullCheck         = $Snapshot.fullCheck
@@ -256,15 +247,26 @@ function Get-NRReport {
         ExitCode  = if ($attention.Count -gt 0) { 1 } else { 0 }
     }
 }
+function Format-NRProfileActiveDiff {
+    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Diff)
+    $valueLabel = @{ '' = '（空）'; NotConfigured = 'NotConfigured（未設定。実効値では既定値に解決される）' }
+    foreach ($entry in $Diff) {
+        "プロファイル実効値の差（ActiveStore）: $($entry.Name)"
+        foreach ($field in @($entry.Fields)) {
+            "  $($field.Field):"
+            "    PersistentStore（設定値）: $($valueLabel[$field.Persistent] ?? $field.Persistent)"
+            "    ActiveStore（実効値）: $($valueLabel[$field.Active] ?? $field.Active)"
+        }
+    }
+}
 function Format-NRReportSummary {
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] [object] $Report)
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("Captured: $($Report.Summary.capturedAt)  Rules: $($Report.Summary.ruleCount)  FullCheck: $($Report.Summary.fullCheck)")
-    $counts = foreach ($name in $Report.Summary.classCounts.Keys) {
-        "$name=$($Report.Summary.classCounts[$name])"
-    }
+    $counts = $Report.Summary.classCounts.Keys |
+        ForEach-Object { "$_=$($Report.Summary.classCounts[$_])" }
     $lines.Add("Classes: $($counts -join ' ')")
     $external = $Report.Summary.externalCounts
     if ($external.Count -eq 0) { $lines.Add('管理対象外ストア由来: なし') }
@@ -276,9 +278,7 @@ function Format-NRReportSummary {
     if ($Report.Summary.externalRemoved -gt 0) {
         $lines.Add("管理対象外ストア由来の減少: $($Report.Summary.externalRemoved)件")
     }
-    foreach ($diff in @($Report.Summary.profileActiveDiff)) {
-        $lines.Add("プロファイル実効値の差（ActiveStore）: $diff")
-    }
+    $lines.AddRange([string[]]@(Format-NRProfileActiveDiff -Diff @($Report.Summary.profileActiveDiff)))
     $delta = $Report.Summary.delta
     if ($delta.OutboundNew -gt 0) {
         $lines.Add("Outbound新規テンプレート: $($delta.OutboundNew)件")

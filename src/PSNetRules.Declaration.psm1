@@ -351,4 +351,4 @@ function Get-NRDeclareSource {
 }
 Export-ModuleMember -Function ConvertTo-NRDeclaredSetEntry, Get-NRDeclarationIdentity,
 ConvertTo-NRDeclarationEntry, Read-NRDeclarationFile, Get-NRDeclarationSection, Get-NRDeclarationError,
-Get-NRDeclarationDiff, Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField
+Get-NRDeclarationDiff, Format-NRFieldValue, Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField

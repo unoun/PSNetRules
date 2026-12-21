@@ -38,7 +38,10 @@ Classes: <クラス名>=<件数> ...
 要約には、capture 日時、ルール件数、フルチェックかどうか、
 クラス別件数、管理対象外ストア由来（GPO/MDM/Dynamic 等）の件数と
 前回からの減少、プロファイル実効値（ActiveStore）と
-PersistentStore 設定値の差、Outbound 新規テンプレート件数、
+PersistentStore 設定値の差（プロファイルごとに、差のある項目を複数行で
+出し、項目名の下に PersistentStore（設定値）と ActiveStore（実効値）を
+対比する。`NotConfigured` は未設定で実効値では既定値に解決されることを
+併記し、空値は「（空）」と表示する）、Outbound 新規テンプレート件数、
 クラス定義の `summary.countDelta` が真のクラスの増減（デフォルトでは capability 系）、SystemDefaults ベースラインの変化、
 未宣言の Dynamic Keyword（宣言用スニペット付き）が出る。
 該当がない要約行は出ない。管理対象外ストア由来の行だけは
@@ -63,6 +66,12 @@ PersistentStore 設定値の差、Outbound 新規テンプレート件数、
   （`capturedAt`、`fullCheck`、`classCounts`、`ruleCount`、
   `nrptCount`、`packageCount`、`externalCounts`、`externalRemoved`、
   `profileActiveDiff`、`dynamicUndeclared`、`delta`）。
+  `profileActiveDiff` の各要素はプロファイル名 `Name` と、差のある
+  項目の配列 `Fields` を持ち、`Fields` の各要素は項目名 `Field`、
+  PersistentStore の設定値 `Persistent`、ActiveStore の実効値
+  `Active`（いずれも生の値。空値は空文字列、`NotConfigured` はそのまま）
+  を持つ。テキスト形式では項目ごとに複数行で対比し、`NotConfigured`
+  の意味と空値「（空）」を併記する。
   `dynamicUndeclared` の各要素は `Keyword`、`Snippet`、
   `Declaration` を持つ。`delta` は `OutboundNew`（Outbound 新規
   テンプレート件数）、`ClassDeltas`（`summary.countDelta` が真の

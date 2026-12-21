@@ -394,9 +394,14 @@ Describe 'declared-set report details' {
                 namespace = @('.a'); nameServers = @(); displayName = ''
                 comment                   = ''
             })
-        $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true })
+        $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true
+                defaultInboundAction     = 'NotConfigured'
+                disabledInterfaceAliases = @('NotConfigured')
+            })
         $snapshot.activeProfiles = @([ordered]@{ name = 'Public'
                 enabled                               = $false
+                defaultInboundAction                  = 'Block'
+                disabledInterfaceAliases              = @()
             })
         $declaration = [pscustomobject]@{
             Deviations = @(); Accepted = @()
@@ -409,8 +414,28 @@ Describe 'declared-set report details' {
         $report = Get-NRReport -Snapshot $snapshot -Declaration $declaration `
             -RecordSummary $null
         $report.Attention.Count | Should-Be 0
-        $report.Summary.profileActiveDiff[0] |
-            Should-MatchString 'Public: enabled'
+        $report.Summary.profileActiveDiff[0].Name | Should-Be 'Public'
+        @($report.Summary.profileActiveDiff[0].Fields.Field) |
+            Should-BeCollection @(
+                'enabled', 'defaultInboundAction', 'disabledInterfaceAliases')
+        $report.Summary.profileActiveDiff[0].Fields[1].Persistent |
+            Should-Be 'NotConfigured'
+        $report.Summary.profileActiveDiff[0].Fields[1].Active |
+            Should-Be 'Block'
+        $report.Summary.profileActiveDiff[0].Fields[2].Active |
+            Should-Be ''
+        (Format-NRReport -Report $report).Contains((@(
+                    'プロファイル実効値の差（ActiveStore）: Public'
+                    '  enabled:'
+                    '    PersistentStore（設定値）: True'
+                    '    ActiveStore（実効値）: False'
+                    '  defaultInboundAction:'
+                    '    PersistentStore（設定値）: NotConfigured（未設定。実効値では既定値に解決される）'
+                    '    ActiveStore（実効値）: Block'
+                    '  disabledInterfaceAliases:'
+                    '    PersistentStore（設定値）: NotConfigured（未設定。実効値では既定値に解決される）'
+                    '    ActiveStore（実効値）: （空）'
+                ) -join "`n")) | Should-BeTrue
         $noProfiles = New-Snapshot @()
         $noProfiles.activeProfiles = $snapshot.activeProfiles
         (Get-NRReport -Snapshot $noProfiles -Declaration $declaration `
@@ -436,6 +461,17 @@ Describe 'declared-set report details' {
 }
 
 Describe 'active profile diff absence' {
+    It 'reports a single differing field' {
+        $snapshot = New-Snapshot @()
+        $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true })
+        $snapshot.activeProfiles = @([ordered]@{ name = 'Public'; enabled = $false })
+        $diff = @((Get-NRReport -Snapshot $snapshot `
+                    -Declaration $script:noDeclarations `
+                    -RecordSummary $null).Summary.profileActiveDiff)
+        $diff.Count | Should-Be 1
+        $diff[0].Fields.Count | Should-Be 1
+        $diff[0].Fields[0].Field | Should-Be 'enabled'
+    }
     It 'is empty when active matches or has no same-name profile' {
         $snapshot = New-Snapshot @()
         $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true })

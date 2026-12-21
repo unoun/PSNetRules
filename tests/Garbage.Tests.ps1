@@ -48,9 +48,13 @@ Describe 'Get-NRGarbage duplicates' {
         $items[0].Name | Should-Be '{B}'
         $items[0].Confidence | Should-Be 'high'
         $items[0].Command | Should-Be "Remove-NetFirewallRule -Name '{B}'"
-        $items[0].Reason | Should-Be ("Deletion candidate '{B}' (displayName Rule One); " +
-            "identical to duplicate counterpart '{A}' (displayName Rule One) " +
-            'in every field except the name')
+        $items[0].Reason | Should-Be (@(
+                "Deletion candidate: '{B}'"
+                '  DisplayName: Rule One'
+                "Duplicate counterpart: '{A}'"
+                '  DisplayName: Rule One'
+                'Identical in every field except the name'
+            ) -join "`n")
     }
     It 'flags superseded versions in a template' {
         $old = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'
@@ -326,10 +330,11 @@ Describe 'Format-NRGarbage' {
         Format-NRGarbage -Item $items | Should-MatchString 'program-missing'
         Format-NRGarbage -Item $items |
             Should-MatchString 'Rule One; Inbound Allow enabled TCP 5353; group Contoso Group'
-        Format-NRGarbage -Item $items -Commands | Should-Be (
-            "# [high] program-missing; Rule One; Inbound Allow enabled TCP 5353; group Contoso Group; " +
-            "C:\Gone\app.exe; Program 'C:\Gone\app.exe' does not exist`n" +
-            "Remove-NetFirewallRule -Name 'Rule1'")
+        Format-NRGarbage -Item $items -Commands | Should-Be (@(
+                '# [high] program-missing; Rule One; Inbound Allow enabled TCP 5353; group Contoso Group; C:\Gone\app.exe'
+                "#   Program 'C:\Gone\app.exe' does not exist"
+                "Remove-NetFirewallRule -Name 'Rule1'"
+            ) -join "`n")
         Format-NRGarbage -Item @() | Should-Be 'No garbage candidates.'
         Format-NRGarbage -Item @() -Commands | Should-Be ''
     }
@@ -349,12 +354,15 @@ Describe 'Format-NRGarbage' {
         $commands = Format-NRGarbage -Item $items -Commands
         @($commands -split "`n" | Where-Object {
                 $_ -like 'Remove-NetFirewallRule*' }).Count | Should-Be 1
-        ($commands -split "`n")[0] | Should-Be (
-            '# [medium/high] superseded-version, program-missing; ' +
-            'Inbound Allow disabled TCP; C:\App\1.0.0.0\app.exe; ' +
-            "Deletion candidate '{A}'; newest counterpart '{B}' (displayName Rule One); " +
-            'template has 2 instances; ' +
-            "Program 'C:\App\1.0.0.0\app.exe' does not exist")
+        $commands | Should-Be (@(
+                '# [medium/high] superseded-version, program-missing; Inbound Allow disabled TCP; C:\App\1.0.0.0\app.exe'
+                "#   Deletion candidate: '{A}'"
+                "#   Newest counterpart: '{B}'"
+                '#     DisplayName: Rule One'
+                '#   Template has 2 instances'
+                "#   Program 'C:\App\1.0.0.0\app.exe' does not exist"
+                "Remove-NetFirewallRule -Name '{A}'"
+            ) -join "`n")
     }
     It 'shows the package when there is no program' {
         $rule = New-Rule @{ name = 'Cap'; class = 'capability'
@@ -401,9 +409,12 @@ Describe 'Format-NRGarbage' {
                 Detail                 = 'Second detail'
             }
         )
-        Format-NRGarbage -Item $detailed -Commands | Should-Be (
-            "# [high/low] one, two; First detail; first; second`n" +
-            "Remove-NetFirewallRule -Name 'A'")
+        Format-NRGarbage -Item $detailed -Commands | Should-Be (@(
+                '# [high/low] one, two; First detail'
+                '#   first'
+                '#   second'
+                "Remove-NetFirewallRule -Name 'A'"
+            ) -join "`n")
     }
 }
 
@@ -589,17 +600,39 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
         $items.Count | Should-Be 1
         $items[0].Signal | Should-Be 'superseded-version'
         $items[0].Name | Should-Be $b.name
-        $items[0].Reason | Should-Be (
-            "Deletion candidate 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities' " +
-            '(displayName Copilot; group Copilot); duplicate counterpart ' +
-            "'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities' " +
-            '(displayName Microsoft 365 (Office); group Microsoft 365 (Office)); ' +
-            "AppContainer mapping displayName 'Copilot' for moniker 'Contoso.App_abcdefghijklm'; " +
-            'template has 2 instances with no version to order them')
-        $commands = Format-NRGarbage -Item $items -Commands
-        ($commands -split "`n")[0] | Should-MatchString 'Deletion candidate'
-        ($commands -split "`n")[0] | Should-MatchString 'duplicate counterpart'
-        ($commands -split "`n")[0] | Should-MatchString "AppContainer mapping displayName 'Copilot'"
+        $items[0].Reason | Should-Be (@(
+                "Deletion candidate: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+                '  DisplayName: Copilot'
+                '  Group: Copilot'
+                "Duplicate counterpart: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+                '  DisplayName: Microsoft 365 (Office)'
+                '  Group: Microsoft 365 (Office)'
+                "AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
+                'Template has 2 instances with no version to order them'
+            ) -join "`n")
+        Format-NRGarbage -Item $items | Should-Be (@(
+                '[medium] superseded-version Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities - Copilot; Outbound Allow enabled TCP 5353; group Copilot; package Contoso.App_abcdefghijklm'
+                "  Deletion candidate: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+                '    DisplayName: Copilot'
+                '    Group: Copilot'
+                "  Duplicate counterpart: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+                '    DisplayName: Microsoft 365 (Office)'
+                '    Group: Microsoft 365 (Office)'
+                "  AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
+                '  Template has 2 instances with no version to order them'
+            ) -join "`n")
+        Format-NRGarbage -Item $items -Commands | Should-Be (@(
+                '# [medium] superseded-version; Copilot; Outbound Allow enabled TCP 5353; group Copilot; package Contoso.App_abcdefghijklm'
+                "#   Deletion candidate: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+                '#     DisplayName: Copilot'
+                '#     Group: Copilot'
+                "#   Duplicate counterpart: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+                '#     DisplayName: Microsoft 365 (Office)'
+                '#     Group: Microsoft 365 (Office)'
+                "#   AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
+                '#   Template has 2 instances with no version to order them'
+                "Remove-NetFirewallRule -Name 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+            ) -join "`n")
         $items[0].Detail | Should-MatchString 'group Copilot'
         $items[0].Reason | Should-NotMatchString 'newest'
     }
@@ -613,15 +646,26 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rules)) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
         $items.Count | Should-Be 2
-        ($items | Where-Object Name -EQ '{B}').Reason | Should-Be (
-            "Deletion candidate '{B}' (displayName Rule One; group Group B); " +
-            "duplicate counterparts '{A}' (displayName Rule One), '{C}' (displayName Rule One); " +
-            'template has 3 instances with no version to order them')
-        ($items | Where-Object Name -EQ '{C}').Reason | Should-Be (
-            "Deletion candidate '{C}' (displayName Rule One); " +
-            "duplicate counterparts '{A}' (displayName Rule One), " +
-            "'{B}' (displayName Rule One; group Group B); " +
-            'template has 3 instances with no version to order them')
+        ($items | Where-Object Name -EQ '{B}').Reason | Should-Be (@(
+                "Deletion candidate: '{B}'"
+                '  DisplayName: Rule One'
+                '  Group: Group B'
+                "Duplicate counterpart: '{A}'"
+                '  DisplayName: Rule One'
+                "Duplicate counterpart: '{C}'"
+                '  DisplayName: Rule One'
+                'Template has 3 instances with no version to order them'
+            ) -join "`n")
+        ($items | Where-Object Name -EQ '{C}').Reason | Should-Be (@(
+                "Deletion candidate: '{C}'"
+                '  DisplayName: Rule One'
+                "Duplicate counterpart: '{A}'"
+                '  DisplayName: Rule One'
+                "Duplicate counterpart: '{B}'"
+                '  DisplayName: Rule One'
+                '  Group: Group B'
+                'Template has 3 instances with no version to order them'
+            ) -join "`n")
     }
     It 'claims a newest only when a version orders the instances' {
         $old = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'
@@ -634,8 +678,13 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
         }
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($old, $new)) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
-        $items[0].Reason | Should-Be ("Deletion candidate '{A}' (displayName Rule One); " +
-            "newest counterpart '{B}' (displayName Rule One); template has 2 instances")
+        $items[0].Reason | Should-Be (@(
+                "Deletion candidate: '{A}'"
+                '  DisplayName: Rule One'
+                "Newest counterpart: '{B}'"
+                '  DisplayName: Rule One'
+                'Template has 2 instances'
+            ) -join "`n")
     }
     It 'names one newest when the top version is tied' {
         $rules = foreach ($pair in @(@('{A}', '1.0.0.0'), @('{B}', '2.0.0.0'), @('{C}', '2.0.0.0'))) {
@@ -649,9 +698,15 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rules)) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
         $items.Count | Should-Be 1
-        $items[0].Reason | Should-Be ("Deletion candidate '{A}' (displayName Rule One); " +
-            "newest counterparts '{B}' (displayName Rule One), '{C}' (displayName Rule One); " +
-            'template has 3 instances')
+        $items[0].Reason | Should-Be (@(
+                "Deletion candidate: '{A}'"
+                '  DisplayName: Rule One'
+                "Newest counterpart: '{B}'"
+                '  DisplayName: Rule One'
+                "Newest counterpart: '{C}'"
+                '  DisplayName: Rule One'
+                'Template has 3 instances'
+            ) -join "`n")
     }
     It 'reports unknown origin at low confidence unless declared' {
         $rule = New-Rule @{ name = 'windows_ie_ac_001-Out-Allow-AllCapabilities'

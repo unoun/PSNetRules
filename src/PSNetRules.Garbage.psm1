@@ -69,30 +69,29 @@ function Get-NRExactDuplicate {
             for ($index = 1; $index -lt $group.Count; $index++) {
                 if ('duplicate' -notin @($group[$index].garbage['checks'])) { continue }
                 Get-NRGarbageItem -Rule $group[$index] -Signal 'exact-duplicate' -Confidence 'high' `
-                    -Reason "Deletion candidate $(Get-NRDuplicateLabel -Rule $group[$index]); identical to duplicate counterpart $(Get-NRDuplicateLabel -Rule $group[0]) in every field except the name"
+                    -Reason "$(Get-NRDuplicateLabel -Rule $group[$index] -Label 'Deletion candidate')`n$(Get-NRDuplicateLabel -Rule $group[0] -Label 'Duplicate counterpart')`nIdentical in every field except the name"
             }
         }
     }
 }
 function Get-NRDuplicateLabel {
     [CmdletBinding()] [OutputType([string])]
-    param([Parameter(Mandatory)] [hashtable] $Rule)
-    $parts = @(if ($Rule.displayName) { "displayName $($Rule.displayName)" }
-        if ($Rule.group) { "group $($Rule.group)" })
-    if ($parts) { "'$($Rule.name)' ($($parts -join '; '))" } else { "'$($Rule.name)'" }
+    param([Parameter(Mandatory)] [hashtable] $Rule, [Parameter(Mandatory)] [string] $Label)
+    $parts = @("$Label`: '$($Rule.name)'"
+        if ($Rule.displayName) { "  DisplayName: $($Rule.displayName)" }
+        if ($Rule.group) { "  Group: $($Rule.group)" })
+    $parts -join "`n"
 }
 function Get-NRSupersededReason {
     [CmdletBinding()] [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Rule, [Parameter(Mandatory)] [array] $Other,
         [Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [string] $Tail,
         [AllowEmptyCollection()] [array] $Mapping = @())
-    $label = @($Other | ForEach-Object { Get-NRDuplicateLabel -Rule $_ })
-    $counterpart = "$Kind counterpart"
-    if ($label.Count -gt 1) { $counterpart += 's' }
+    $label = @($Other | ForEach-Object { Get-NRDuplicateLabel -Rule $_ -Label "$Kind counterpart" })
     $entry = $Mapping | Where-Object { $_.moniker -eq $Rule.packageFamilyName -and $_.displayName } |
         Select-Object -First 1
-    $note = if ($entry) { "; AppContainer mapping displayName '$($entry.displayName)' for moniker '$($entry.moniker)'" } else { '' }
-    "Deletion candidate $(Get-NRDuplicateLabel -Rule $Rule); $counterpart $($label -join ', ')$note; $Tail"
+    $note = if ($entry) { "`nAppContainer mapping DisplayName: '$($entry.displayName)' for moniker '$($entry.moniker)'" } else { '' }
+    "$(Get-NRDuplicateLabel -Rule $Rule -Label 'Deletion candidate')`n$($label -join "`n")$note`n$Tail"
 }
 function Get-NRSupersededGroup {
     [CmdletBinding()] param([Parameter(Mandatory)] [array] $Group, [AllowEmptyCollection()] [array] $Mapping = @())
@@ -100,19 +99,19 @@ function Get-NRSupersededGroup {
     $max = ($entries.version | Sort-Object -Descending | Select-Object -First 1)
     # Only a version difference identifies the newer instance.
     if ($max -eq [version]'0.0') {
-        $tail = "template has $($Group.Count) instances with no version to order them"
+        $tail = "Template has $($Group.Count) instances with no version to order them"
         foreach ($rule in $Group[1..($Group.Count - 1)]) {
             $other = @($Group | Where-Object name -NE $rule.name)
             Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' -Confidence 'medium' `
-                -Reason (Get-NRSupersededReason -Rule $rule -Other $other -Kind 'duplicate' -Tail $tail -Mapping $Mapping)
+                -Reason (Get-NRSupersededReason -Rule $rule -Other $other -Kind 'Duplicate' -Tail $tail -Mapping $Mapping)
         }
         return
     }
     $newest = @($entries | Where-Object version -EQ $max | ForEach-Object { $_.rule })
-    $tail = "template has $($Group.Count) instances"
+    $tail = "Template has $($Group.Count) instances"
     foreach ($entry in $entries | Where-Object version -LT $max) {
         Get-NRGarbageItem -Rule $entry.rule -Signal 'superseded-version' -Confidence 'medium' `
-            -Reason (Get-NRSupersededReason -Rule $entry.rule -Other $newest -Kind 'newest' -Tail $tail -Mapping $Mapping)
+            -Reason (Get-NRSupersededReason -Rule $entry.rule -Other $newest -Kind 'Newest' -Tail $tail -Mapping $Mapping)
     }
 }
 function Get-NRSuperseded {
@@ -301,8 +300,9 @@ function Format-NRGarbage {
             if ($entry.PSObject.Properties['Signal']) {
                 $confidence = @($same.Confidence | Select-Object -Unique) -join '/'
                 $signal = @($same.Signal | Select-Object -Unique) -join ', '
-                $reason = @($same.Reason | Select-Object -Unique) -join '; '
-                $lines.Add("# [$confidence] $signal; $($entry.Detail); $reason")
+                $reason = @($same.Reason | Select-Object -Unique) -join "`n"
+                $lines.Add("# [$confidence] $signal; $($entry.Detail)")
+                $lines.Add('#   ' + ($reason -replace "`n", "`n#   "))
             }
             $lines.Add($group.Name)
         }
@@ -311,7 +311,7 @@ function Format-NRGarbage {
     }
     if (-not $Item.Count) { 'No garbage candidates.'; return }
     $lines = foreach ($entry in $Item) {
-        "[$($entry.Confidence)] $($entry.Signal) $($entry.Name) - $($entry.Detail)`n  $($entry.Reason)"
+        "[$($entry.Confidence)] $($entry.Signal) $($entry.Name) - $($entry.Detail)`n  $($entry.Reason -replace "`n", "`n  ")"
     }
     $lines -join "`n"
 }
