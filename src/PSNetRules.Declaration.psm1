@@ -18,11 +18,14 @@ $script:NRDynamicField = [ordered]@{
 }
 $script:NRDeclarationSection = [ordered]@{ deviation = 'deviations'
     accepted = 'accepted'; profile = 'profiles'; nrpt = 'nrpt'
-    dynamicKeyword = 'dynamicKeywords' }
+    dynamicKeyword                                   = 'dynamicKeywords'
+}
 function Get-NRFieldTable {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind)
-    switch ($Kind) { 'profile' { $script:NRProfileField }
-        'nrpt' { $script:NRNrptField } 'dynamicKeyword' { $script:NRDynamicField } }
+    switch ($Kind) {
+        'profile' { $script:NRProfileField }
+        'nrpt' { $script:NRNrptField } 'dynamicKeyword' { $script:NRDynamicField }
+    }
 }
 function Get-NRAllowedField {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind)
@@ -68,7 +71,7 @@ function Get-NRDeclarationIdentity {
     if ($Kind -eq 'nrpt') {
         if (-not $Entry.Contains('namespace')) { ''; return }
         (@($Entry.namespace) | ForEach-Object {
-                $_.Trim().ToLowerInvariant() } | Sort-Object) -join ','
+            $_.Trim().ToLowerInvariant() } | Sort-Object) -join ','
         return
     }
     if (-not $Entry.Contains($field)) { ''; return }
@@ -187,8 +190,8 @@ function Format-NRCommandPart {
     [CmdletBinding()] param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [string] $Field, [AllowNull()] [object] $Value)
     $parameter = (Get-NRFieldTable -Kind $Kind)[$Field][0]
     $rendered = if ($Value -is [array]) {
-        '@(' + ((@($Value) | ForEach-Object { "'$_'" }) -join ', ') + ')' }
-    elseif ($Value -is [bool]) { "`$$Value" } else { "'$Value'" }
+        '@(' + ((@($Value) | ForEach-Object { "'$_'" }) -join ', ') + ')'
+    } elseif ($Value -is [bool]) { "`$$Value" } else { "'$Value'" }
     "-$parameter $rendered"
 }
 function Get-NRRealizeCommand {
@@ -248,7 +251,7 @@ function Get-NRDeclaredSetItem {
             $snippet = Get-NRDeclarationSnippet -Kind $kind -Entry $entry
             [pscustomobject]@{
                 Kind = "undeclared-$kind"; Name = $identity
-                Detail = "Undeclared $kind '$identity'"
+                Detail  = "Undeclared $kind '$identity'"
                 Snippet = $snippet | ConvertTo-Json -Compress -Depth 4
                 Command = ''; Declaration = [pscustomobject]$snippet
             }
@@ -258,7 +261,7 @@ function Get-NRDeclaredSetItem {
         if ($diff.Count -gt 0) {
             [pscustomobject]@{
                 Kind = "$kind-mismatch"; Name = $identity
-                Detail = "$kind '$identity' differs: $($diff -join '; ')"
+                Detail  = "$kind '$identity' differs: $($diff -join '; ')"
                 Snippet = ''; Declaration = $null
                 Command = Get-NRRealizeCommand -Kind $kind -Declared $declaration -Actual $entry
             }
@@ -268,7 +271,7 @@ function Get-NRDeclaredSetItem {
         if (-not $actualByIdentity.ContainsKey($identity)) {
             [pscustomobject]@{
                 Kind = "declared-$kind-missing"; Name = $identity
-                Detail = "Declared $kind '$identity' does not exist"
+                Detail  = "Declared $kind '$identity' does not exist"
                 Snippet = ''; Declaration = $null
                 Command = Get-NRRealizeCommand -Kind $kind -Declared $declaredByIdentity[$identity] -Actual $null
             }
@@ -284,7 +287,7 @@ function Merge-NRDeclarationEntry {
             (Get-NRDeclarationIdentity -Kind $kind -Entry $_) -eq $identity }) | Select-Object -First 1
     if (-not $existing) { $List.Add($Entry); "Added $kind declaration '$identity'"; return }
     $diff = @(Get-NRDeclarationDiff -Declared $Entry -Actual $existing) +
-        @(Get-NRDeclarationDiff -Declared $existing -Actual $Entry)
+    @(Get-NRDeclarationDiff -Declared $existing -Actual $Entry)
     if ($diff.Count -eq 0) { "Unchanged $kind declaration '$identity'"; return }
     $List[$List.IndexOf($existing)] = $Entry
     "Replaced $kind declaration '$identity': $($diff -join '; ')"
@@ -299,20 +302,23 @@ function Invoke-NRDeclare {
     $sections = [ordered]@{}
     foreach ($kind in $script:NRDeclarationSection.Keys) {
         $sections[$script:NRDeclarationSection[$kind]] =
-            [System.Collections.Generic.List[object]]::new([object[]]@(
-                    Get-NRDeclarationSection -Declaration $current -Kind $kind))
+        [System.Collections.Generic.List[object]]::new([object[]]@(
+                Get-NRDeclarationSection -Declaration $current -Kind $kind))
     }
     $lines = foreach ($entry in $incoming) {
-        Merge-NRDeclarationEntry -Entry $entry -List $sections[$script:NRDeclarationSection[$entry.kind]] }
+        Merge-NRDeclarationEntry -Entry $entry -List $sections[$script:NRDeclarationSection[$entry.kind]]
+    }
     $merged = [pscustomobject]@{ Deviations = @($sections.deviations); Accepted = @($sections.accepted)
         Profiles = @($sections.profiles); Nrpt = @($sections.nrpt)
-        DynamicKeywords = @($sections.dynamicKeywords) }
+        DynamicKeywords = @($sections.dynamicKeywords)
+    }
     $errors = @(Get-NRDeclarationError -Declaration $merged -PolicyId $PolicyId)
     if ($errors.Count -gt 0) { throw ($errors -join '; ') }
     if ($PSCmdlet.ShouldProcess($Path, 'Merge declarations')) {
         $output = [ordered]@{}
         foreach ($section in $sections.Keys) { $output[$section] = @($sections[$section]) }
-        Write-NRAtomicFile -Path $Path -Content ($output | ConvertTo-Json -Depth 6) }
+        Write-NRAtomicFile -Path $Path -Content ($output | ConvertTo-Json -Depth 6)
+    }
     $lines -join "`n"
 }
 function Get-NRDeclareSource {
@@ -327,5 +333,5 @@ function Get-NRDeclareSource {
     , $source
 }
 Export-ModuleMember -Function Get-NRFieldTable, ConvertTo-NRDeclaredSetEntry, Get-NRDeclarationIdentity,
-    ConvertTo-NRDeclarationEntry, Read-NRDeclarationFile, Get-NRDeclarationSection, Get-NRDeclarationError,
-    Get-NRDeclarationDiff, Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField
+ConvertTo-NRDeclarationEntry, Read-NRDeclarationFile, Get-NRDeclarationSection, Get-NRDeclarationError,
+Get-NRDeclarationDiff, Get-NRDeclarationSnippet, Get-NRRealizeCommand, Get-NRDeclaredSetItem, Invoke-NRDeclare, Get-NRAllowedField

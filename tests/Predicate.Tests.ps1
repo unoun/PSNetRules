@@ -3,9 +3,10 @@ BeforeAll {
     $script:rule = @{
         name = 'Microsoft.Foo-Out-Allow-AllCapabilities'; group = 'Foo Group'
         owner = 'S-1-5-18'; program = 'Any'; displayName = 'Foo'
-        packageFamily = 'Microsoft.Foo_abcdefghijklm'
+        packageFamilyName = 'Microsoft.Foo_abcdefghijklm'; groupPackageName = 'Microsoft.Foo'
+        hasGroupPackageName = $true
         inSystemDefaults = $false; hasPackage = $true; enabled = $true
-        hasPackageFamily = $true; localPort = 'Any'
+        hasPackageFamilyName = $true; localPort = 'Any'
         interfaceAlias = 'Wi-Fi'; service = 'Any'
         direction = 'Outbound'; action = 'Allow'; class = 'capability'
         protocol = 'Any'; profile = 'Any'
@@ -51,10 +52,12 @@ Describe 'Test-NRPredicate' {
         Test-NRPredicate -Rule $script:rule -Match @{ programRegex = '^Any$' } | Should-BeTrue
         Test-NRPredicate -Rule $script:rule -Match @{ displayNameRegex = '^Foo$' } |
             Should-BeTrue
-        Test-NRPredicate -Rule $script:rule -Match @{ packageFamilyRegex = 'microsoft\.foo' } |
+        Test-NRPredicate -Rule $script:rule -Match @{ packageFamilyNameRegex = 'microsoft\.foo' } |
             Should-BeTrue
-        Test-NRPredicate -Rule $script:rule -Match @{ packageFamilyRegex = 'Bar' } |
+        Test-NRPredicate -Rule $script:rule -Match @{ packageFamilyNameRegex = 'Bar' } |
             Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{ groupPackageNameRegex = '^Microsoft\.Foo$' } |
+            Should-BeTrue
     }
     It 'matches boolean conditions' {
         Test-NRPredicate -Rule $script:rule -Match @{ inSystemDefaults = $false } |
@@ -62,10 +65,12 @@ Describe 'Test-NRPredicate' {
         Test-NRPredicate -Rule $script:rule -Match @{ inSystemDefaults = $true } |
             Should-BeFalse
         Test-NRPredicate -Rule $script:rule -Match @{ hasPackage = $true } | Should-BeTrue
-        Test-NRPredicate -Rule $script:rule -Match @{ hasPackageFamily = $true } |
+        Test-NRPredicate -Rule $script:rule -Match @{ hasPackageFamilyName = $true } |
             Should-BeTrue
-        Test-NRPredicate -Rule $script:rule -Match @{ hasPackageFamily = $false } |
+        Test-NRPredicate -Rule $script:rule -Match @{ hasPackageFamilyName = $false } |
             Should-BeFalse
+        Test-NRPredicate -Rule $script:rule -Match @{ hasGroupPackageName = $true } |
+            Should-BeTrue
         Test-NRPredicate -Rule $script:rule -Match @{ enabled = $true } | Should-BeTrue
         Test-NRPredicate -Rule $script:rule -Match @{ enabled = $false } | Should-BeFalse
     }

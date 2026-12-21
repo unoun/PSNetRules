@@ -36,13 +36,16 @@ function Merge-NRTemplateRecord {
         [Parameter(Mandatory)] [string] $Timestamp
     )
     $firstSeen = if ($Template.PSObject.Properties['firstSeen']) {
-        $Template.firstSeen } else { $Timestamp }
+        $Template.firstSeen
+    } else { $Timestamp }
     $lastSeen = if ($Template.PSObject.Properties['lastSeen']) {
-        $Template.lastSeen } else { $Timestamp }
+        $Template.lastSeen
+    } else { $Timestamp }
     if (-not $Templates.ContainsKey($Template.key)) {
         $Templates[$Template.key] = [pscustomobject]@{
             Key = $Template.key; Class = $Template.class
-            FirstSeen = $firstSeen; LastSeen = $lastSeen; Count = $Template.count }
+            FirstSeen = $firstSeen; LastSeen = $lastSeen; Count = $Template.count
+        }
     }
     $Templates[$Template.key].LastSeen = $lastSeen
     $Templates[$Template.key].Count = $Template.count
@@ -68,7 +71,7 @@ function Update-NRLastValue {
     if ($Item.PSObject.Properties['externalKeys'] -and
         $null -ne $Item.externalKeys) { $Last.ExternalKeys = @($Item.externalKeys) }
     if ($Item.PSObject.Properties['classCounts'] -and $Item.classCounts) {
-        $Last.ClassCounts = $Item.classCounts
+        $Last.ClassCounts = @{}; $Item.classCounts.PSObject.Properties | ForEach-Object { $Last.ClassCounts[$_.Name] = $_.Value }
     }
 }
 function Get-NRRecordSummary {
@@ -78,12 +81,12 @@ function Get-NRRecordSummary {
         DeclarationHash = $null; BaselineHash = $null; Timestamp = $null
         # $null: no capture has recorded external keys yet; report
         # treats that as a first capture and flags nothing as new.
-        ExternalKeys = $null; ClassCounts = $null }
+        ExternalKeys = $null; ClassCounts = $null
+    }
     foreach ($item in $Record) {
         Update-NRLastValue -Last $last -Item $item
         foreach ($template in @($item.templates)) {
-            Merge-NRTemplateRecord -Templates $templates `
-                -Template $template -Timestamp $item.timestamp
+            Merge-NRTemplateRecord -Templates $templates -Template $template -Timestamp $item.timestamp
         }
     }
     [pscustomobject]@{
@@ -99,15 +102,16 @@ function ConvertTo-NRSummaryRecord {
     [ordered]@{
         schemaVersion = $script:NRRecordSchemaVersion; type = 'summary'
         timestamp = $Summary.LastTimestamp; osBuild = $Summary.LastOsBuild
-        lastFullCheck = $Summary.LastFullCheck
-        policyHash = $Summary.LastPolicyHash
+        lastFullCheck   = $Summary.LastFullCheck
+        policyHash      = $Summary.LastPolicyHash
         declarationHash = $Summary.LastDeclarationHash
-        baselineHash = $Summary.LastBaselineHash
-        externalKeys = $Summary.LastExternalKeys
-        classCounts = $Summary.LastClassCounts
-        templates = @($Summary.Templates.Values | Sort-Object Key | ForEach-Object {
+        baselineHash    = $Summary.LastBaselineHash
+        externalKeys    = $Summary.LastExternalKeys
+        classCounts     = $Summary.LastClassCounts
+        templates       = @($Summary.Templates.Values | Sort-Object Key | ForEach-Object {
                 [ordered]@{ key = $_.Key; class = $_.Class; count = $_.Count
-                    firstSeen = $_.FirstSeen; lastSeen = $_.LastSeen } })
+                    firstSeen = $_.FirstSeen; lastSeen = $_.LastSeen
+                } })
     }
 }
 function Invoke-NRRecordCompaction {
@@ -147,9 +151,9 @@ function Invoke-NRRecordCompaction {
     $summaryRecord = ConvertTo-NRSummaryRecord -Summary $summary
     $unknown = @($folded | Where-Object {
             $_.Record.type -notin $script:NRKnownRecordTypes } |
-        ForEach-Object { $_.Line })
+            ForEach-Object { $_.Line })
     $lines = @($summaryRecord | ConvertTo-Json -Compress -Depth 8) +
-        $unknown + @($recent | ForEach-Object { $_.Line })
+    $unknown + @($recent | ForEach-Object { $_.Line })
     if ($PSCmdlet.ShouldProcess($Path, 'Compact records')) {
         Write-NRAtomicFile -Path $Path -Content (($lines -join "`n") + "`n")
         $result.Compacted = $true
@@ -158,4 +162,4 @@ function Invoke-NRRecordCompaction {
     $result
 }
 Export-ModuleMember -Function Add-NRRecord, Read-NRRecord, Get-NRRecordSummary,
-    Invoke-NRRecordCompaction
+Invoke-NRRecordCompaction

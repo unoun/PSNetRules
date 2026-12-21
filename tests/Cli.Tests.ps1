@@ -20,9 +20,12 @@ BeforeAll {
                 'service' { [pscustomobject]($base + @{ Service = 'Any' }) }
                 'interface' { [pscustomobject]($base + @{ InterfaceAlias = 'Any' }) }
                 'interfaceType' { [pscustomobject]($base + @{ InterfaceType = 'Any' }) }
-                'security' { [pscustomobject]($base + @{ LocalUser = 'Any'; RemoteUser = 'Any'
-                    RemoteMachine = 'Any'; Authentication = 'NotRequired'
-                    Encryption = 'NotRequired'; OverrideBlockRules = $false }) }
+                'security' {
+                    [pscustomobject]($base + @{ LocalUser = 'Any'; RemoteUser = 'Any'
+                            RemoteMachine = 'Any'; Authentication = 'NotRequired'
+                            Encryption = 'NotRequired'; OverrideBlockRules = $false
+                        })
+                }
             }
         }
         @{
@@ -33,8 +36,9 @@ BeforeAll {
             DynamicKeywords = { }
             Packages        = {
                 [pscustomobject]@{ Name = 'Contoso.App'
-                    PackageFamilyName = 'Contoso.App_abcdefghijklm'
-                    PackageFullName = 'Contoso.App_1.0.0.0_x64__abcdefghijklmdefghijklm'; Version = '1.0.0.0' }
+                    PackageFamilyName   = 'Contoso.App_abcdefghijklm'
+                    PackageFullName = 'Contoso.App_1.0.0.0_x64__abcdefghijklmdefghijklm'; Version = '1.0.0.0'
+                }
             }
             OsBuild         = { '26100' }
         }
@@ -84,15 +88,15 @@ Describe 'Invoke-NRCommand' {
         $explain.ExitCode | Should-Be 0
         $explain.Output | Should-MatchString '"Found": true'
         (Invoke-NRCommand -Command 'explain' -ConfigDir $script:configDir `
-                -Name 'Nope').ExitCode | Should-Be 1
+            -Name 'Nope').ExitCode | Should-Be 1
         (Invoke-NRCommand -Command 'search' -ConfigDir $script:configDir `
-                -Match 'direction=Outbound').Output |
+            -Match 'direction=Outbound').Output |
             Should-MatchString 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
         (Invoke-NRCommand -Command 'search' -ConfigDir $script:configDir `
-                -Match 'direction=Inbound').Output | Should-Be 'No matching rules.'
+            -Match 'direction=Inbound').Output | Should-Be 'No matching rules.'
         (Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir).Output |
             Should-Be 'Configuration is valid.'
-        (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun).Output |
+        (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir).Output |
             Should-Be 'No disposition or class changes.'
         $backup = Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir `
             -Name 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'
@@ -140,8 +144,9 @@ Describe 'Invoke-NRCommand' {
             dispositionOverrides = @(
                 @{ id = 'all'; match = @{}; disposition = 'report' }
                 @{ id = 'shadowed'; match = @{ direction = 'Inbound' }
-                    disposition = 'ignore' })
-            disabledDefaultIds = @()
+                    disposition = 'ignore'
+                })
+            disabledDefaultIds   = @()
         } | ConvertTo-Json -Depth 5 | Set-Content `
             -LiteralPath (Join-Path $script:configDir 'policies.json')
         $result = Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir
@@ -153,15 +158,13 @@ Describe 'Invoke-NRCommand' {
             -InventoryCommand $script:fake
         [ordered]@{
             dispositionOverrides = @(@{ id = 'all'; match = @{}; disposition = 'report' })
-            disabledDefaultIds = @()
+            disabledDefaultIds   = @()
         } | ConvertTo-Json -Depth 5 | Set-Content `
             -LiteralPath (Join-Path $script:configDir 'policies.json')
         $result = Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir
         $result.Output | Should-MatchString 'ignore \(capability\) -> report \(all\); class capability -> capability'
-        (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun).Output |
-            Should-Be $result.Output
         (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir `
-                -DryRun -Json).Output | Should-MatchString '"ToPolicy": "all"'
+            -Json).Output | Should-MatchString '"ToPolicy": "all"'
     }
     It 'WhatIf capture writes nothing' {
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $script:configDir
@@ -201,14 +204,14 @@ Describe 'Invoke-NRCommand exact outputs' {
         (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir).Output |
             Should-MatchString 'Backed up 0 rules'
         (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir `
-                -Match 'direction=Inbound').ExitCode | Should-Be 0
+            -Match 'direction=Inbound').ExitCode | Should-Be 0
         (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir `
-                -Match 'direction=Outbound').ExitCode | Should-Be 1
+            -Match 'direction=Outbound').ExitCode | Should-Be 1
         (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir `
-                -Match 'direction=Outbound').Output |
+            -Match 'direction=Outbound').Output |
             Should-MatchString 'Backed up 2 rules'
         (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir `
-                -Match 'direction=Inbound').Output |
+            -Match 'direction=Inbound').Output |
             Should-MatchString 'Backed up 0 rules'
         $search = Invoke-NRCommand -Command 'search' -ConfigDir $script:configDir -Json
         $search.ExitCode | Should-Be 0
@@ -218,7 +221,7 @@ Describe 'Invoke-NRCommand exact outputs' {
     It 'validate and policy and search exit codes and joined lines' {
         (Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir).ExitCode |
             Should-Be 0
-        (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun).ExitCode |
+        (Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir).ExitCode |
             Should-Be 0
         [ordered]@{
             deviations = @(
@@ -235,10 +238,10 @@ Describe 'Invoke-NRCommand exact outputs' {
         $empty = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $empty
         $message = try { Invoke-NRCommand -Command 'report' -ConfigDir $empty }
-            catch { $_.Exception.Message }
+        catch { $_.Exception.Message }
         $message | Should-MatchString 'No snapshot yet'
         $message = try { Invoke-NRCommand -Command 'explain' -ConfigDir $script:configDir }
-            catch { $_.Exception.Message }
+        catch { $_.Exception.Message }
         $message | Should-MatchString 'explain requires'
         # Inject a failing enumeration: without it, capture succeeds on a
         # real Windows machine and only throws where the cmdlets are
@@ -257,7 +260,7 @@ Describe 'Invoke-NRCommand exact outputs' {
         $snapshot.declarationHash.Length | Should-Be 64
         Remove-Item -LiteralPath (Join-Path $script:configDir 'declarations.json')
         (Invoke-NRCommand -Command 'capture' -ConfigDir $script:configDir `
-                -InventoryCommand $script:fake).ExitCode | Should-Be 0
+            -InventoryCommand $script:fake).ExitCode | Should-Be 0
     }
     It 'init preserves existing declarations and WhatIf writes nothing' {
         $path = Join-Path $script:configDir 'declarations.json'
@@ -289,13 +292,13 @@ Describe 'Invoke-NRCommand joined lines and exit codes' {
         $result.Output -is [string] | Should-BeTrue
         ($result.Output -split "`n").Count | Should-Be 2
     }
-    It 'policy dry-run joins multiple changes into one string' {
+    It 'policy joins multiple changes into one string' {
         [ordered]@{
             dispositionOverrides = @(@{ id = 'all'; match = @{}; disposition = 'report' })
-            disabledDefaultIds = @()
+            disabledDefaultIds   = @()
         } | ConvertTo-Json -Depth 5 | Set-Content `
             -LiteralPath (Join-Path $script:configDir 'policies.json')
-        $result = Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir -DryRun
+        $result = Invoke-NRCommand -Command 'policy' -ConfigDir $script:configDir
         $result.Output -is [string] | Should-BeTrue
         ($result.Output -split "`n").Count | Should-Be 2
     }
@@ -315,7 +318,7 @@ Describe 'Invoke-NRCommand help' {
         }
         foreach ($option in '-ConfigDir', '-Json', '-WhatIf', '-Full',
             '-Commands', '-Match', '-Name', '-TemplateKey', '-Garbage',
-            '-InputFile', '-DryRun') {
+            '-InputFile') {
             $help.Output | Should-MatchString ([regex]::Escape($option))
         }
         $unknown = Invoke-NRCommand -Command 'nosuch'
@@ -343,9 +346,9 @@ Describe 'Invoke-NRCommand locking' {
         $ready = Join-Path $TestDrive 'lock-ready.txt'
         $holder = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru `
             -ArgumentList @('-NoProfile', '-File',
-                "$PSScriptRoot/Fixtures/Hold-Lock.ps1",
-                '-LockPath', (Join-Path $configDir '.lock'),
-                '-ReadyPath', $ready)
+            "$PSScriptRoot/Fixtures/Hold-Lock.ps1",
+            '-LockPath', (Join-Path $configDir '.lock'),
+            '-ReadyPath', $ready)
         foreach ($attempt in 1..50) {
             if (Test-Path -LiteralPath $ready) { break }
             Start-Sleep -Milliseconds 100
@@ -357,9 +360,10 @@ Describe 'Invoke-NRCommand locking' {
                 Should-Throw '*locked*'
             (Invoke-NRCommand -Command 'report' -ConfigDir $configDir).ExitCode |
                 Should-Be 0
+        } finally {
+            Set-Content -LiteralPath "$ready.release" -Value 'go'
+            $holder | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
         }
-        finally { Set-Content -LiteralPath "$ready.release" -Value 'go'
-            $holder | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue }
         (Invoke-NRCommand -Command 'backup' -ConfigDir $configDir).ExitCode |
             Should-Be 0
     }
@@ -376,7 +380,7 @@ Describe 'declare command' {
         $file = Join-Path $TestDrive 'declaration.json'
         '{"kind":"accepted","templateKey":"k1"}' | Set-Content $file
         (Invoke-NRCommand -Command 'declare' -ConfigDir $configDir `
-                -InputFile $file).Output | Should-MatchString 'Added accepted'
+            -InputFile $file).Output | Should-MatchString 'Added accepted'
         (Invoke-NRCommand -Command 'validate' -ConfigDir $configDir).ExitCode |
             Should-Be 0
     }
@@ -384,21 +388,21 @@ Describe 'declare command' {
         $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
         $reportJson = '{"Attention":[{"Kind":"undeclared-nrpt",' +
-            '"Name":".example.invalid","Detail":"d","Snippet":"",' +
-            '"Command":"","Declaration":{"kind":"nrpt",' +
-            '"namespace":[".example.invalid"],"nameServers":["0.0.0.0"]}}],' +
-            '"Summary":{},"ExitCode":1}'
+        '"Name":".example.invalid","Detail":"d","Snippet":"",' +
+        '"Command":"","Declaration":{"kind":"nrpt",' +
+        '"namespace":[".example.invalid"],"nameServers":["0.0.0.0"]}}],' +
+        '"Summary":{},"ExitCode":1}'
         $whatIf = Invoke-NRCommand -Command 'declare' `
             -ConfigDir $configDir -DeclarationInput $reportJson -WhatIf
         $whatIf.Output | Should-MatchString 'Added nrpt'
         (Get-Content -LiteralPath (Join-Path $configDir 'declarations.json') `
-                -Raw) | Should-NotMatchString 'example\.invalid'
+            -Raw) | Should-NotMatchString 'example\.invalid'
         $result = Invoke-NRCommand -Command 'declare' `
             -ConfigDir $configDir -DeclarationInput $reportJson
         $result.ExitCode | Should-Be 0
         $result.Output | Should-MatchString 'Added nrpt'
         (Get-Content -LiteralPath (Join-Path $configDir 'declarations.json') `
-                -Raw) | Should-MatchString 'example\.invalid'
+            -Raw) | Should-MatchString 'example\.invalid'
     }
 }
 

@@ -18,7 +18,8 @@ Describe 'Select-NRBackupRule' {
                 @{ name = 'B'; templateKey = 't2' }
                 @{ name = 'C'; templateKey = 't3' }
                 @{ name = 'D'; templateKey = 't4' }
-            ) }
+            )
+        }
         $selected = @(Select-NRBackupRule -Snapshot $snapshot -Name @('A') `
                 -TemplateKey 't2' -GarbageName @('C'))
         @($selected.name) | Should-BeCollection @('A', 'B', 'C')
@@ -27,12 +28,16 @@ Describe 'Select-NRBackupRule' {
     It 'selects by predicate as a union with other selectors' {
         $snapshot = @{ rules = @(
                 @{ name = 'A'; templateKey = 't1'; direction = 'Inbound'
-                    program = 'C:\\Dropbox\\app.exe'; enabled = $true }
+                    program = 'C:\\Dropbox\\app.exe'; enabled = $true
+                }
                 @{ name = 'B'; templateKey = 't2'; direction = 'Outbound'
-                    program = 'C:\\Dropbox\\app.exe'; enabled = $true }
+                    program = 'C:\\Dropbox\\app.exe'; enabled = $true
+                }
                 @{ name = 'C'; templateKey = 't3'; direction = 'Inbound'
-                    program = 'C:\\Other\\app.exe'; enabled = $true }
-            ) }
+                    program = 'C:\\Other\\app.exe'; enabled = $true
+                }
+            )
+        }
         $match = @{ direction = 'Inbound'; programRegex = 'Dropbox' }
         @((Select-NRBackupRule -Snapshot $snapshot -Match $match).name) |
             Should-BeCollection @('A')
@@ -101,7 +106,8 @@ Describe 'Get-NRBackupRetention' {
         $utcNow = [DateTimeOffset]::Parse('2026-12-19T12:00:00Z')
         $files = @([pscustomobject]@{
                 Name = 'backup-20260920-120000.json'; FullName = '/x'
-                LastWriteTime = $utcNow.AddDays(-90).UtcDateTime })
+                LastWriteTime = $utcNow.AddDays(-90).UtcDateTime
+            })
         @(Get-NRBackupRetention -File $files -Now $utcNow `
                 -RetentionDays 90 -MinKeep 0).Count | Should-Be 0
     }

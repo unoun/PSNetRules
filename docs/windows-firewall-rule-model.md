@@ -297,15 +297,15 @@ Windows Firewall はステートフルである。たとえば、内部 PC か�
 
 Name が `-In-Allow-AllCapabilities`、`-Out-Allow-AllCapabilities`、`-In-Allow-ServerCapability`、`-Out-Allow-ServerCapability` のいずれかで終わるルールである。Name の先頭部分は通常、発行者サフィックス付きのパッケージファミリー名に Owner の SID が続いた形をしているが、Name は識別子であり、照合条件ではない。
 
-この形式では Application Filter の `Package` は null、`Program` は `Any` であることが多いが、全プログラム・全パッケージ許可ではない。パッケージの絞り込みは Rule 本体の `PackageFamilyName` プロパティに入っており、そのファミリーのパッケージ化アプリの通信に適用される。PSNetRules の `packageFamily` は Name から切り出さず、このプロパティから取る。
+この形式では Application Filter の `Package` は null、`Program` は `Any` であることが多いが、全プログラム・全パッケージ許可ではない。パッケージの絞り込みは Rule 本体の `PackageFamilyName` プロパティに入っており、そのファミリーのパッケージ化アプリの通信に適用される。PSNetRules は capture 時にクラス判定を先取りせず、このプロパティを `packageFamilyName` としてそのまま記録する（Name から切り出さない）。あわせて Group のリソース参照から取り出したパッケージ名を `groupPackageName` として別に記録し、どちらを使うかは分類ポリシーのクラス定義（`identity`・`garbage` と述語条件）で決める。
 
-発行者サフィックスのない値もこの形式に現れる。たとえば `windows_ie_ac_001-Out-Allow-AllCapabilities` の `PackageFamilyName` は `windows_ie_ac_001` であり、通常のパッケージファミリー名ではなく IE のアプリコンテナ名である。Description には「Created by IE」とある。パッケージ一覧に存在しないのは当然で、パッケージが削除された残骸とは限らない。名前だけ capability 形式で `PackageFamilyName` が空のルールは、capability クラスには分類されず、他の述語に当たらなければ residual として通常の報告対象になる。
+発行者サフィックスのない値もこの形式に現れる。たとえば `windows_ie_ac_001-Out-Allow-AllCapabilities` の `PackageFamilyName` は `windows_ie_ac_001` であり、通常のパッケージファミリー名ではなく IE のアプリコンテナ名である。Description には「Created by IE」とある。パッケージ一覧に存在しないのは当然で、パッケージが削除された残骸とは限らない。名前だけ capability 形式で `PackageFamilyName` が空のルールは、デフォルトの capability クラス定義には当たらず、他のクラス定義にも当たらなければ全体一致の residual 定義に落ちて通常の報告対象になる。
 
 AppContainer Mappings（`HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings`）の Moniker も判断材料になる。Moniker は通常パッケージファミリー名であり、DisplayName を持つ場合がある。パッケージが未インストールで Moniker もなければゴミである確度が高く、Moniker が残っていてもアプリが生きている証明にはならない（IE のアプリコンテナ名のように、実体がなくてもマッピングだけ残る場合がある）。HKCU なので取得できるのは capture ユーザーのマッピングだけであり、別管理者アカウントで capture するとその管理者のマッピングになる。
 
 ### GUID+Package 形式
 
-Name が GUID で、Application Filter の `Package` にパッケージ SID（`S-1-15-2-...`）が入るルールである。こちらは照合条件が Package SID として明示されており、通信元プロセスがそのパッケージに属していれば一致する。
+Name が GUID で、Application Filter の `Package` にパッケージ SID（`S-1-15-2-...`）が入るルールである。こちらは照合条件が Package SID として明示されており、通信元プロセスがそのパッケージに属していれば一致する。この形式では Rule 本体の `PackageFamilyName` は空であり、Group がリソース参照形式（`@{パッケージ名_バージョン_...?ms-resource://...}`）の場合はそこからパッケージ名を取り出せる。PSNetRules はこれを `groupPackageName` として `packageFamilyName` とは別に記録する。
 
 capability 形式と GUID+Package 形式は、同じパッケージ・同じ方向でも定義が異なる別ルールとして扱う。前者は `PackageFamilyName`、後者は Package SID で絞り込むため、許可範囲が同じであるとはみなさず、重複の根拠にはしない。
 
@@ -343,7 +343,7 @@ ActiveStore のルールには由来を示す `PolicyStoreSourceType` が付く�
 
 PSNetRules は OS へ副作用のあることをせず、capture で取得した snapshot と宣言ファイル（`declarations.json`）を照合して report を出す。OS 上の変更は、提示されたコマンド文字列をユーザーが手動で実行する。
 
-- ルールのクラス（inbox、capability、guid-package、guid-program、hns、residual）と異常判定は分類ポリシーのクラス定義（`classDefinitions`）で決め、処分（`ignore` / `deviation` / `report`）はクラス定義のデフォルト処分を処分上書き（`dispositionOverrides`）が上書きする形で決める。デフォルトの定義は同梱の `src/default-policies.json` が正本である。
+- ルールのクラス（デフォルトでは inbox、capability、guid-package、guid-program、hns、residual）と異常判定、テンプレートキーの対象（`identity`）、ゴミ検出の確認と削除候補かどうか（`garbage`）、件数差分の対象（`summary`）は分類ポリシーのクラス定義（`classDefinitions`）で決め、処分（`ignore` / `deviation` / `report`）はクラス定義のデフォルト処分を処分上書き（`dispositionOverrides`）が上書きする形で決める。クラス名自体に後段の挙動は結び付いていない。デフォルトの定義は同梱の `src/default-policies.json` が正本であり、最後に全体一致の residual 定義がある。全体一致定義がなければ検証エラーとし、分類できないルールは実行時エラーとする。
 - inbox 系は SystemDefaults との逸脱だけを宣言する差分管理とする。
 - プロファイル、NRPT、Dynamic Keyword は全項目の宣言集合管理とし、宣言照合は PersistentStore に対して行う。ActiveStore との差は report の要約表示に出す。
 - GPO / MDM / Dynamic 由来ルールは見えているが管理せず、削除候補にもしない。

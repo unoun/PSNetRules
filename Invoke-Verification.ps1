@@ -4,7 +4,9 @@
     Runs every PSNetRules quality gate and reports a pass/fail summary.
 
 .DESCRIPTION
-    Runs, in order: PSScriptAnalyzer (zero findings), PSComplexity
+    Runs, in order: PSScriptAnalyzer (zero findings), the formatter
+    check (product and test code in canonical Invoke-Formatter form,
+    see Format-Code.ps1), PSComplexity
     (cyclomatic and cognitive at most 15 over src/), markdownlint over
     README.md and the specification documents, the Pester suite with
     its coverage target, every PSMutant shard under configs/ (all 13
@@ -161,6 +163,15 @@ $null = Invoke-Gate -Name 'PSScriptAnalyzer' -Body {
         throw "PSScriptAnalyzer reported $($findings.Count) finding(s)."
     }
     '0 findings'
+}
+
+# --- Formatter: product and test code in canonical form. ---
+$null = Invoke-Gate -Name 'Formatter' -Body {
+    $formatter = Join-Path $repositoryRoot 'Format-Code.ps1'
+    Invoke-ChildPwsh -ArgumentList @(
+        '-NoProfile', '-File', "`"$formatter`"", '-Check'
+    )
+    'product and test code formatted (FormatterSettings.psd1)'
 }
 
 # --- PSComplexity: at most 15 over src/. ---

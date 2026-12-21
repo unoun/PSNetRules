@@ -24,31 +24,24 @@ function Get-NROwnerKind {
     'user'
 }
 function Get-NRTemplateKey {
+    # Target field from identity data, never the class name.
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule)
-    $target = switch ($Rule['class']) {
-        'guid-program' { ConvertTo-NRProgramTemplate -Program $Rule['program'] }
-        'capability' { ([string]$Rule['packageFamily']).ToLowerInvariant() }
-        'guid-package' { ([string]$Rule['packageFamily']).ToLowerInvariant() }
-        'residual' {
-            # No program and no package: DisplayName is the only stable
-            # identifier (the Name is typically a GUID recreated with the
-            # rule). Fall back to Name when there is no DisplayName.
-            $display = ([string]$Rule['displayName']).Trim()
-            if ($display) { $display.ToLowerInvariant() }
-            else { ([string]$Rule['name']).ToLowerInvariant() }
-        }
-        default { ([string]$Rule['name']).ToLowerInvariant() }
-    }
+    $identity = if ($Rule['identity']) { $Rule['identity'] } else { @{ target = 'name' } }
+    $value = ([string]$Rule[$identity['target']]).Trim()
+    if (-not $value -and $identity['fallback']) { $value = ([string]$Rule[$identity['fallback']]).Trim() }
+    $target = if ($identity['target'] -eq 'program') {
+        ConvertTo-NRProgramTemplate -Program $value
+    } else { $value.ToLowerInvariant() }
     # RemoteAddress enters identity as a range category: keywords keep
-    # their name, every concrete address collapses to 'specific'. The
-    # concrete values stay on the record as an attribute.
+    # their name, concrete addresses collapse to 'specific'.
     $keywords = @{ any = 'Any'; localsubnet = 'LocalSubnet'; dns = 'DNS'
         dhcp = 'DHCP'; wins = 'WINS'; defaultgateway = 'DefaultGateway'
-        playtodevice = 'PlayToDevice' }
+        playtodevice = 'PlayToDevice'
+    }
     $remoteKind = (@(([string]$Rule['remoteAddress']) -split ',' |
-        ForEach-Object { $token = $_.Trim().ToLowerInvariant()
-            if ($keywords.ContainsKey($token)) { $keywords[$token] }
-            else { 'specific' } }) | Select-Object -Unique) -join ','
+                ForEach-Object { $token = $_.Trim().ToLowerInvariant()
+                    if ($keywords.ContainsKey($token)) { $keywords[$token] }
+                    else { 'specific' } }) | Select-Object -Unique) -join ','
     $parts = @(
         $Rule['class']
         $Rule['direction']
@@ -63,14 +56,9 @@ function Get-NRTemplateKey {
     $parts -join '|'
 }
 function Get-NRExternalRuleKey {
-    # Identity of a rule from a store PSNetRules does not manage
-    # (GroupPolicy, MDM, Dynamic, ...). The Name is not usable: Dynamic
-    # (ICS) rules carry GUID names that change as the rules are
-    # recreated, so change detection by Name would report the same rule
-    # as new forever. Source + Group + DisplayName + Direction is
-    # stable across recreation and is the unit report compares.
-    # Group is part of the unit: the same DisplayName under a different
-    # Group is a different rule arriving, not the known one recreated.
+    # Identity of an unmanaged-store rule: Name churns on recreation
+    # (Dynamic/ICS GUID names), so report compares source + Group +
+    # DisplayName + Direction; Group distinguishes same-named rules.
     [CmdletBinding()] [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Rule)
     "$($Rule['source'])|$($Rule['group'])|$($Rule['displayName'])|$($Rule['direction'])"
@@ -91,4 +79,4 @@ function Get-NRGroupByKey {
     $groups
 }
 Export-ModuleMember -Function ConvertTo-NRProgramTemplate, Get-NROwnerKind,
-    Get-NRTemplateKey, Get-NRExternalRuleKey, Get-NRGroupByKey
+Get-NRTemplateKey, Get-NRExternalRuleKey, Get-NRGroupByKey

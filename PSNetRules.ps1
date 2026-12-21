@@ -13,7 +13,7 @@
 [CmdletBinding(SupportsShouldProcess)]
 param([Parameter(Position = 0)] [string] $Command = '', [string] $ConfigDir = '',
     [string] $Name = '', [string] $Match = '', [string] $TemplateKey = '',
-    [switch] $Json, [switch] $Full, [switch] $Commands, [switch] $DryRun,
+    [switch] $Json, [switch] $Full, [switch] $Commands,
     [switch] $Garbage, [string] $InputFile = '')
 
 Import-Module (Join-Path $PSScriptRoot 'src/PSNetRules.Cli.psm1') -DisableNameChecking
@@ -21,13 +21,12 @@ Import-Module (Join-Path $PSScriptRoot 'src/PSNetRules.Cli.psm1') -DisableNameCh
 try {
     $result = Invoke-NRCommand -Command $Command -ConfigDir $ConfigDir `
         -Name $Name -Match $Match -TemplateKey $TemplateKey -Json:$Json `
-        -Full:$Full -Commands:$Commands -DryRun:$DryRun -Garbage:$Garbage `
+        -Full:$Full -Commands:$Commands -Garbage:$Garbage `
         -InputFile $InputFile `
         -WhatIf:$WhatIfPreference
     Write-Output $result.Output
     exit $result.ExitCode
-}
-catch {
+} catch {
     Write-Error $_.Exception.Message
     exit 2
 }

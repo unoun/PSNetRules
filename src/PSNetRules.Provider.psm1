@@ -36,24 +36,24 @@ function ConvertTo-NRRawRule {
         }
     }
     @{
-        name           = [string]$Rule.Name
-        displayName    = [string]$Rule.DisplayName
-        group          = [string]$Rule.Group
-        enabled        = [string]$Rule.Enabled -eq 'True'
-        direction      = [string]$Rule.Direction
-        action         = [string]$Rule.Action
-        profile        = ConvertTo-NRStringArray $Rule.Profile
-        owner          = [string]$Rule.Owner
+        name              = [string]$Rule.Name
+        displayName       = [string]$Rule.DisplayName
+        group             = [string]$Rule.Group
+        enabled           = [string]$Rule.Enabled -eq 'True'
+        direction         = [string]$Rule.Direction
+        action            = [string]$Rule.Action
+        profile           = ConvertTo-NRStringArray $Rule.Profile
+        owner             = [string]$Rule.Owner
         packageFamilyName = [string]$Rule.PackageFamilyName
-        program        = [string]$Filter.application.Program
-        package        = [string]$Filter.application.Package
-        protocol       = [string]$Filter.port.Protocol
-        localPort      = ConvertTo-NRStringArray $Filter.port.LocalPort
-        remotePort     = ConvertTo-NRStringArray $Filter.port.RemotePort
-        remoteAddress  = ConvertTo-NRStringArray $Filter.address.RemoteAddress
-        interfaceAlias = ConvertTo-NRStringArray $Filter.interface.InterfaceAlias
-        service        = [string]$Filter.service.Service
-        fields         = $fields
+        program           = [string]$Filter.application.Program
+        package           = [string]$Filter.application.Package
+        protocol          = [string]$Filter.port.Protocol
+        localPort         = ConvertTo-NRStringArray $Filter.port.LocalPort
+        remotePort        = ConvertTo-NRStringArray $Filter.port.RemotePort
+        remoteAddress     = ConvertTo-NRStringArray $Filter.address.RemoteAddress
+        interfaceAlias    = ConvertTo-NRStringArray $Filter.interface.InterfaceAlias
+        service           = [string]$Filter.service.Service
+        fields            = $fields
     }
 }
 function Get-NRStoreRule {
@@ -96,28 +96,28 @@ function Get-NRDefaultCommandTable {
     [CmdletBinding()] [OutputType([hashtable])]
     param()
     @{
-        Rules           = { param($Store) Get-NetFirewallRule -PolicyStore $Store -All -ErrorAction Stop }
-        Filters         = {
+        Rules                = { param($Store) Get-NetFirewallRule -PolicyStore $Store -All -ErrorAction Stop }
+        Filters              = {
             param($Kind, $Store)
             & $script:NRFilterSpecs[$Kind] -All -PolicyStore $Store -ErrorAction Stop
         }
-        Profiles        = { Get-NetFirewallProfile -PolicyStore PersistentStore -ErrorAction Stop }
-        ActiveProfiles  = { Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop }
-        Nrpt            = { Get-DnsClientNrptRule -ErrorAction Stop }
-        DynamicKeywords = { Get-NetFirewallDynamicKeywordAddress -All -PolicyStore PersistentStore -ErrorAction Stop }
-        Packages        = { Get-AppxPackage -AllUsers -ErrorAction Stop }
-        ActiveRules     = { Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop }
-        OsBuild         = { [string](Get-CimInstance Win32_OperatingSystem).BuildNumber }
-        Interfaces      = { Get-NetAdapter -ErrorAction Stop | ForEach-Object { $_.Name } }
-        Services        = { Get-Service -ErrorAction Stop | ForEach-Object { $_.Name } }
-        HnsNetworks     = {
+        Profiles             = { Get-NetFirewallProfile -PolicyStore PersistentStore -ErrorAction Stop }
+        ActiveProfiles       = { Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop }
+        Nrpt                 = { Get-DnsClientNrptRule -ErrorAction Stop }
+        DynamicKeywords      = { Get-NetFirewallDynamicKeywordAddress -All -PolicyStore PersistentStore -ErrorAction Stop }
+        Packages             = { Get-AppxPackage -AllUsers -ErrorAction Stop }
+        ActiveRules          = { Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop }
+        OsBuild              = { [string](Get-CimInstance Win32_OperatingSystem).BuildNumber }
+        Interfaces           = { Get-NetAdapter -ErrorAction Stop | ForEach-Object { $_.Name } }
+        Services             = { Get-Service -ErrorAction Stop | ForEach-Object { $_.Name } }
+        HnsNetworks          = {
             if (Get-Command Get-HnsNetwork -ErrorAction Ignore) {
                 Get-HnsNetwork -ErrorAction Stop | ForEach-Object { [string]$_.Id }
             }
         }
         AppContainerMappings = { Get-ChildItem 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings' -ErrorAction Ignore |
-            ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction Ignore } } # HKCU: capture user only
-        CurrentUser     = { [System.Security.Principal.WindowsIdentity]::GetCurrent().Name }
+                ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction Ignore } } # HKCU: capture user only
+        CurrentUser          = { [System.Security.Principal.WindowsIdentity]::GetCurrent().Name }
     }
 }
 function Get-NRExternalRule {
@@ -130,8 +130,8 @@ function Get-NRExternalRule {
             @{
                 name = [string]$rule.Name; direction = [string]$rule.Direction
                 displayName = [string]$rule.DisplayName
-                group = [string]$rule.Group
-                action = [string]$rule.Action
+                group       = [string]$rule.Group
+                action      = [string]$rule.Action
                 enabled = [string]$rule.Enabled -eq 'True'; source = $source
             }
         }
@@ -154,26 +154,28 @@ function Get-NRInventory {
         [string] $CapturedAt = [DateTimeOffset]::Now.ToString('o')
     )
     @{
-        capturedAt      = $CapturedAt
-        osBuild         = [string](& $Command.OsBuild)
-        rules           = @(Get-NRStoreRule -Command $Command -PolicyStore 'PersistentStore')
-        systemDefaults  = @(Get-NRStoreRule -Command $Command -PolicyStore 'SystemDefaults')
-        profiles        = @(& $Command.Profiles | ForEach-Object {
+        capturedAt           = $CapturedAt
+        osBuild              = [string](& $Command.OsBuild)
+        rules                = @(Get-NRStoreRule -Command $Command -PolicyStore 'PersistentStore')
+        systemDefaults       = @(Get-NRStoreRule -Command $Command -PolicyStore 'SystemDefaults')
+        profiles             = @(& $Command.Profiles | ForEach-Object {
                 ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ })
-        activeProfiles  = @(if ($Command.ContainsKey('ActiveProfiles')) {
+        activeProfiles       = @(if ($Command.ContainsKey('ActiveProfiles')) {
                 & $Command.ActiveProfiles | ForEach-Object {
-                    ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ } })
-        nrpt            = @(& $Command.Nrpt | ForEach-Object {
+                    ConvertTo-NRDeclaredSetEntry -Kind profile -Source $_ }
+            })
+        nrpt                 = @(& $Command.Nrpt | ForEach-Object {
                 ConvertTo-NRDeclaredSetEntry -Kind nrpt -Source $_ })
-        dynamicKeywords = @(& $Command.DynamicKeywords | ForEach-Object {
+        dynamicKeywords      = @(& $Command.DynamicKeywords | ForEach-Object {
                 ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source $_ })
-        externalRules   = @(Get-NRExternalRule -Command $Command)
-        interfaces      = @(Get-NRInventoryName -Command $Command -Key Interfaces)
+        externalRules        = @(Get-NRExternalRule -Command $Command)
+        interfaces           = @(Get-NRInventoryName -Command $Command -Key Interfaces)
         services        = @(Get-NRInventoryName -Command $Command -Key Services); hnsNetworks = @(Get-NRInventoryName -Command $Command -Key HnsNetworks)
         appContainerMappings = @(if ($Command.ContainsKey('AppContainerMappings')) {
-                & $Command.AppContainerMappings | ForEach-Object { @{ moniker = [string]$_.Moniker; displayName = [string]$_.DisplayName } } })
-        appContainerUser = "$(if ($Command.ContainsKey('CurrentUser')) { & $Command.CurrentUser })"
-        packages        = @(& $Command.Packages | ForEach-Object {
+                & $Command.AppContainerMappings | ForEach-Object { @{ moniker = [string]$_.Moniker; displayName = [string]$_.DisplayName } }
+            })
+        appContainerUser     = "$(if ($Command.ContainsKey('CurrentUser')) { & $Command.CurrentUser })"
+        packages             = @(& $Command.Packages | ForEach-Object {
                 @{
                     name       = [string]$_.Name
                     familyName = [string]$_.PackageFamilyName

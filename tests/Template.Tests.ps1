@@ -34,31 +34,35 @@ Describe 'Get-NRTemplateKey' {
         $rule = @{
             class = 'guid-program'; direction = 'Inbound'; action = 'Allow'; protocol = 'UDP'
             localPort = '5353'; remoteAddress = 'Any'; profile = @('Any')
-            program = 'C:\Edge\158.0.4370.61\msedge.exe'; name = '{X}'; packageFamily = ''
-            ownerKind = 'none'
+            program = 'C:\Edge\158.0.4370.61\msedge.exe'; name = '{X}'; packageFamilyName = ''; groupPackageName = ''
+            ownerKind = 'none'; identity = @{ target = 'program' }
         }
         Get-NRTemplateKey -Rule $rule |
             Should-Be 'guid-program|Inbound|Allow|UDP|5353|Any|Any|none|c:\edge\*\msedge.exe'
     }
-    It 'uses the package family for package classes' {
+    It 'uses the identity target field, not the class name' {
         $rule = @{
             class = 'capability'; direction = 'Outbound'; action = 'Allow'; protocol = 'Any'
             localPort = 'Any'; remoteAddress = 'Any'; profile = @('Domain', 'Private')
-            program = 'Any'; name = 'X-Out-Allow-AllCapabilities'; packageFamily = 'Microsoft.Foo_abc'
-            ownerKind = 'system'
+            program = 'Any'; name = 'X-Out-Allow-AllCapabilities'; packageFamilyName = 'Microsoft.Foo_abc'; groupPackageName = 'Microsoft.Foo'
+            ownerKind = 'system'; identity = @{ target = 'packageFamilyName' }
         }
         Get-NRTemplateKey -Rule $rule |
             Should-Be 'capability|Outbound|Allow|Any|Any|Any|Domain,Private|system|microsoft.foo_abc'
-        $rule.class = 'guid-package'
+        $rule.class = 'renamed-class'
         Get-NRTemplateKey -Rule $rule |
-            Should-Be 'guid-package|Outbound|Allow|Any|Any|Any|Domain,Private|system|microsoft.foo_abc'
+            Should-Be 'renamed-class|Outbound|Allow|Any|Any|Any|Domain,Private|system|microsoft.foo_abc'
+        $rule.identity = @{ target = 'groupPackageName' }
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'renamed-class|Outbound|Allow|Any|Any|Any|Domain,Private|system|microsoft.foo'
     }
     It 'separates capability templates by owner kind' {
         $rule = @{
             class = 'capability'; direction = 'Outbound'; action = 'Allow'; protocol = 'Any'
             localPort = 'Any'; remoteAddress = 'Any'; profile = @('Any')
             program = 'Any'; name = 'X-Out-Allow-AllCapabilities'
-            packageFamily = 'Microsoft.Foo_abc'; ownerKind = 'system'
+            packageFamilyName = 'Microsoft.Foo_abc'; groupPackageName = 'Microsoft.Foo'; ownerKind = 'system'
+            identity = @{ target = 'packageFamilyName' }
         }
         $systemKey = Get-NRTemplateKey -Rule $rule
         $rule.ownerKind = 'user'
@@ -70,8 +74,8 @@ Describe 'Get-NRTemplateKey' {
         $rule = @{
             class = 'guid-program'; direction = 'Inbound'; action = 'Allow'
             protocol = 'TCP'; localPort = 'Any'; profile = @('Any')
-            program = 'C:\Foo\bar.exe'; name = '{X}'; packageFamily = ''
-            ownerKind = 'none'; remoteAddress = '192.0.2.1'
+            program = 'C:\Foo\bar.exe'; name = '{X}'; packageFamilyName = ''; groupPackageName = ''
+            ownerKind = 'none'; remoteAddress = '192.0.2.1'; identity = @{ target = 'program' }
         }
         $specific = Get-NRTemplateKey -Rule $rule
         $specific | Should-Be 'guid-program|Inbound|Allow|TCP|Any|specific|Any|none|c:\foo\bar.exe'
@@ -84,33 +88,38 @@ Describe 'Get-NRTemplateKey' {
         Get-NRTemplateKey -Rule $rule |
             Should-Be 'guid-program|Inbound|Allow|TCP|Any|PlayToDevice|Any|none|c:\foo\bar.exe'
     }
-    It 'uses the display name for the residual class' {
+    It 'uses the display name when identity targets it' {
         $rule = @{
             class = 'residual'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
             localPort = '32683'; remoteAddress = 'Any'; profile = @('Any')
             program = 'Any'; name = '{11111111-1111-1111-1111-111111111111}'
-            displayName = '  MSI Center  '; packageFamily = ''; ownerKind = 'none'
+            displayName = '  MSI Center  '; packageFamilyName = ''; groupPackageName = ''; ownerKind = 'none'
+            identity = @{ target = 'displayName'; fallback = 'name' }
         }
         Get-NRTemplateKey -Rule $rule |
             Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|none|msi center'
         $rule.name = '{22222222-2222-2222-2222-222222222222}'
         Get-NRTemplateKey -Rule $rule |
             Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|none|msi center'
+        $rule.displayName = 'C:\App\1.2.3\Tool'
+        Get-NRTemplateKey -Rule $rule |
+            Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|none|c:\app\1.2.3\tool'
     }
-    It 'falls back to the name when a residual rule has no display name' {
+    It 'falls back when the identity target is empty' {
         $rule = @{
             class = 'residual'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
             localPort = '32683'; remoteAddress = 'Any'; profile = @('Any')
-            program = 'Any'; name = '{ABC}'; displayName = '  '; packageFamily = ''; ownerKind = 'none'
+            program = 'Any'; name = '{ABC}'; displayName = '  '; packageFamilyName = ''; groupPackageName = ''; ownerKind = 'none'
+            identity = @{ target = 'displayName'; fallback = 'name' }
         }
         Get-NRTemplateKey -Rule $rule |
             Should-Be 'residual|Inbound|Allow|TCP|32683|Any|Any|none|{abc}'
     }
-    It 'uses the name for other classes' {
+    It 'defaults to the name without identity data' {
         $rule = @{
             class = 'inbox'; direction = 'Inbound'; action = 'Allow'; protocol = 'TCP'
             localPort = '3389'; remoteAddress = 'Any'; profile = @('Any')
-            program = 'System'; name = 'RemoteDesktop-UserMode-In-TCP'; packageFamily = ''
+            program = 'System'; name = 'RemoteDesktop-UserMode-In-TCP'; packageFamilyName = ''; groupPackageName = ''
             ownerKind = 'none'
         }
         Get-NRTemplateKey -Rule $rule |
@@ -122,16 +131,19 @@ Describe 'Get-NRExternalRuleKey' {
     It 'identifies by source, display name, and direction, not GUID name' {
         $first = @{ name = '{11111111-1111-1111-1111-111111111111}'
             displayName = 'ICS DHCP'; group = '@ipnathlp.dll,-140'
-            direction = 'Inbound'; source = 'Dynamic' }
+            direction = 'Inbound'; source = 'Dynamic'
+        }
         $recreated = @{ name = '{22222222-2222-2222-2222-222222222222}'
             displayName = 'ICS DHCP'; group = '@ipnathlp.dll,-140'
-            direction = 'Inbound'; source = 'Dynamic' }
+            direction = 'Inbound'; source = 'Dynamic'
+        }
         Get-NRExternalRuleKey -Rule $first |
             Should-Be 'Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound'
         Get-NRExternalRuleKey -Rule $recreated |
             Should-Be (Get-NRExternalRuleKey -Rule $first)
         $otherGroup = @{ name = $first.name; displayName = 'ICS DHCP'
-            group = '@other.dll,-1'; direction = 'Inbound'; source = 'Dynamic' }
+            group = '@other.dll,-1'; direction = 'Inbound'; source = 'Dynamic'
+        }
         Get-NRExternalRuleKey -Rule $otherGroup |
             Should-NotBe (Get-NRExternalRuleKey -Rule $first)
     }

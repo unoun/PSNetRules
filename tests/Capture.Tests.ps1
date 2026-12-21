@@ -25,63 +25,65 @@ BeforeAll {
             profiles = @(); activeProfiles = @(@{ name = 'Public' })
             nrpt = @(); dynamicKeywords = @(); packages = @()
             appContainerMappings = @(@{ moniker = 'Contoso.App_abc'; displayName = 'App' })
-            appContainerUser = 'PC\user'
+            appContainerUser     = 'PC\user'
         }
     }
     $script:policies = Merge-NRPolicy -UserPolicy @{ classDefinitions = @(); dispositionOverrides = @() } -DefaultPolicy (Get-NRDefaultPolicy)
 }
 
-Describe 'Get-NRHash and Get-NRPackageFamily' {
+Describe 'Get-NRHash and Get-NRGroupPackageName' {
     It 'hashes deterministically' {
         Get-NRHash -Text 'abc' | Should-Be (Get-NRHash -Text 'abc')
         Get-NRHash -Text 'abc' | Should-NotBe (Get-NRHash -Text 'abd')
         (Get-NRHash -Text '').Length | Should-Be 64
     }
-    It 'takes family from PackageFamilyName, not the capability name' {
-        # The Name prefix may carry the owner SID and need not equal the
-        # matching condition; only the property counts.
-        $user = 'S-1-5-21-3060133473-1990824124-3245160750-1001'
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = "Microsoft.WindowsCalculator_8wekyb3d8bbwe$user-Out-Allow-AllCapabilities"
-                owner = $user
-                packageFamilyName = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe' }) |
-            Should-Be 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = 'Renamed-Out-Allow-AllCapabilities'
-                packageFamilyName = 'Contoso.App_abcdefghijklm' }) |
-            Should-Be 'Contoso.App_abcdefghijklm'
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = 'windows_ie_ac_001-Out-Allow-AllCapabilities'
-                packageFamilyName = 'windows_ie_ac_001' }) |
-            Should-Be 'windows_ie_ac_001'
-    }
-    It 'keeps an empty PackageFamilyName empty for capability rules' {
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = 'Contoso.App_abc-Out-Allow-AllCapabilities'
-                packageFamilyName = '' }) | Should-Be ''
-        Get-NRPackageFamily -Raw (New-RawRule @{
-                name = 'Contoso.App_abc-In-Allow-ServerCapability'
-                packageFamilyName = $null }) | Should-Be ''
-    }
-    It 'derives family from the resource group for GUID rules' {
-        Get-NRPackageFamily -Raw (New-RawRule @{
+    It 'derives the package name from the resource group for any rule' {
+        Get-NRGroupPackageName -Raw (New-RawRule @{
                 name  = '{11111111-1111-1111-1111-111111111111}'
                 group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
             }) | Should-Be 'Contoso.App'
-        Get-NRPackageFamily -Raw (New-RawRule) | Should-Be ''
+        Get-NRGroupPackageName -Raw (New-RawRule @{
+                name  = 'Contoso.App_abc-Out-Allow-AllCapabilities'
+                group = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
+            }) | Should-Be 'Contoso.App'
+        Get-NRGroupPackageName -Raw (New-RawRule) | Should-Be ''
+    }
+    It 'records both package names without classifying at capture' {
+        # Name prefix may carry the owner SID; PackageFamilyName is the
+        # property as-is, and the Group package name is kept beside it.
+        $user = 'S-1-5-21-3060133473-1990824124-3245160750-1001'
+        $record = ConvertTo-NRRuleRecord -InSystemDefaults $false -Raw (New-RawRule @{
+                name              = "Microsoft.WindowsCalculator_8wekyb3d8bbwe$user-Out-Allow-AllCapabilities"
+                owner             = $user
+                group             = '@{Contoso.App_1.0.0.0_x64__abc?ms-resource://x}'
+                packageFamilyName = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+            })
+        $record.packageFamilyName |
+            Should-Be 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+        $record.groupPackageName | Should-Be 'Contoso.App'
+        $record.hasPackageFamilyName | Should-BeTrue
+        $record.hasGroupPackageName | Should-BeTrue
+        $empty = ConvertTo-NRRuleRecord -InSystemDefaults $false -Raw (New-RawRule @{
+                name              = 'Contoso.App_abc-Out-Allow-AllCapabilities'
+                packageFamilyName = $null
+            })
+        $empty.packageFamilyName | Should-Be ''
+        $empty.hasPackageFamilyName | Should-BeFalse
+        $empty.hasGroupPackageName | Should-BeFalse
     }
 }
 
 Describe 'ConvertTo-NRRuleRecord' {
     It 'normalizes a raw rule; class waits for policy evaluation' {
         $record = ConvertTo-NRRuleRecord -Raw (New-RawRule) -InSystemDefaults $true
-        $record.class | Should-Be 'residual'
+        $record.class | Should-BeNull
         $record.templateKey | Should-BeNull
-        $record.hasPackageFamily | Should-BeFalse
+        $record.hasPackageFamilyName | Should-BeFalse
         $record.fieldsHash.Length | Should-Be 64
         $withFamily = ConvertTo-NRRuleRecord -InSystemDefaults $false -Raw (New-RawRule @{
-                packageFamilyName = 'Contoso.App_abcdefghijklm' })
-        $withFamily.hasPackageFamily | Should-BeTrue
+                packageFamilyName = 'Contoso.App_abcdefghijklm'
+            })
+        $withFamily.hasPackageFamilyName | Should-BeTrue
     }
 }
 
@@ -108,8 +110,8 @@ Describe 'Get-NRDeviation' {
         $rule = ConvertTo-NRRuleRecord -Raw (New-RawRule @{
                 fields = [ordered]@{
                     Enabled = 'True'; Protocol = 'TCP'
-                    PolicyStore = 'PersistentStore'
-                    PolicyStoreSource = 'Local'
+                    PolicyStore           = 'PersistentStore'
+                    PolicyStoreSource     = 'Local'
                     PolicyStoreSourceType = 'Local'
                     InstanceID = 'Inbox-Rule'; Status = 'OK'
                 }
@@ -117,8 +119,8 @@ Describe 'Get-NRDeviation' {
         $baseline = ConvertTo-NRRuleRecord -Raw (New-RawRule @{
                 fields = [ordered]@{
                     Enabled = 'True'; Protocol = 'TCP'
-                    PolicyStore = 'SystemDefaults'
-                    PolicyStoreSource = 'SystemDefaults'
+                    PolicyStore           = 'SystemDefaults'
+                    PolicyStoreSource     = 'SystemDefaults'
                     PolicyStoreSourceType = 'SystemDefaults'
                     InstanceID = 'Inbox-Rule'; Status = 'OK'
                 }
@@ -145,16 +147,16 @@ Describe 'Test-NRFullCheckDue' {
     }
     It 'is due for each OR condition' {
         (Test-NRFullCheckDue -Summary $null -OsBuild '26100' -PolicyHash 'p1' `
-                -DeclarationHash 'd1' -Now $script:now).Reasons |
+            -DeclarationHash 'd1' -Now $script:now).Reasons |
             Should-ContainCollection 'no-previous-full-check'
         (Test-NRFullCheckDue -Summary $script:summary -OsBuild '26100' -PolicyHash 'p1' `
-                -DeclarationHash 'd1' -Now $script:now -Manual $true).Reasons |
+            -DeclarationHash 'd1' -Now $script:now -Manual $true).Reasons |
             Should-ContainCollection 'manual'
         (Test-NRFullCheckDue -Summary $script:summary -OsBuild '26100' -PolicyHash 'p1' `
-                -DeclarationHash 'd1' -Now $script:now -UndeclaredEnabledDeviation $true).Reasons |
+            -DeclarationHash 'd1' -Now $script:now -UndeclaredEnabledDeviation $true).Reasons |
             Should-ContainCollection 'undeclared-enabled-deviation'
         (Test-NRFullCheckDue -Summary $script:summary -OsBuild '26200' -PolicyHash 'p2' `
-                -DeclarationHash 'd2' -Now $script:now.AddDays(30)).Reasons |
+            -DeclarationHash 'd2' -Now $script:now.AddDays(30)).Reasons |
             Should-BeCollection @('interval-elapsed', 'os-build-changed', 'policy-changed', 'declarations-changed')
     }
 }
@@ -181,6 +183,7 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         $snapshot.classCounts['inbox'] | Should-Be 1
         $snapshot.classCounts['capability'] | Should-Be 1
         $snapshot.classCounts['residual'] | Should-Be 1
+        @($snapshot.summaryClasses) | Should-BeCollection @('capability')
         $snapshot.activeProfiles[0].name | Should-Be 'Public'
         $snapshot.appContainerMappings[0].moniker | Should-Be 'Contoso.App_abc'
         $snapshot.appContainerUser | Should-Be 'PC\user'
@@ -204,7 +207,9 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         $policy = Merge-NRPolicy -DefaultPolicy (Get-NRDefaultPolicy) -UserPolicy @{
             classDefinitions = @(); dispositionOverrides = @(
                 @{ id = 'bad'; match = @{ nameRegex = 'No-Baseline' }
-                    disposition = 'deviation'; baseline = $null }) }
+                    disposition = 'deviation'; baseline = $null
+                })
+        }
         $inventory = New-Inventory -Rules @(
             New-RawRule @{ name = 'No-Baseline-Rule' }) -Defaults @()
         $snapshot = Get-NRSnapshot -Inventory $inventory -Policy $policy -FullCheck $true
@@ -334,7 +339,8 @@ Describe 'external rules in snapshot' {
         $inventory = New-Inventory -Rules @((New-RawRule)) -Defaults @((New-RawRule))
         $inventory.externalRules = @(@{ name = 'Gpo'; displayName = 'GPO'
                 group = ''; direction = 'Inbound'
-                action = 'Allow'; enabled = $true; source = 'GroupPolicy' })
+                action = 'Allow'; enabled = $true; source = 'GroupPolicy'
+            })
         $snapshot = Get-NRSnapshot -Inventory $inventory -Policy $script:policies `
             -FullCheck $false
         $snapshot.externalRules.Count | Should-Be 1
@@ -344,7 +350,8 @@ Describe 'external rules in snapshot' {
         $inventory = New-Inventory -Rules @((New-RawRule)) -Defaults @((New-RawRule))
         $inventory.externalRules = @(@{ name = '{GUID}'; displayName = 'GPO'
                 group = ''; direction = 'Inbound'
-                action = 'Allow'; enabled = $true; source = 'GroupPolicy' })
+                action = 'Allow'; enabled = $true; source = 'GroupPolicy'
+            })
         $dir = Join-Path $TestDrive 'external'
         New-Item -ItemType Directory -Path $dir | Out-Null
         $paths = Get-NRConfigPath -ConfigDir $dir

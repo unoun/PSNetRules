@@ -4,14 +4,15 @@ Set-StrictMode -Version Latest
 $script:NRPredicateFields = [ordered]@{
     nameRegex = @{ RuleKey = 'name'; Kind = 'regex' }; groupRegex = @{ RuleKey = 'group'; Kind = 'regex' }
     ownerRegex = @{ RuleKey = 'owner'; Kind = 'regex' }; programRegex = @{ RuleKey = 'program'; Kind = 'regex' }
-    displayNameRegex = @{ RuleKey = 'displayName'; Kind = 'regex' }; packageFamilyRegex = @{ RuleKey = 'packageFamily'; Kind = 'regex' }
-    localPortRegex = @{ RuleKey = 'localPort'; Kind = 'regex' }; inSystemDefaults = @{ RuleKey = 'inSystemDefaults'; Kind = 'boolean' }
-    hasPackage = @{ RuleKey = 'hasPackage'; Kind = 'boolean' }; hasPackageFamily = @{ RuleKey = 'hasPackageFamily'; Kind = 'boolean' }
-    enabled = @{ RuleKey = 'enabled'; Kind = 'boolean' }; direction = @{ RuleKey = 'direction'; Kind = 'equality' }
+    displayNameRegex = @{ RuleKey = 'displayName'; Kind = 'regex' }; packageFamilyNameRegex = @{ RuleKey = 'packageFamilyName'; Kind = 'regex' }
+    groupPackageNameRegex = @{ RuleKey = 'groupPackageName'; Kind = 'regex' }; localPortRegex = @{ RuleKey = 'localPort'; Kind = 'regex' }; inSystemDefaults = @{ RuleKey = 'inSystemDefaults'; Kind = 'boolean' }
+    hasPackage = @{ RuleKey = 'hasPackage'; Kind = 'boolean' }; hasPackageFamilyName = @{ RuleKey = 'hasPackageFamilyName'; Kind = 'boolean' }
+    hasGroupPackageName = @{ RuleKey = 'hasGroupPackageName'; Kind = 'boolean' }; enabled = @{ RuleKey = 'enabled'; Kind = 'boolean' }; direction = @{ RuleKey = 'direction'; Kind = 'equality' }
     action = @{ RuleKey = 'action'; Kind = 'equality' }; class = @{ RuleKey = 'class'; Kind = 'equality' }
     protocol = @{ RuleKey = 'protocol'; Kind = 'equality' }; profile = @{ RuleKey = 'profile'; Kind = 'equality' }
     localPort = @{ RuleKey = 'localPort'; Kind = 'equality' }; interfaceAlias = @{ RuleKey = 'interfaceAlias'; Kind = 'equality' }
-    service = @{ RuleKey = 'service'; Kind = 'equality' } }
+    service = @{ RuleKey = 'service'; Kind = 'equality' }
+}
 $script:NRRegexTimeout = [System.TimeSpan]::FromMilliseconds(100)
 function Get-NRCompiledRegex {
     [CmdletBinding()] [OutputType([regex])]
@@ -52,7 +53,8 @@ function Get-NRConditionResult {
         if ($field -eq 'not') {
             $nested = Test-NRPredicate -Rule $Rule -Match $Match[$field]
             [pscustomobject]@{ Field = 'not'; Expected = $Match[$field]
-                Actual = $nested; Matched = -not $nested }
+                Actual = $nested; Matched = -not $nested
+            }
             continue
         }
         $spec = $script:NRPredicateFields[$field]
@@ -96,8 +98,7 @@ function Test-NRPredicate {
             } else { continue }
         }
         $spec = $script:NRPredicateFields[$field]
-        $matched = Test-NRCondition -Kind $spec.Kind `
-            -Actual $Rule[$spec.RuleKey] -Expected $Match[$field]
+        $matched = Test-NRCondition -Kind $spec.Kind -Actual $Rule[$spec.RuleKey] -Expected $Match[$field]
         if (-not $matched) { $false; return }
     }
     $true

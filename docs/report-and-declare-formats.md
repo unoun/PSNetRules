@@ -39,7 +39,7 @@ Classes: <クラス名>=<件数> ...
 クラス別件数、管理対象外ストア由来（GPO/MDM/Dynamic 等）の件数と
 前回からの減少、プロファイル実効値（ActiveStore）と
 PersistentStore 設定値の差、Outbound 新規テンプレート件数、
-capability 系の増減、SystemDefaults ベースラインの変化、
+クラス定義の `summary.countDelta` が真のクラスの増減（デフォルトでは capability 系）、SystemDefaults ベースラインの変化、
 未宣言の Dynamic Keyword（宣言用スニペット付き）が出る。
 該当がない要約行は出ない。管理対象外ストア由来の行だけは
 0件でも「管理対象外ストア由来: なし」と常に出る。
@@ -64,7 +64,11 @@ capability 系の増減、SystemDefaults ベースラインの変化、
   `nrptCount`、`packageCount`、`externalCounts`、`externalRemoved`、
   `profileActiveDiff`、`dynamicUndeclared`、`delta`）。
   `dynamicUndeclared` の各要素は `Keyword`、`Snippet`、
-  `Declaration` を持つ。
+  `Declaration` を持つ。`delta` は `OutboundNew`（Outbound 新規
+  テンプレート件数）、`ClassDeltas`（`summary.countDelta` が真の
+  クラス名から前回 capture からの件数増減への対応。前回 capture が
+  なければ空）、`BaselineChanged`（SystemDefaults ベースラインが
+  変わったかどうか）を持つ。
 - `ExitCode`: 要確認項目があれば `1`、なければ `0`。
   プロセスの終了コードも同じ値になる。エラー時は終了コード `2` で、
   JSON は出ない。

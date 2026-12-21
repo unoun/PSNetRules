@@ -14,15 +14,16 @@ BeforeAll {
     function New-FakeFilterSet {
         param([string] $Name = 'Rule-A')
         @{
-            address     = [pscustomobject]@{ InstanceID = $Name; RemoteAddress = @('Any') }
-            port        = [pscustomobject]@{ InstanceID = $Name; Protocol = 'TCP'; LocalPort = @('443'); RemotePort = @('Any') }
-            application = [pscustomobject]@{ InstanceID = $Name; Program = 'C:\App\app.exe'; Package = $null }
-            service     = [pscustomobject]@{ InstanceID = $Name; Service = 'Any' }
-            interface   = [pscustomobject]@{ InstanceID = $Name; InterfaceAlias = @('Any') }
+            address       = [pscustomobject]@{ InstanceID = $Name; RemoteAddress = @('Any') }
+            port          = [pscustomobject]@{ InstanceID = $Name; Protocol = 'TCP'; LocalPort = @('443'); RemotePort = @('Any') }
+            application   = [pscustomobject]@{ InstanceID = $Name; Program = 'C:\App\app.exe'; Package = $null }
+            service       = [pscustomobject]@{ InstanceID = $Name; Service = 'Any' }
+            interface     = [pscustomobject]@{ InstanceID = $Name; InterfaceAlias = @('Any') }
             interfaceType = [pscustomobject]@{ InstanceID = $Name; InterfaceType = 'Any' }
-            security    = [pscustomobject]@{ InstanceID = $Name; LocalUser = 'Any'; RemoteUser = 'Any'
+            security      = [pscustomobject]@{ InstanceID = $Name; LocalUser = 'Any'; RemoteUser = 'Any'
                 RemoteMachine = 'Any'; Authentication = 'NotRequired'; Encryption = 'NotRequired'
-                OverrideBlockRules = $false }
+                OverrideBlockRules = $false
+            }
         }
     }
 }
@@ -105,27 +106,31 @@ Describe 'Get-NRInventory' {
 Describe 'external rule enumeration' {
     It 'keeps only non-Local origins from ActiveStore' {
         $command = @{
-            Rules = { param($Store) @() }
-            Filters = { param($Kind, $Store) @() }
+            Rules       = { param($Store) @() }
+            Filters     = { param($Kind, $Store) @() }
             Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
             Packages = { @() }; OsBuild = { '26100' }
             ActiveRules = {
                 @(
                     [pscustomobject]@{ Name = 'Local-Rule'; Direction = 'Inbound'
                         Action = 'Allow'; Enabled = 'True'
-                        PolicyStoreSourceType = 'Local' }
+                        PolicyStoreSourceType = 'Local'
+                    }
                     [pscustomobject]@{ Name = 'Gpo-Rule'; Direction = 'Inbound'
                         DisplayName = 'GPO Rule'; Group = 'GpoGroup'
                         Action = 'Allow'; Enabled = 'True'
-                        PolicyStoreSourceType = 'GroupPolicy' }
+                        PolicyStoreSourceType = 'GroupPolicy'
+                    }
                     [pscustomobject]@{ Name = 'Mdm-Rule'; Direction = 'Outbound'
                         DisplayName = 'MDM Rule'; Group = ''
                         Action = 'Block'; Enabled = 'False'
-                        PolicyStoreSourceType = 'MDM' }
+                        PolicyStoreSourceType = 'MDM'
+                    }
                     [pscustomobject]@{ Name = 'Future-Rule'; Direction = 'Inbound'
                         DisplayName = 'Future Rule'; Group = ''
                         Action = 'Allow'; Enabled = 'True'
-                        PolicyStoreSourceType = 'FutureStore' }
+                        PolicyStoreSourceType = 'FutureStore'
+                    }
                 )
             }
         }
@@ -141,7 +146,7 @@ Describe 'external rule enumeration' {
     }
     It 'tolerates a command table without ActiveRules' {
         $command = @{
-            Rules = { param($Store) @() }
+            Rules   = { param($Store) @() }
             Filters = { param($Kind, $Store) @() }
             Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
             Packages = { @() }; OsBuild = { '26100' }
@@ -154,12 +159,12 @@ Describe 'Get-NRDefaultCommandTable invocation' {
     It 'calls the real cmdlets with the expected arguments' {
         $global:NRStubCalls = [System.Collections.Generic.List[string]]::new()
         $stubNames = 'Get-NetFirewallRule', 'Get-NetFirewallAddressFilter',
-            'Get-NetFirewallPortFilter', 'Get-NetFirewallApplicationFilter',
-            'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter',
-            'Get-NetFirewallInterfaceTypeFilter', 'Get-NetFirewallSecurityFilter',
-            'Get-NetFirewallProfile', 'Get-DnsClientNrptRule',
-            'Get-NetFirewallDynamicKeywordAddress', 'Get-AppxPackage',
-            'Get-CimInstance', 'Get-NetAdapter', 'Get-Service', 'Get-HnsNetwork'
+        'Get-NetFirewallPortFilter', 'Get-NetFirewallApplicationFilter',
+        'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter',
+        'Get-NetFirewallInterfaceTypeFilter', 'Get-NetFirewallSecurityFilter',
+        'Get-NetFirewallProfile', 'Get-DnsClientNrptRule',
+        'Get-NetFirewallDynamicKeywordAddress', 'Get-AppxPackage',
+        'Get-CimInstance', 'Get-NetAdapter', 'Get-Service', 'Get-HnsNetwork'
         try {
             foreach ($stubName in $stubNames) {
                 $body = {
@@ -206,8 +211,7 @@ Describe 'Get-NRDefaultCommandTable invocation' {
                 'Get-NetAdapter store= all=False allUsers=False class='
                 'Get-Service store= all=False allUsers=False class='
                 'Get-HnsNetwork store= all=False allUsers=False class=')
-        }
-        finally {
+        } finally {
             foreach ($stubName in $stubNames) {
                 Remove-Item -Path "Function:\global:$stubName" `
                     -ErrorAction SilentlyContinue
@@ -225,45 +229,45 @@ Describe 'inventory shape contract' {
     # implementation consumes, or the unit tests prove nothing.
     BeforeAll {
         $script:ShapeCommand = @{
-            Rules           = { param($Store) @(New-FakeRule -Name "Rule-$Store") }
-            Filters         = {
+            Rules                = { param($Store) @(New-FakeRule -Name "Rule-$Store") }
+            Filters              = {
                 param($Kind, $Store)
                 @((New-FakeFilterSet -Name "Rule-$Store")[$Kind])
             }
-            Profiles        = {
+            Profiles             = {
                 @([pscustomobject]@{
                         Name = 'Private'; Enabled = 'True'
-                        DefaultInboundAction = 'Block'
+                        DefaultInboundAction  = 'Block'
                         DefaultOutboundAction = 'Allow'
                     })
             }
-            ActiveProfiles  = {
+            ActiveProfiles       = {
                 @([pscustomobject]@{
                         Name = 'Private'; Enabled = 'True'
-                        DefaultInboundAction = 'Allow'
+                        DefaultInboundAction  = 'Allow'
                         DefaultOutboundAction = 'Allow'
                     })
             }
-            Nrpt            = {
+            Nrpt                 = {
                 @([pscustomobject]@{
                         Name = '{NRPT}'; Namespace = @('.example')
                         NameServers = @('0.0.0.0'); DisplayName = 'Block'
                     })
             }
-            DynamicKeywords = {
+            DynamicKeywords      = {
                 @([pscustomobject]@{
                         Id = '{DK}'; Keyword = 'kw'; Addresses = @('192.0.2.1')
                     })
             }
-            Packages        = {
+            Packages             = {
                 @([pscustomobject]@{
-                        Name = 'Contoso.App'
+                        Name              = 'Contoso.App'
                         PackageFamilyName = 'Contoso.App_abc'
-                        PackageFullName = 'Contoso.App_1.0.0.0_x64__abc'
-                        Version = '1.0.0.0'
+                        PackageFullName   = 'Contoso.App_1.0.0.0_x64__abc'
+                        Version           = '1.0.0.0'
                     })
             }
-            ActiveRules     = {
+            ActiveRules          = {
                 @([pscustomobject]@{
                         Name = 'Gpo-Rule'; Direction = 'Inbound'
                         DisplayName = 'GPO Rule'; Group = 'GpoGroup'
@@ -274,8 +278,8 @@ Describe 'inventory shape contract' {
             AppContainerMappings = {
                 @([pscustomobject]@{ Moniker = 'Contoso.App_abc'; DisplayName = 'App' })
             }
-            CurrentUser     = { 'PC\user' }
-            OsBuild         = { '26100' }
+            CurrentUser          = { 'PC\user' }
+            OsBuild              = { '26100' }
         }
     }
     It 'holds for an inventory built from fake cmdlets' {
@@ -309,7 +313,7 @@ Describe 'inventory shape contract' {
 Describe 'capture completeness' {
     It 'throws when a filter is missing or counts differ' {
         $command = @{
-            Rules = { param($Store) @(New-FakeRule -Name 'Rule-A') }
+            Rules   = { param($Store) @(New-FakeRule -Name 'Rule-A') }
             Filters = { param($Kind, $Store)
                 if ($Kind -eq 'port') { @() }
                 else { @((New-FakeFilterSet -Name 'Rule-A')[$Kind]) } }
@@ -321,7 +325,7 @@ Describe 'capture completeness' {
     }
     It 'throws on duplicate rule names' {
         $command = @{
-            Rules = { param($Store) @(New-FakeRule -Name 'Rule-A'; New-FakeRule -Name 'Rule-A') }
+            Rules   = { param($Store) @(New-FakeRule -Name 'Rule-A'; New-FakeRule -Name 'Rule-A') }
             Filters = { param($Kind, $Store) @((New-FakeFilterSet -Name 'Rule-A')[$Kind]) }
             Profiles = { @() }; Nrpt = { @() }; DynamicKeywords = { @() }
             Packages = { @() }; OsBuild = { '26100' }
@@ -355,11 +359,13 @@ Describe 'capture completeness name sets' {
         }
         $extra = $base + @{ Filters = { param($Kind, $Store)
                 @((New-FakeFilterSet -Name 'Rule-A')[$Kind]
-                    (New-FakeFilterSet -Name 'Rule-B')[$Kind]) } }
+                    (New-FakeFilterSet -Name 'Rule-B')[$Kind]) }
+        }
         { Get-NRInventory -Command $extra } |
             Should-Throw '*filter count differs*'
         $wrong = $base + @{ Filters = { param($Kind, $Store)
-                @((New-FakeFilterSet -Name 'Rule-B')[$Kind]) } }
+                @((New-FakeFilterSet -Name 'Rule-B')[$Kind]) }
+        }
         { Get-NRInventory -Command $wrong } |
             Should-Throw '*missing*filter for rule*'
     }

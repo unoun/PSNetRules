@@ -31,7 +31,7 @@ Describe 'Add-NRRecord and Read-NRRecord' {
     It 'serializes records nested eight levels deep' {
         $path = Join-Path $TestDrive 'deep.jsonl'
         Add-NRRecord -Path $path -Record @{
-            type = 'capture'
+            type      = 'capture'
             templates = @(@{ key = 'a'; meta = @{ a = @{ b = @{ c = @{ d = @{ e = @{ f = 'deep' } } } } } } })
         }
         $records = @(Read-NRRecord -Path $path)
@@ -80,7 +80,7 @@ Describe 'Get-NRRecordSummary' {
             [pscustomobject]@{
                 timestamp = '2026-12-19T00:00:00+09:00'; osBuild = '26100'; fullCheck = $false
                 policyHash = 'policy-2'
-                templates = @()
+                templates  = @()
             }
         )
         $summary = Get-NRRecordSummary -Record $records
@@ -135,7 +135,7 @@ Describe 'Invoke-NRRecordCompaction' {
         function Add-CaptureRecord {
             param([string] $Path, [int] $Index)
             Add-NRRecord -Path $Path -Record @{
-                type = 'capture'
+                type      = 'capture'
                 timestamp = '2026-12-{0:d2}T00:00:00+09:00' -f (1 + $Index)
                 osBuild = '26100'; fullCheck = ($Index -eq 0)
                 policyHash = "policy-$Index"; declarationHash = 'decl'
@@ -197,7 +197,7 @@ Describe 'Invoke-NRRecordCompaction' {
             Should-BeFalse
         @(Read-NRRecord -Path $path).Count | Should-Be 25
         (Invoke-NRRecordCompaction -Path (Join-Path $TestDrive 'absent.jsonl') `
-                -ThresholdBytes 1).Compacted | Should-BeFalse
+            -ThresholdBytes 1).Compacted | Should-BeFalse
     }
     It 'compacts again over an existing summary' {
         $path = Join-Path $TestDrive 'twice.jsonl'
@@ -231,7 +231,7 @@ Describe 'Invoke-NRRecordCompaction boundaries' {
         (Invoke-NRRecordCompaction -Path $path -ThresholdBytes $size).Compacted |
             Should-BeFalse
         (Invoke-NRRecordCompaction -Path $path `
-                -ThresholdBytes ($size - 1)).Compacted | Should-BeTrue
+            -ThresholdBytes ($size - 1)).Compacted | Should-BeTrue
         [System.IO.File]::ReadAllBytes($path)[0] | Should-Be 123
     }
     It 'preserves unknown record types and skips blank lines' {

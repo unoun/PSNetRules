@@ -3,10 +3,11 @@ Set-StrictMode -Version Latest
 foreach ($moduleName in 'Predicate', 'Policy', 'Declaration') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
-$script:NRSearchRegexFields = @{ name = 'nameRegex'; group = 'groupRegex'
-    owner = 'ownerRegex'; program = 'programRegex'; displayName = 'displayNameRegex'
-    packageFamily = 'packageFamilyRegex' }
-$script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'hasPackageFamily', 'enabled')
+$script:NRSearchRegexFields = @{ name = 'nameRegex'; group = 'groupRegex'; owner = 'ownerRegex'
+    program = 'programRegex'; displayName = 'displayNameRegex'
+    packageFamilyName = 'packageFamilyNameRegex'; groupPackageName = 'groupPackageNameRegex'
+}
+$script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'hasPackageFamilyName', 'hasGroupPackageName', 'enabled')
 function ConvertFrom-NRSearchText {
     # Form: field=value / field~regex, comma-separated AND; values comma-free.
     [CmdletBinding()] [OutputType([hashtable])]
@@ -24,14 +25,12 @@ function ConvertFrom-NRSearchText {
                 throw "Field '$field' does not support ~ (regex) search"
             }
             $match[$script:NRSearchRegexFields[$field]] = $value
-        }
-        elseif ($field -in $script:NRSearchBooleanFields) {
+        } elseif ($field -in $script:NRSearchBooleanFields) {
             if ($value -notin 'true', 'false') {
                 throw "Field '$field' expects true or false, got '$value'"
             }
             $match[$field] = $value -eq 'true'
-        }
-        else {
+        } else {
             $match[$field] = $value
         }
     }
@@ -58,12 +57,12 @@ function Get-NRExplain {
     $rule = @($Snapshot['rules'] | Where-Object { $_.name -eq $Name }) |
         Select-Object -First 1
     $declared = @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation |
-        Where-Object { $_['name'] -eq $Name })
+            Where-Object { $_['name'] -eq $Name })
     if (-not $rule) {
         $seen = @()
         if ($RecordSummary) {
             $seen = @($RecordSummary.Templates.Values |
-                Where-Object { $_.Key -match [regex]::Escape($Name.ToLowerInvariant()) })
+                    Where-Object { $_.Key -match [regex]::Escape($Name.ToLowerInvariant()) })
         }
         [pscustomobject]@{
             Name = $Name; Found = $false; CapturedAt = $Snapshot['capturedAt']
@@ -84,7 +83,8 @@ function Get-NRExplain {
     [pscustomobject]@{ Name = $Name; Found = $true; CapturedAt = $Snapshot['capturedAt']
         Rule = $rule; Disposition = $disposition; Anomalies = @($disposition.Anomalies)
         DeclaredDeviation = $declared; FirstSeen = $firstSeen; LastSeen = $lastSeen
-        RecordTemplates = @() }
+        RecordTemplates = @()
+    }
 }
 function Test-NRConfiguration {
     [CmdletBinding()] param(
@@ -94,18 +94,16 @@ function Test-NRConfiguration {
         [Parameter(Mandatory)] [object] $Declaration
     )
     $errors = @(
-        Test-NRPolicySet -Policy $Policy -DefaultPolicy $DefaultPolicy `
-            -DisabledDefaultId $DisabledDefaultId
-        Get-NRDeclarationError -Declaration $Declaration `
-            -PolicyId @(@($Policy['classDefinitions']) + @($Policy['dispositionOverrides']) | ForEach-Object { $_.id })
+        Test-NRPolicySet -Policy $Policy -DefaultPolicy $DefaultPolicy -DisabledDefaultId $DisabledDefaultId
+        Get-NRDeclarationError -Declaration $Declaration -PolicyId @(@($Policy['classDefinitions']) + @($Policy['dispositionOverrides']) | ForEach-Object { $_.id })
     )
     $warnings = @(Get-NRUnreachablePolicy -Policy $Policy |
-        ForEach-Object { "policy '$_' is unreachable (shadowed by an earlier item in the same list)" })
+            ForEach-Object { "policy '$_' is unreachable (shadowed by an earlier item in the same list)" })
     [pscustomobject]@{
         Errors = $errors; Warnings = $warnings; Valid = $errors.Count -eq 0
     }
 }
-function Get-NRPolicyDryRun {
+function Get-NRPolicyChange {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
         [Parameter(Mandatory)] [System.Collections.IDictionary] $Policy
@@ -128,4 +126,4 @@ function Get-NRPolicyDryRun {
     }
 }
 Export-ModuleMember -Function ConvertFrom-NRSearchText, Search-NRRule, Get-NRExplain,
-    Test-NRConfiguration, Get-NRPolicyDryRun
+Test-NRConfiguration, Get-NRPolicyChange

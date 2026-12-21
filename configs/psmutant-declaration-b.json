@@ -27,14 +27,14 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Declaration.psm1:40:$null -eq $Value -> $false": "A missing number and an explicit null both normalize to 0, and [long]$null is also 0, so the branch is unobservable.",
-    "src/PSNetRules.Declaration.psm1:45:$null -eq $Value -> $false": "A missing string and an explicit null both normalize to the empty string, and [string]$null is also empty, so the branch is unobservable.",
-    "src/PSNetRules.Declaration.psm1:98:-not $item.PSObject.Properties['kind'] -> $true": "Setting kind to the section kind overwrites an identical value when kind is already present, so always setting it is unobservable.",
-    "src/PSNetRules.Declaration.psm1:132:-not $entry.PSObject.Properties['kind'] -> $true": "Setting kind to the section kind overwrites an identical value when kind is already present, so always setting it is unobservable.",
-    "src/PSNetRules.Declaration.psm1:165:$null -eq $Value -> $false": "Formatting null as the empty string matches [string]$null, so the branch is unobservable.",
-    "src/PSNetRules.Declaration.psm1:166:$Value -is [array] -> $true": "Joining a scalar as a one-element array yields the scalar text, so forcing the array branch is unobservable.",
-    "src/PSNetRules.Declaration.psm1:174:$Actual.Contains($field) -> $true": "A missing actual field reads as null and formats as empty, the same as the explicit missing branch.",
-    "src/PSNetRules.Declaration.psm1:74:-not $Entry.Contains($field) -> $false": "A missing identity field reads as null and normalizes to the empty string, the same as the explicit missing branch.",
-    "src/PSNetRules.Declaration.psm1:87:$property.Name -eq 'kind' -> $false": "Copying kind over the identical kind value is unobservable."
+    "src/PSNetRules.Declaration.psm1:43:$null -eq $Value -> $false": "A missing number and an explicit null both normalize to 0, and [long]$null is also 0, so the branch is unobservable.",
+    "src/PSNetRules.Declaration.psm1:48:$null -eq $Value -> $false": "A missing string and an explicit null both normalize to the empty string, and [string]$null is also empty, so the branch is unobservable.",
+    "src/PSNetRules.Declaration.psm1:101:-not $item.PSObject.Properties['kind'] -> $true": "Setting kind to the section kind overwrites an identical value when kind is already present, so always setting it is unobservable.",
+    "src/PSNetRules.Declaration.psm1:135:-not $entry.PSObject.Properties['kind'] -> $true": "Setting kind to the section kind overwrites an identical value when kind is already present, so always setting it is unobservable.",
+    "src/PSNetRules.Declaration.psm1:168:$null -eq $Value -> $false": "Formatting null as the empty string matches [string]$null, so the branch is unobservable.",
+    "src/PSNetRules.Declaration.psm1:169:$Value -is [array] -> $true": "Joining a scalar as a one-element array yields the scalar text, so forcing the array branch is unobservable.",
+    "src/PSNetRules.Declaration.psm1:177:$Actual.Contains($field) -> $true": "A missing actual field reads as null and formats as empty, the same as the explicit missing branch.",
+    "src/PSNetRules.Declaration.psm1:77:-not $Entry.Contains($field) -> $false": "A missing identity field reads as null and normalizes to the empty string, the same as the explicit missing branch.",
+    "src/PSNetRules.Declaration.psm1:90:$property.Name -eq 'kind' -> $false": "Copying kind over the identical kind value is unobservable."
   }
 }

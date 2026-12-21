@@ -55,14 +55,13 @@ function Enter-NRConfigLock {
         $stream = [System.IO.FileStream]::new($Path,
             [System.IO.FileMode]::Create, [System.IO.FileAccess]::ReadWrite,
             [System.IO.FileShare]::None)
-    }
-    catch {
+    } catch {
         $holder = Get-Content -LiteralPath "$Path.info" -Raw -ErrorAction Ignore
         if (-not $holder) { $holder = '(holder unknown)' }
         throw "Configuration is locked by another PSNetRules process: $holder"
     }
     $info = "pid=$PID host=$([Environment]::MachineName) " +
-        "since=$([DateTimeOffset]::Now.ToString('o'))"
+    "since=$([DateTimeOffset]::Now.ToString('o'))"
     [System.IO.File]::WriteAllText("$Path.info", $info)
     $stream
 }
@@ -81,15 +80,14 @@ function Write-NRAtomicFile {
             [System.IO.File]::WriteAllText($temp, $Content,
                 [System.Text.UTF8Encoding]::new($false))
             [System.IO.File]::Move($temp, $Path, $true)
-        }
-        finally { Remove-Item -LiteralPath $temp -Force -ErrorAction Ignore }
+        } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction Ignore }
     }
 }
 $script:NRSetting = [ordered]@{
     recordsCompactionThresholdBytes = @('RecordsCompactionThresholdBytes', 8388608)
-    backupRetentionDays = @('BackupRetentionDays', 90)
+    backupRetentionDays             = @('BackupRetentionDays', 90)
     backupMaxCount = @('BackupMaxCount', 0); backupMinKeep = @('BackupMinKeep', 10)
-    fullCheckIntervalDays = @('FullCheckIntervalDays', 30)
+    fullCheckIntervalDays           = @('FullCheckIntervalDays', 30)
 }
 function Read-NRSettingsFile {
     # Optional settings.json. Every setting is a non-negative integer;
@@ -120,4 +118,4 @@ function Read-NRSettingsFile {
     [pscustomobject]$settings
 }
 Export-ModuleMember -Function Resolve-NRConfigDir, Get-NRConfigPath,
-    Enter-NRConfigLock, Write-NRAtomicFile, Read-NRSettingsFile
+Enter-NRConfigLock, Write-NRAtomicFile, Read-NRSettingsFile

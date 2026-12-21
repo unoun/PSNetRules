@@ -14,7 +14,7 @@ function Get-NRSeverity {
     if ($Disposition -eq 'ignore') { 'summary'; return }
     # Only an enabled Allow opens anything.
     $opens = $Rule['enabled'] -and $Rule['action'] -eq 'Allow' -and
-        $Rule['direction'] -eq 'Inbound'
+    $Rule['direction'] -eq 'Inbound'
     if ($opens -and ($IsNew -or ($Rule['program'] -eq 'Any' -and
                 $Rule['localPort'] -ne 'Any'))) { 'attention'; return }
     'summary'
@@ -43,18 +43,16 @@ function Get-NRDeviationItemForRule {
         [AllowNull()] [object] $Declared
     )
     if ($null -eq $Rule.deviation.BaselineEnabled) {
-        Get-NRAttentionItem -Kind 'deviation-baseline-missing' -Name $Rule.name `
-            -Detail 'No baseline rule in SystemDefaults; deviation cannot be compared'
+        Get-NRAttentionItem -Kind 'deviation-baseline-missing' -Name $Rule.name -Detail 'No baseline rule in SystemDefaults; deviation cannot be compared'
         return
     }
     if ($Rule.deviation.EnabledDiffers -and -not $Declared) {
         $declaration = [ordered]@{
             kind = 'deviation'; policy = $Rule.policyId
-            name = $Rule.name; enabled = $Rule.enabled }
-        Get-NRAttentionItem -Kind 'undeclared-deviation' -Name $Rule.name `
-            -Detail "Enabled is $($Rule.enabled), baseline is $($Rule.deviation.BaselineEnabled)" `
-            -Snippet ($declaration | ConvertTo-Json -Compress) `
-            -Declaration ([pscustomobject]$declaration) `
+            name = $Rule.name; enabled = $Rule.enabled
+        }
+        Get-NRAttentionItem -Kind 'undeclared-deviation' -Name $Rule.name -Detail "Enabled is $($Rule.enabled), baseline is $($Rule.deviation.BaselineEnabled)" `
+            -Snippet ($declaration | ConvertTo-Json -Compress) -Declaration ([pscustomobject]$declaration) `
             -Command "Set-NetFirewallRule -Name '$($Rule.name)' -Enabled $($Rule.deviation.BaselineEnabled)"
     }
     if ($Declared -and $Rule.enabled -ne $Declared['enabled']) {
@@ -64,8 +62,7 @@ function Get-NRDeviationItemForRule {
     }
     $otherFields = @($Rule.deviation.ChangedFields | Where-Object { $_ -ne 'Enabled' })
     if ($otherFields.Count -gt 0) {
-        Get-NRAttentionItem -Kind 'undeclared-field-deviation' -Name $Rule.name `
-            -Detail "Fields differ from baseline: $($otherFields -join ', ')"
+        Get-NRAttentionItem -Kind 'undeclared-field-deviation' -Name $Rule.name -Detail "Fields differ from baseline: $($otherFields -join ', ')"
     }
 }
 function Get-NRDeviationItem {
@@ -83,8 +80,7 @@ function Get-NRDeviationItem {
     $presentNames = @($Rules | ForEach-Object { $_.name })
     foreach ($item in $Deviation) {
         if ($item['name'] -notin $presentNames) {
-            Get-NRAttentionItem -Kind 'orphan-declaration' -Name $item['name'] `
-                -Detail 'Declared deviation target no longer exists; remove the declaration manually'
+            Get-NRAttentionItem -Kind 'orphan-declaration' -Name $item['name'] -Detail 'Declared deviation target no longer exists; remove the declaration manually'
         }
     }
 }
@@ -94,8 +90,7 @@ function Get-NRDuplicateItem {
     foreach ($key in $byTemplate.Keys) {
         $group = $byTemplate[$key]
         if ($group.Count -gt 1) {
-            Get-NRAttentionItem -Kind 'duplicate-template' -Name $group[0].name `
-                -Detail "Template has $($group.Count) instances: $key"
+            Get-NRAttentionItem -Kind 'duplicate-template' -Name $group[0].name -Detail "Template has $($group.Count) instances: $key"
         }
     }
 }
@@ -107,23 +102,20 @@ function Get-NRRuleAttentionItem {
         [Parameter(Mandatory)] [string] $CapturedAt
     )
     foreach ($anomaly in @($Rule.anomalies)) {
-        Get-NRAttentionItem -Kind 'class-anomaly' -Name $Rule.name `
-            -Detail "$($Rule.class) rule has anomalous attribute: $anomaly"
+        Get-NRAttentionItem -Kind 'class-anomaly' -Name $Rule.name -Detail "$($Rule.class) rule has anomalous attribute: $anomaly"
     }
     $declared = $Rule.templateKey -in $AcceptedKey
     $isNew = $TemplateFirstSeen.ContainsKey($Rule.templateKey) -and
-        $TemplateFirstSeen[$Rule.templateKey] -eq $CapturedAt
-    $severity = Get-NRSeverity -Rule $Rule -Disposition $Rule.disposition `
-        -Declared $declared -IsNew $isNew
+    $TemplateFirstSeen[$Rule.templateKey] -eq $CapturedAt
+    $severity = Get-NRSeverity -Rule $Rule -Disposition $Rule.disposition -Declared $declared -IsNew $isNew
     if ($severity -eq 'attention') {
         $kind = if ($isNew) { 'new-inbound-allow' } else { 'any-program-port' }
         $declaration = [ordered]@{
-            kind = 'accepted'; templateKey = $Rule.templateKey }
+            kind = 'accepted'; templateKey = $Rule.templateKey
+        }
         Get-NRAttentionItem -Kind $kind -Name $Rule.name `
             -Detail "$($Rule.class) $($Rule.direction) $($Rule.protocol) port $($Rule.localPort) program $($Rule.program)" `
-            -Snippet ($declaration | ConvertTo-Json -Compress) `
-            -Declaration ([pscustomobject]$declaration) `
-            -Command "Disable-NetFirewallRule -Name '$($Rule.name)'"
+            -Snippet ($declaration | ConvertTo-Json -Compress) -Declaration ([pscustomobject]$declaration) -Command "Disable-NetFirewallRule -Name '$($Rule.name)'"
     }
 }
 function Get-NRRuleItem {
@@ -134,18 +126,13 @@ function Get-NRRuleItem {
         [Parameter(Mandatory)] [string] $CapturedAt
     )
     foreach ($rule in $Rules) {
-        Get-NRRuleAttentionItem -Rule $rule -AcceptedKey $AcceptedKey `
-            -TemplateFirstSeen $TemplateFirstSeen -CapturedAt $CapturedAt
+        Get-NRRuleAttentionItem -Rule $rule -AcceptedKey $AcceptedKey -TemplateFirstSeen $TemplateFirstSeen -CapturedAt $CapturedAt
     }
     Get-NRDuplicateItem -Rules $Rules
 }
 function Get-NRExternalAttentionItem {
-    # Compared by source + Group + DisplayName + Direction, not by Name:
-    # Dynamic (ICS) rules are recreated under fresh GUID names, and the same
-    # applies to any store whose names churn. A $null previous set means
-    # no earlier capture recorded keys (first capture, or records from
-    # before externalKeys existed); nothing is flagged then, so the
-    # first capture after upgrading does not manufacture attention.
+    # Compared by external key, not Name (names churn on recreation).
+    # A $null previous set (first capture) flags nothing.
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $External,
         [AllowNull()] [AllowEmptyCollection()] [array] $PreviousKey
@@ -164,9 +151,7 @@ function Get-NRExternalAttentionItem {
     }
 }
 function Get-NRExternalRemovedCount {
-    # Keys present last capture and absent now. A $null previous set
-    # (first capture or old-format records) removes nothing by
-    # definition; there is no baseline to have removed from.
+    # Keys present last capture and absent now; $null previous removes none.
     [CmdletBinding()] [OutputType([int])]
     param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $External,
@@ -174,7 +159,7 @@ function Get-NRExternalRemovedCount {
     )
     if ($null -eq $PreviousKey) { 0; return }
     $currentKey = @($External |
-        ForEach-Object { Get-NRExternalRuleKey -Rule $_ })
+            ForEach-Object { Get-NRExternalRuleKey -Rule $_ })
     @($PreviousKey | Where-Object { $_ -notin $currentKey }).Count
 }
 function ConvertTo-NREntryHashtable {
@@ -203,48 +188,43 @@ function Get-NRProfileActiveDiff {
 }
 function Get-NRDynamicUndeclared {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Snapshot, [Parameter(Mandatory)] [object] $Declaration)
-    $declared = @(Get-NRDeclarationSection -Declaration $Declaration `
-            -Kind dynamicKeyword | ForEach-Object {
+    $declared = @(Get-NRDeclarationSection -Declaration $Declaration -Kind dynamicKeyword | ForEach-Object {
             Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $_ })
     $actual = @(if ($Snapshot.ContainsKey('dynamicKeywords')) {
-            ConvertTo-NREntryHashtable -Entry @($Snapshot['dynamicKeywords']) })
+            ConvertTo-NREntryHashtable -Entry @($Snapshot['dynamicKeywords'])
+        })
     foreach ($entry in $actual) {
         $identity = Get-NRDeclarationIdentity -Kind dynamicKeyword -Entry $entry
         if ($identity -notin $declared) {
             $snippet = Get-NRDeclarationSnippet -Kind dynamicKeyword -Entry $entry
             [pscustomobject]@{
-                Keyword = $entry.keyword
-                Snippet = $snippet | ConvertTo-Json -Compress -Depth 4
+                Keyword     = $entry.keyword
+                Snippet     = $snippet | ConvertTo-Json -Compress -Depth 4
                 Declaration = [pscustomobject]$snippet
             }
         }
     }
 }
 function Get-NRReportSummaryDelta {
-    # Summary-tier changes against the previous capture (spec section
-    # 11): new Outbound templates, capability count delta, and whether
-    # the SystemDefaults baseline itself changed. No previous capture
-    # means no delta is claimed.
+    # Summary-tier changes vs previous capture (spec 11). No previous capture claims no delta.
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Snapshot,
         [Parameter(Mandatory)] [hashtable] $FirstSeen)
     $outboundNew = @($Snapshot['rules'] | Where-Object {
             $_.direction -eq 'Outbound' -and $_.disposition -ne 'ignore' -and
             $FirstSeen[$_.templateKey] -eq $Snapshot.capturedAt } |
-        ForEach-Object { $_.templateKey } | Select-Object -Unique).Count
-    $previous = $null; $baselineChanged = $false
-    if ($Snapshot.ContainsKey('previousClassCounts') -and
-        $Snapshot.previousClassCounts) {
-        $previous = [int]$Snapshot.previousClassCounts.capability
+            ForEach-Object { $_.templateKey } | Select-Object -Unique).Count
+    $classDeltas = [ordered]@{}
+    if ($Snapshot.ContainsKey('previousClassCounts') -and $Snapshot.previousClassCounts) {
+        foreach ($class in @($Snapshot['summaryClasses'])) {
+            $classDeltas[$class] = [int]$Snapshot.classCounts[$class] -
+            [int]$Snapshot.previousClassCounts[$class]
+        }
     }
-    if ($Snapshot.ContainsKey('previousBaselineHash') -and
-        $Snapshot.previousBaselineHash) {
-        $baselineChanged = $Snapshot.previousBaselineHash -ne $Snapshot.baselineHash
-    }
-    [pscustomobject]@{
-        OutboundNew = $outboundNew
-        CapabilityDelta = if ($null -eq $previous) { $null }
-            else { [int]$Snapshot.classCounts.capability - $previous }
-        BaselineChanged = $baselineChanged
+    $baselineChanged = $Snapshot.ContainsKey('previousBaselineHash') -and
+    $Snapshot.previousBaselineHash -and
+    $Snapshot.previousBaselineHash -ne $Snapshot.baselineHash
+    [pscustomobject]@{ OutboundNew = $outboundNew; ClassDeltas = $classDeltas
+        BaselineChanged = [bool]$baselineChanged
     }
 }
 function Get-NRReport {
@@ -260,13 +240,12 @@ function Get-NRReport {
         }
     }
     $acceptedKeys = @(Get-NRDeclarationSection -Declaration $Declaration -Kind accepted |
-        ForEach-Object { $_['templateKey'] })
+            ForEach-Object { $_['templateKey'] })
     $external = @(if ($Snapshot.ContainsKey('externalRules')) { $Snapshot.externalRules })
     $previousExternal = if ($Snapshot.ContainsKey('previousExternalKeys')) {
         $Snapshot.previousExternalKeys
     }
-    $externalAttention = @(Get-NRExternalAttentionItem -External $external `
-            -PreviousKey $previousExternal)
+    $externalAttention = @(Get-NRExternalAttentionItem -External $external -PreviousKey $previousExternal)
     $externalCounts = [ordered]@{}
     foreach ($group in $external | Group-Object source) {
         $externalCounts[$group.Name] = $group.Count
@@ -275,34 +254,32 @@ function Get-NRReport {
         foreach ($kind in 'profile', 'nrpt', 'dynamicKeyword') {
             $section = switch ($kind) {
                 'profile' { 'profiles' } 'nrpt' { 'nrpt' }
-                'dynamicKeyword' { 'dynamicKeywords' } }
+                'dynamicKeyword' { 'dynamicKeywords' }
+            }
             $actual = @(if ($Snapshot.ContainsKey($section)) {
-                    ConvertTo-NREntryHashtable -Entry @($Snapshot[$section]) })
-            Get-NRDeclaredSetItem -Kind $kind -Actual $actual `
-                -Declared @(Get-NRDeclarationSection -Declaration $Declaration -Kind $kind)
+                    ConvertTo-NREntryHashtable -Entry @($Snapshot[$section])
+                })
+            Get-NRDeclaredSetItem -Kind $kind -Actual $actual -Declared @(Get-NRDeclarationSection -Declaration $Declaration -Kind $kind)
         }
     )
     $attention = @(
         $declaredSet
         Get-NRDeviationItem -Rules @($Snapshot['rules']) -Deviation @(Get-NRDeclarationSection -Declaration $Declaration -Kind deviation)
-        Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey $acceptedKeys `
-            -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
+        Get-NRRuleItem -Rules @($Snapshot['rules']) -AcceptedKey $acceptedKeys -TemplateFirstSeen $firstSeen -CapturedAt $Snapshot.capturedAt
         $externalAttention
     )
     $summary = [ordered]@{
-        capturedAt   = $Snapshot.capturedAt
-        fullCheck    = $Snapshot.fullCheck
-        classCounts  = $Snapshot.classCounts
-        ruleCount    = @($Snapshot['rules']).Count
-        nrptCount    = @($Snapshot['nrpt']).Count
-        packageCount = @($Snapshot['packages']).Count
-        externalCounts = $externalCounts
-        externalRemoved = Get-NRExternalRemovedCount -External $external `
-            -PreviousKey $previousExternal
+        capturedAt        = $Snapshot.capturedAt
+        fullCheck         = $Snapshot.fullCheck
+        classCounts       = $Snapshot.classCounts
+        ruleCount         = @($Snapshot['rules']).Count
+        nrptCount         = @($Snapshot['nrpt']).Count
+        packageCount      = @($Snapshot['packages']).Count
+        externalCounts    = $externalCounts
+        externalRemoved   = Get-NRExternalRemovedCount -External $external -PreviousKey $previousExternal
         profileActiveDiff = @(Get-NRProfileActiveDiff -Snapshot $Snapshot)
-        dynamicUndeclared = @(Get-NRDynamicUndeclared -Snapshot $Snapshot `
-                -Declaration $Declaration)
-        delta = Get-NRReportSummaryDelta -Snapshot $Snapshot -FirstSeen $firstSeen
+        dynamicUndeclared = @(Get-NRDynamicUndeclared -Snapshot $Snapshot -Declaration $Declaration)
+        delta             = Get-NRReportSummaryDelta -Snapshot $Snapshot -FirstSeen $firstSeen
     }
     [pscustomobject]@{
         Attention = $attention
@@ -337,8 +314,10 @@ function Format-NRReportSummary {
     if ($delta.OutboundNew -gt 0) {
         $lines.Add("Outbound新規テンプレート: $($delta.OutboundNew)件")
     }
-    if ($null -ne $delta.CapabilityDelta -and $delta.CapabilityDelta -ne 0) {
-        $lines.Add("capability系の増減: $($delta.CapabilityDelta)件")
+    foreach ($class in $delta.ClassDeltas.Keys) {
+        if ($delta.ClassDeltas[$class] -ne 0) {
+            $lines.Add("${class}系の増減: $($delta.ClassDeltas[$class])件")
+        }
     }
     if ($delta.BaselineChanged) {
         $lines.Add('SystemDefaultsベースラインが前回captureから変わっています')

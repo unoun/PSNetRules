@@ -38,9 +38,9 @@
   "equivalents": {
     "src/PSNetRules.Cli.psm1:3:8 -> 7": "Depth 7 and 8 emit identical JSON for CLI outputs nested at most 7 deep by construction.",
     "src/PSNetRules.Cli.psm1:3:8 -> 9": "Depth 8 and 9 emit identical JSON for CLI outputs nested at most 8 deep by construction.",
-    "src/PSNetRules.Cli.psm1:54:$opt.InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/PSNetRules.Cli.psm1:54:-gt -> -ge": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/PSNetRules.Cli.psm1:54:0 -> (-1)": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/PSNetRules.Cli.psm1:54:0 -> 1": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default."
+    "src/PSNetRules.Cli.psm1:57:$opt.InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.psm1:57:-gt -> -ge": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.psm1:57:0 -> (-1)": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.psm1:57:0 -> 1": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default."
   }
 }

@@ -8,10 +8,10 @@ BeforeAll {
             name = 'Inbox-Rule'; class = 'inbox'; disposition = 'deviation'
             policyId = 'inbox'; enabled = $true; direction = 'Inbound'
             action = 'Allow'; protocol = 'TCP'; localPort = '3389'
-            program = '%SystemRoot%\system32\svchost.exe'
+            program     = '%SystemRoot%\system32\svchost.exe'
             templateKey = 'inbox|Inbound|Allow|TCP|3389|Any|Any|inbox-rule'
-            anomalies = @()
-            deviation = [pscustomobject]@{
+            anomalies   = @()
+            deviation   = [pscustomobject]@{
                 EnabledDiffers = $false; BaselineEnabled = $true; ChangedFields = @()
             }
         }
@@ -104,7 +104,7 @@ Describe 'Get-NRReport' {
             anomalies = @('specific-port')
             deviation = [pscustomobject]@{
                 EnabledDiffers = $false; BaselineEnabled = $true
-                ChangedFields  = @('Protocol')
+                ChangedFields = @('Protocol')
             }
         }
         $report = Get-NRReport -Snapshot (New-Snapshot @($rule, $rule)) `
@@ -127,7 +127,7 @@ Describe 'Get-NRReport' {
             Accepted   = @([pscustomobject]@{ templateKey = 'residual-key' })
         }
         (Get-NRReport -Snapshot (New-Snapshot @($msi)) -Declaration $accepted `
-                -RecordSummary $null).Attention.Count | Should-Be 0
+            -RecordSummary $null).Attention.Count | Should-Be 0
         $summary = [pscustomobject]@{
             Templates = @{
                 'residual-key' = [pscustomobject]@{ FirstSeen = '2026-12-19T12:00:00+09:00' }
@@ -218,16 +218,20 @@ Describe 'external store rules in report' {
         $snapshot.externalRules = @(
             @{ name = 'Gpo-In'; displayName = 'GPO In'; group = ''
                 direction = 'Inbound'; action = 'Allow'
-                enabled = $true; source = 'GroupPolicy' }
+                enabled = $true; source = 'GroupPolicy'
+            }
             @{ name = 'Gpo-Out'; displayName = 'GPO Out'; group = ''
                 direction = 'Outbound'; action = 'Allow'
-                enabled = $true; source = 'GroupPolicy' }
+                enabled = $true; source = 'GroupPolicy'
+            }
             @{ name = 'Mdm-In'; displayName = 'MDM In'; group = ''
                 direction = 'Inbound'; action = 'Block'
-                enabled = $true; source = 'MDM' }
+                enabled = $true; source = 'MDM'
+            }
             @{ name = 'Future-In'; displayName = 'Future In'; group = ''
                 direction = 'Inbound'; action = 'Block'
-                enabled = $true; source = 'FutureStore' }
+                enabled = $true; source = 'FutureStore'
+            }
         )
         $snapshot.previousExternalKeys = @(
             'GroupPolicy||GPO Out|Outbound', 'MDM||MDM In|Inbound',
@@ -248,7 +252,8 @@ Describe 'external store rules in report' {
         $snapshot.externalRules = @(
             @{ name = 'Gpo-In'; displayName = 'GPO In'; group = ''
                 direction = 'Inbound'; action = 'Allow'
-                enabled = $false; source = 'GroupPolicy' }
+                enabled = $false; source = 'GroupPolicy'
+            }
         )
         $snapshot.previousExternalKeys = @()
         $report = Get-NRReport -Snapshot $snapshot `
@@ -284,7 +289,8 @@ Describe 'external identity across GUID churn' {
             @{ name = '{22222222-2222-2222-2222-222222222222}'
                 displayName = 'ICS DHCP'; group = '@ipnathlp.dll,-140'
                 direction = 'Inbound'; action = 'Allow'
-                enabled = $true; source = 'Dynamic' }
+                enabled = $true; source = 'Dynamic'
+            }
         )
         $snapshot.previousExternalKeys = @('Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound')
         $report = Get-NRReport -Snapshot $snapshot `
@@ -297,14 +303,15 @@ Describe 'external identity across GUID churn' {
         $rule = @{ name = '{33333333-3333-3333-3333-333333333333}'
             displayName = 'ICS New'; group = '@ipnathlp.dll,-140'
             direction = 'Inbound'; action = 'Allow'
-            enabled = $true; source = 'Dynamic' }
+            enabled = $true; source = 'Dynamic'
+        }
         $snapshot.externalRules = @($rule, $rule)
         $snapshot.previousExternalKeys = @('Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound')
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $null
         @($report.Attention |
-            Where-Object { $_.Kind -eq 'new-external-inbound-allow' }).Count |
-            Should-Be 1
+                Where-Object { $_.Kind -eq 'new-external-inbound-allow' }).Count |
+                Should-Be 1
     }
     It 'flags nothing on a first capture or old-format records' {
         foreach ($previous in $null, 'absent') {
@@ -313,7 +320,8 @@ Describe 'external identity across GUID churn' {
                 @{ name = '{44444444-4444-4444-4444-444444444444}'
                     displayName = 'ICS DHCP'; group = ''
                     direction = 'Inbound'; action = 'Allow'
-                    enabled = $true; source = 'Dynamic' }
+                    enabled = $true; source = 'Dynamic'
+                }
             )
             if ($previous -ne 'absent') {
                 $snapshot.previousExternalKeys = $previous
@@ -335,28 +343,31 @@ Describe 'external identity group distinction' {
             @{ name = '{55555555-5555-5555-5555-555555555555}'
                 displayName = 'ICS DHCP'; group = '@other.dll,-1'
                 direction = 'Inbound'; action = 'Allow'
-                enabled = $true; source = 'Dynamic' }
+                enabled = $true; source = 'Dynamic'
+            }
         )
         $snapshot.previousExternalKeys =
-            @('Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound')
+        @('Dynamic|@ipnathlp.dll,-140|ICS DHCP|Inbound')
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $null
         @($report.Attention |
-            Where-Object { $_.Kind -eq 'new-external-inbound-allow' }).Count |
-            Should-Be 1
+                Where-Object { $_.Kind -eq 'new-external-inbound-allow' }).Count |
+                Should-Be 1
     }
 }
 
 Describe 'declared-set sections in isolation' {
     It 'reports each section independently of the others' {
         $nrpt = [ordered]@{ id = '{N}'; namespace = @('.a'); nameServers = @()
-            displayName = ''; comment = '' }
+            displayName = ''; comment = ''
+        }
         $snapshot = New-Snapshot @(); $snapshot.nrpt = @($nrpt)
         (Get-NRReport -Snapshot $snapshot -Declaration $script:noDeclarations `
-                -RecordSummary $null).Attention[0].Kind |
+            -RecordSummary $null).Attention[0].Kind |
             Should-Be 'undeclared-nrpt'
         $dynamic = [ordered]@{ id = '{D}'; keyword = 'kw'
-            addresses = @('192.0.2.1'); autoResolve = $false }
+            addresses = @('192.0.2.1'); autoResolve = $false
+        }
         $snapshot2 = New-Snapshot @()
         $snapshot2.Remove('nrpt'); $snapshot2.dynamicKeywords = @($dynamic)
         $report2 = Get-NRReport -Snapshot $snapshot2 `
@@ -366,8 +377,8 @@ Describe 'declared-set sections in isolation' {
         $profile = [ordered]@{ name = 'Public'; enabled = $true }
         $snapshot3 = New-Snapshot @(); $snapshot3.profiles = @($profile)
         (Get-NRReport -Snapshot $snapshot3 `
-                -Declaration $script:noDeclarations `
-                -RecordSummary $null).Attention[0].Kind |
+            -Declaration $script:noDeclarations `
+            -RecordSummary $null).Attention[0].Kind |
             Should-Be 'undeclared-profile'
     }
 }
@@ -377,15 +388,18 @@ Describe 'declared-set report details' {
         $snapshot = New-Snapshot @()
         $snapshot.nrpt = @([pscustomobject]@{ id = '{N}'
                 namespace = @('.a'); nameServers = @(); displayName = ''
-                comment = '' })
+                comment                          = ''
+            })
         $snapshot.profiles = @([ordered]@{ name = 'Public'; enabled = $true })
         $snapshot.activeProfiles = @([ordered]@{ name = 'Public'
-                enabled = $false })
+                enabled                               = $false
+            })
         $declaration = [pscustomobject]@{
             Deviations = @(); Accepted = @()
-            Profiles = @([ordered]@{ kind = 'profile'; name = 'Public'
-                    enabled = $true })
-            Nrpt = @([ordered]@{ kind = 'nrpt'; namespace = @('.a') })
+            Profiles        = @([ordered]@{ kind = 'profile'; name = 'Public'
+                    enabled = $true
+                })
+            Nrpt            = @([ordered]@{ kind = 'nrpt'; namespace = @('.a') })
             DynamicKeywords = @()
         }
         $report = Get-NRReport -Snapshot $snapshot -Declaration $declaration `
@@ -396,21 +410,23 @@ Describe 'declared-set report details' {
         $noProfiles = New-Snapshot @()
         $noProfiles.activeProfiles = $snapshot.activeProfiles
         (Get-NRReport -Snapshot $noProfiles -Declaration $declaration `
-                -RecordSummary $null).Summary.profileActiveDiff.Count |
+            -RecordSummary $null).Summary.profileActiveDiff.Count |
             Should-Be 0
     }
     It 'silences declared dynamic keywords in the summary' {
         $snapshot = New-Snapshot @()
         $snapshot.dynamicKeywords = @([ordered]@{ id = '{D}'; keyword = 'kw'
-                addresses = @('192.0.2.1'); autoResolve = $false })
+                addresses = @('192.0.2.1'); autoResolve = $false
+            })
         $declaration = [pscustomobject]@{
             Deviations = @(); Accepted = @(); Profiles = @(); Nrpt = @()
             DynamicKeywords = @([ordered]@{ kind = 'dynamicKeyword'
                     keyword = 'KW'; addresses = @('192.0.2.1')
-                    autoResolve = $false })
+                    autoResolve                  = $false
+                })
         }
         (Get-NRReport -Snapshot $snapshot -Declaration $declaration `
-                -RecordSummary $null).Summary.dynamicUndeclared.Count |
+            -RecordSummary $null).Summary.dynamicUndeclared.Count |
             Should-Be 0
     }
 }
@@ -423,7 +439,7 @@ Describe 'active profile diff absence' {
             [ordered]@{ name = 'Public'; enabled = $true }
             [ordered]@{ name = 'Private'; enabled = $false })
         (Get-NRReport -Snapshot $snapshot -Declaration $script:noDeclarations `
-                -RecordSummary $null).Summary.profileActiveDiff.Count |
+            -RecordSummary $null).Summary.profileActiveDiff.Count |
             Should-Be 0
     }
 }
@@ -435,28 +451,33 @@ Describe 'active profile without same name' {
         $snapshot.activeProfiles = @(
             [ordered]@{ name = 'Private'; enabled = $false })
         (Get-NRReport -Snapshot $snapshot -Declaration $script:noDeclarations `
-                -RecordSummary $null).Summary.profileActiveDiff.Count |
+            -RecordSummary $null).Summary.profileActiveDiff.Count |
             Should-Be 0
     }
 }
 
 Describe 'report summary delta' {
-    It 'summarizes outbound new, capability delta, and baseline change' {
+    It 'summarizes outbound new, summary-class delta, and baseline change' {
         $rule = New-Record @{ name = 'Out1'; class = 'guid-program'
             disposition = 'report'; direction = 'Outbound'; deviation = $null
-            templateKey = 'guid-program|Outbound|Allow|TCP|443|Any|Any|c:\\app.exe' }
+            templateKey = 'guid-program|Outbound|Allow|TCP|443|Any|Any|c:\\app.exe'
+        }
         $snapshot = New-Snapshot @($rule)
         $snapshot.classCounts = [ordered]@{ capability = 5 }
         $snapshot.baselineHash = 'new'
-        $snapshot.previousClassCounts = [pscustomobject]@{ capability = 3 }
+        $snapshot.summaryClasses = @('capability')
+        $snapshot.previousClassCounts = @{ capability = 3 }
         $snapshot.previousBaselineHash = 'old'
         $summary = [pscustomobject]@{ Templates = @{
                 $rule.templateKey = [pscustomobject]@{
-                    FirstSeen = $snapshot.capturedAt } } }
+                    FirstSeen = $snapshot.capturedAt
+                }
+            }
+        }
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $summary
         $report.Summary.delta.OutboundNew | Should-Be 1
-        $report.Summary.delta.CapabilityDelta | Should-Be 2
+        $report.Summary.delta.ClassDeltas['capability'] | Should-Be 2
         $report.Summary.delta.BaselineChanged | Should-BeTrue
         $text = Format-NRReport $report
         $text | Should-MatchString 'Outbound新規テンプレート: 1件'
@@ -467,7 +488,7 @@ Describe 'report summary delta' {
         $report = Get-NRReport -Snapshot (New-Snapshot @(New-Record)) `
             -Declaration $script:noDeclarations -RecordSummary $null
         $report.Summary.delta.OutboundNew | Should-Be 0
-        $report.Summary.delta.CapabilityDelta | Should-BeNull
+        $report.Summary.delta.ClassDeltas.Count | Should-Be 0
         $report.Summary.delta.BaselineChanged | Should-BeFalse
     }
 }
@@ -476,14 +497,18 @@ Describe 'report summary delta silence' {
     It 'omits delta lines and ignores inbound or ignored new templates' {
         $inbound = New-Record @{ name = 'In1'; class = 'guid-program'
             disposition = 'report'; direction = 'Inbound'; deviation = $null
-            templateKey = 'in-key' }
+            templateKey = 'in-key'
+        }
         $ignored = New-Record @{ name = 'Out1'; class = 'capability'
             disposition = 'ignore'; direction = 'Outbound'; deviation = $null
-            templateKey = 'out-key' }
+            templateKey = 'out-key'
+        }
         $snapshot = New-Snapshot @($inbound, $ignored)
         $summary = [pscustomobject]@{ Templates = @{
-                'in-key' = [pscustomobject]@{ FirstSeen = $snapshot.capturedAt }
-                'out-key' = [pscustomobject]@{ FirstSeen = $snapshot.capturedAt } } }
+                'in-key'  = [pscustomobject]@{ FirstSeen = $snapshot.capturedAt }
+                'out-key' = [pscustomobject]@{ FirstSeen = $snapshot.capturedAt }
+            }
+        }
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:noDeclarations -RecordSummary $summary
         $report.Summary.delta.OutboundNew | Should-Be 0
@@ -494,17 +519,22 @@ Describe 'report summary delta silence' {
     }
 }
 
-Describe 'report capability delta values' {
-    It 'shows capability delta of -1 and 1' {
-        foreach ($pair in @(@(2, 3), @(4, 3))) {
+Describe 'report summary-class delta values' {
+    It 'shows summary-class delta of -1 and 1' {
+        foreach ($pair in @(@(2, 3), @(4, 3), @(3, 3))) {
             $snapshot = New-Snapshot @(New-Record)
             $snapshot.classCounts = [ordered]@{ capability = $pair[0] }
-            $snapshot.previousClassCounts =
-                [pscustomobject]@{ capability = $pair[1] }
+            $snapshot.summaryClasses = @('capability')
+            $snapshot.previousClassCounts = @{ capability = $pair[1] }
             $report = Get-NRReport -Snapshot $snapshot `
                 -Declaration $script:noDeclarations -RecordSummary $null
-            Format-NRReport $report |
-                Should-MatchString "capability系の増減: $($pair[0] - $pair[1])件"
+            if ($pair[0] -eq $pair[1]) {
+                Format-NRReport $report |
+                    Should-NotMatchString 'capability系の増減'
+            } else {
+                Format-NRReport $report |
+                    Should-MatchString "capability系の増減: $($pair[0] - $pair[1])件"
+            }
         }
     }
 }

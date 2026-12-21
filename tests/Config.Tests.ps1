@@ -11,7 +11,8 @@ BeforeAll {
 Describe 'Resolve-NRConfigDir' {
     It 'prefers the explicit directory' {
         $environment = @{ XDG_CONFIG_HOME = $script:xdgDir
-            APPDATA = $script:appdataDir }
+            APPDATA                       = $script:appdataDir
+        }
         Resolve-NRConfigDir -ConfigDir $script:explicitDir `
             -Environment $environment | Should-Be $script:explicitDir
     }
@@ -21,7 +22,8 @@ Describe 'Resolve-NRConfigDir' {
     }
     It 'uses XDG_CONFIG_HOME before APPDATA' {
         $environment = @{ XDG_CONFIG_HOME = $script:xdgDir
-            APPDATA = $script:appdataDir }
+            APPDATA                       = $script:appdataDir
+        }
         Resolve-NRConfigDir -Environment $environment |
             Should-Be (Join-Path $script:xdgDir 'PSNetRules')
     }
@@ -31,19 +33,20 @@ Describe 'Resolve-NRConfigDir' {
     }
     It 'ignores relative and drive-relative base paths' {
         $environment = @{ XDG_CONFIG_HOME = 'relative'
-            APPDATA = $script:appdataDir }
+            APPDATA                       = $script:appdataDir
+        }
         Resolve-NRConfigDir -Environment $environment |
             Should-Be (Join-Path $script:appdataDir 'PSNetRules')
         # '\xdg' and '/xdg' are rooted but not fully qualified on
         # Windows; neither may silently pick the current drive.
         foreach ($driveRelative in '\xdg', '/xdg') {
             $environment = @{ XDG_CONFIG_HOME = $driveRelative
-                APPDATA = $script:appdataDir }
+                APPDATA                       = $script:appdataDir
+            }
             $resolved = Resolve-NRConfigDir -Environment $environment
             if ($IsWindows) {
                 $resolved | Should-Be (Join-Path $script:appdataDir 'PSNetRules')
-            }
-            else {
+            } else {
                 # On Linux '/xdg' is fully qualified and wins; '\xdg' is a
                 # relative name with a backslash in it and is ignored.
                 $expected = if ($driveRelative -eq '/xdg') {
@@ -89,15 +92,14 @@ Describe 'Enter-NRConfigLock' {
             }
             Test-Path -LiteralPath $ready | Should-BeTrue
             $message = try { Enter-NRConfigLock -Path $path }
-                catch { $_.Exception.Message }
+            catch { $_.Exception.Message }
             $message | Should-MatchString 'locked by another'
             $message | Should-MatchString "pid=$($holder.Id)"
             Remove-Item -LiteralPath "$path.info" -Force
             $unknown = try { Enter-NRConfigLock -Path $path }
-                catch { $_.Exception.Message }
+            catch { $_.Exception.Message }
             $unknown | Should-MatchString 'holder unknown'
-        }
-        finally {
+        } finally {
             Set-Content -LiteralPath "$ready.release" -Value 'go'
             $holder | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
         }

@@ -55,7 +55,7 @@ function Get-NRBackupRetention {
         [ValidateRange(0, 100000)] [int] $MinKeep = 10
     )
     $candidates = @($File | Where-Object { $_.Name -match $script:NRBackupNamePattern } |
-        Sort-Object LastWriteTime -Descending)
+            Sort-Object LastWriteTime -Descending)
     for ($index = 0; $index -lt $candidates.Count; $index++) {
         if ($index -lt $MinKeep) { continue }
         $ageDays = ($Now - [DateTimeOffset]$candidates[$index].LastWriteTime).TotalDays
@@ -84,4 +84,4 @@ function Invoke-NRBackupRetention {
     }
 }
 Export-ModuleMember -Function Select-NRBackupRule, Export-NRBackup,
-    Get-NRBackupRetention, Invoke-NRBackupRetention
+Get-NRBackupRetention, Invoke-NRBackupRetention

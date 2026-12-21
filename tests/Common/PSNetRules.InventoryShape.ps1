@@ -109,8 +109,7 @@ function Get-NRShapeViolation {
             'stringArray' {
                 if ($item -is [string] -or $item -isnot [System.Collections.IEnumerable]) {
                     $violation.Add("$Path.$name is not a string array.")
-                }
-                else {
+                } else {
                     foreach ($element in $item) {
                         if ($element -isnot [string]) {
                             $violation.Add("$Path.$name has a non-string element.")
@@ -142,9 +141,9 @@ function Test-NRRawRuleShape {
         [Parameter(Mandatory)] [string] $Path
     )
     $key = 'name', 'displayName', 'group', 'enabled', 'direction', 'action',
-        'profile', 'owner', 'packageFamilyName', 'program', 'package',
-        'protocol', 'localPort',
-        'remotePort', 'remoteAddress', 'interfaceAlias', 'service', 'fields'
+    'profile', 'owner', 'packageFamilyName', 'program', 'package',
+    'protocol', 'localPort',
+    'remotePort', 'remoteAddress', 'interfaceAlias', 'service', 'fields'
     $kind = @{
         name = 'nonEmptyString'; displayName = 'string'; group = 'string'
         enabled = 'bool'; direction = 'string'; action = 'string'
@@ -170,8 +169,7 @@ function Test-NRRawRuleShape {
         $fields = $Rule['fields']
         if ($fields -isnot [System.Collections.IDictionary]) {
             $violation.Add("$Path.fields is not a dictionary.")
-        }
-        else {
+        } else {
             foreach ($required in 'Name', 'Enabled', 'Direction', 'Action',
                 'LocalUser', 'RemoteUser', 'RemoteMachine', 'Authentication',
                 'Encryption', 'OverrideBlockRules', 'InterfaceType') {
@@ -195,9 +193,9 @@ function Test-NRInventoryShape {
     [OutputType([System.Array])]
     param([Parameter(Mandatory)] [AllowNull()] [object] $Inventory)
     $key = 'capturedAt', 'osBuild', 'rules', 'systemDefaults', 'profiles',
-        'activeProfiles', 'nrpt', 'dynamicKeywords', 'externalRules',
-        'interfaces', 'services', 'hnsNetworks', 'packages',
-        'appContainerMappings', 'appContainerUser'
+    'activeProfiles', 'nrpt', 'dynamicKeywords', 'externalRules',
+    'interfaces', 'services', 'hnsNetworks', 'packages',
+    'appContainerMappings', 'appContainerUser'
     $kind = @{
         capturedAt = 'nonEmptyString'; osBuild = 'nonEmptyString'
         rules = 'array'; systemDefaults = 'array'; profiles = 'array'
@@ -240,23 +238,23 @@ function Test-NRInventoryShape {
         }
     }
     $profileKey = 'name', 'enabled', 'defaultInboundAction',
-        'defaultOutboundAction', 'allowInboundRules',
-        'allowLocalFirewallRules', 'allowLocalIPsecRules', 'allowUserApps',
-        'allowUserPorts', 'allowUnicastResponseToMulticast',
-        'notifyOnListen', 'enableStealthModeForIPsec', 'logFileName',
-        'logMaxSizeKilobytes', 'logAllowed', 'logBlocked', 'logIgnored',
-        'disabledInterfaceAliases'
+    'defaultOutboundAction', 'allowInboundRules',
+    'allowLocalFirewallRules', 'allowLocalIPsecRules', 'allowUserApps',
+    'allowUserPorts', 'allowUnicastResponseToMulticast',
+    'notifyOnListen', 'enableStealthModeForIPsec', 'logFileName',
+    'logMaxSizeKilobytes', 'logAllowed', 'logBlocked', 'logIgnored',
+    'disabledInterfaceAliases'
     $profileKind = @{
         name = 'string'; enabled = 'bool'
         defaultInboundAction = 'string'; defaultOutboundAction = 'string'
         allowInboundRules = 'string'; allowLocalFirewallRules = 'string'
         allowLocalIPsecRules = 'string'; allowUserApps = 'string'
-        allowUserPorts = 'string'
+        allowUserPorts                  = 'string'
         allowUnicastResponseToMulticast = 'string'
         notifyOnListen = 'string'; enableStealthModeForIPsec = 'string'
         logFileName = 'string'; logMaxSizeKilobytes = 'number'
         logAllowed = 'string'; logBlocked = 'string'; logIgnored = 'string'
-        disabledInterfaceAliases = 'stringArray'
+        disabledInterfaceAliases        = 'stringArray'
     }
     $section = @(
         @{ Name = 'profiles'; Key = $profileKey; Kind = $profileKind }
@@ -264,22 +262,22 @@ function Test-NRInventoryShape {
         @{
             Name = 'nrpt'
             Key  = 'id', 'namespace', 'ipsecTrustAuthority',
-                'daNameServers', 'daEnable', 'daIPsecEncryptionType',
-                'daIPsecRequired', 'daProxyServerName', 'daProxyType',
-                'nameServers', 'nameEncoding', 'dnsSecEnable',
-                'dnsSecIPsecEncryptionType', 'dnsSecIPsecRequired',
-                'dnsSecValidationRequired', 'displayName', 'comment'
+            'daNameServers', 'daEnable', 'daIPsecEncryptionType',
+            'daIPsecRequired', 'daProxyServerName', 'daProxyType',
+            'nameServers', 'nameEncoding', 'dnsSecEnable',
+            'dnsSecIPsecEncryptionType', 'dnsSecIPsecRequired',
+            'dnsSecValidationRequired', 'displayName', 'comment'
             Kind = @{
                 id = 'string'; namespace = 'stringArray'
-                ipsecTrustAuthority = 'string'
+                ipsecTrustAuthority       = 'string'
                 daNameServers = 'stringArray'; daEnable = 'bool'
-                daIPsecEncryptionType = 'string'
+                daIPsecEncryptionType     = 'string'
                 daIPsecRequired = 'string'; daProxyServerName = 'string'
                 daProxyType = 'string'; nameServers = 'stringArray'
                 nameEncoding = 'string'; dnsSecEnable = 'bool'
                 dnsSecIPsecEncryptionType = 'string'
-                dnsSecIPsecRequired = 'string'
-                dnsSecValidationRequired = 'string'
+                dnsSecIPsecRequired       = 'string'
+                dnsSecValidationRequired  = 'string'
                 displayName = 'string'; comment = 'string'
             }
         }
@@ -294,7 +292,7 @@ function Test-NRInventoryShape {
         @{
             Name = 'externalRules'
             Key  = 'name', 'displayName', 'group', 'direction', 'action',
-                'enabled', 'source'
+            'enabled', 'source'
             Kind = @{
                 name = 'nonEmptyString'; displayName = 'string'
                 group = 'string'; direction = 'string'
@@ -343,29 +341,35 @@ function Test-NRInventoryShape {
 }
 
 function Test-NRPackageFamilyShape {
-    # packageFamily comes from the rule's PackageFamilyName property,
-    # never from the Name (whose prefix may carry the owner SID). When
-    # the captured fields carry the property, the two must agree, and
-    # the value must not end in an owner SID.
+    # packageFamilyName is the rule's PackageFamilyName property as-is
+    # (never cut from the Name, whose prefix may carry the owner SID),
+    # and groupPackageName is the package name in a Group resource
+    # reference. Capture records both without classifying the rule.
     [CmdletBinding()]
     [OutputType([System.Array])]
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Record)
     $violation = [System.Collections.Generic.List[string]]::new()
     foreach ($item in $Record) {
-        if ($item['class'] -ne 'capability') { continue }
-        if ($item['packageFamily'] -match 'S-1-\d+(-\d+)+$') {
+        if ($item['packageFamilyName'] -match 'S-1-\d+(-\d+)+$') {
             $violation.Add(
-                "capability rule '$($item['name'])' packageFamily " +
-                "'$($item['packageFamily'])' still contains an owner SID.")
+                "rule '$($item['name'])' packageFamilyName " +
+                "'$($item['packageFamilyName'])' still contains an owner SID.")
         }
         $fields = $item['fields']
         if ($fields -is [System.Collections.IDictionary] -and
             $fields.Contains('PackageFamilyName') -and
-            [string]$fields['PackageFamilyName'] -ne [string]$item['packageFamily']) {
+            [string]$fields['PackageFamilyName'] -ne [string]$item['packageFamilyName']) {
             $violation.Add(
-                "capability rule '$($item['name'])' packageFamily " +
-                "'$($item['packageFamily'])' differs from PackageFamilyName " +
+                "rule '$($item['name'])' packageFamilyName " +
+                "'$($item['packageFamilyName'])' differs from PackageFamilyName " +
                 "'$($fields['PackageFamilyName'])'.")
+        }
+        if ([string]$item['group'] -match '^@\{([^_]+)_' -and
+            [string]$item['groupPackageName'] -ne $Matches[1]) {
+            $violation.Add(
+                "rule '$($item['name'])' groupPackageName " +
+                "'$($item['groupPackageName'])' differs from Group resource " +
+                "reference package '$($Matches[1])'.")
         }
     }
     , $violation.ToArray()

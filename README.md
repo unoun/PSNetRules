@@ -61,13 +61,13 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 garbage -Commands
 ```
 
-`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group・理由などのコメント行を付けて出す。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。inbox 系の報告のみ信号（`inbox-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
+`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group・理由などのコメント行を付けて出す。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。クラス定義の `garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
 
 `backup` は対象指定がなければ0件をバックアップする。対象は `-Name <ルール名>`、`-TemplateKey <キー>`、`-Garbage`（削除コマンドを持つゴミ候補一括）、`-Match <述語>` で指定し、複数指定は和集合になる。
 
 ### ポリシー変更: 処分とクラスの変化を確認する
 
-分類ポリシーは設定ディレクトリの `policies.json` に書く。ポリシーは `classDefinitions`（クラス定義）と `dispositionOverrides`（処分上書き）の2リストからなり、クラス定義がクラス・異常判定・デフォルト処分を決め、処分上書きが処分だけを上書きする。デフォルトの定義は同梱の `src/default-policies.json` が正本である。デフォルトポリシーはコピーされず参照され、各リストでユーザーの項目が先に評価され、デフォルトは ID で無効化できる。変更したら、検証してから処分、クラス、または PolicyId が変わるルールを確認する。
+分類ポリシーは設定ディレクトリの `policies.json` に書く。ポリシーは `classDefinitions`（クラス定義）と `dispositionOverrides`（処分上書き）の2リストからなり、クラス定義がクラス・異常判定・identity（テンプレートキーの対象）・garbage（ゴミ検出の確認と削除候補かどうか）・summary（件数差分の対象）・デフォルト処分を決め、処分上書きが処分だけを上書きする。デフォルトの定義は同梱の `src/default-policies.json` が正本であり、最後に全体一致の `residual` 定義がある。デフォルトポリシーはコピーされず参照され、各リストでユーザーの項目が先に評価され、デフォルトは ID で無効化できる。ただし全体一致のクラス定義がなくなると `validate` でエラーになり、分類できないルールが出た場合は実行時にもエラーになる。変更したら、検証してから処分、クラス、または PolicyId が変わるルールを確認する。
 
 ```powershell
 .\PSNetRules.ps1 validate
@@ -75,7 +75,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 report
 ```
 
-`policy` は現在のポリシーを最新 capture へ適用したら処分、クラス、または PolicyId が変わるルールの一覧を出す。`-Json` で JSON 出力になる。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。
+`policy` は現在のポリシーを最新 capture へ適用したら処分、クラス、または PolicyId が変わるルールの一覧を出す。`-Json` で JSON 出力になる。
 
 ### ルール調査: explain と search
 
@@ -85,7 +85,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 search -Match 'class=capability' -Json
 ```
 
-`search` の述語は `field=value`（等値）と `field~regex`（正規表現、name・group・owner・program・displayName・packageFamily のみ）をカンマ区切りで AND する形である。同じ述語は `garbage -Match` と `backup -Match` でも使える。
+`search` の述語は `field=value`（等値）と `field~regex`（正規表現、name・group・owner・program・displayName・packageFamilyName・groupPackageName のみ）をカンマ区切りで AND する形である。真偽フィールドには `hasPackageFamilyName`・`hasGroupPackageName` も使える。同じ述語は `garbage -Match` と `backup -Match` でも使える。
 
 ## コマンド一覧
 
@@ -99,7 +99,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 | `garbage` | `[-Match <述語>] [-Commands] [-Json]` | ゴミ候補を理由と確信度付きで出す |
 | `explain` | `-Name <ルール名>` | 1ルールの分類と判定を JSON で出す |
 | `validate` | `[-Json]` | 設定・ポリシー・宣言を検証する |
-| `policy` | `[-Json] [-DryRun]` | 処分、クラス、または PolicyId が変わるルールの一覧を出す |
+| `policy` | `[-Json]` | 処分、クラス、または PolicyId が変わるルールの一覧を出す |
 | `backup` | `[-Name <ルール名>] [-TemplateKey <キー>] [-Garbage] [-Match <述語>] [-WhatIf]` | 対象ルールの全情報をバックアップする |
 | `search` | `[-Match <述語>] [-Json]` | 述語でルールを検索する |
 | `declare` | `[-InputFile <path>] [-WhatIf]` | 宣言 JSON を宣言ファイルへマージする |
@@ -144,9 +144,12 @@ pwsh -NoProfile -File ./Invoke-Verification.ps1 -ChangedMutationOnly
 
 # ミューテーションを省いた速い確認
 pwsh -NoProfile -File ./Invoke-Verification.ps1 -SkipMutation
+
+# 製品コードとテストコードの整形（設定は FormatterSettings.psd1）
+pwsh -NoProfile -File ./Format-Code.ps1
 ```
 
-全検証は PSScriptAnalyzer（0件）、PSComplexity（上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
+全検証は PSScriptAnalyzer（0件）、フォーマットチェック（製品コードとテストコードが `Invoke-Formatter` の正規形であること）、PSComplexity（上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
 
 実機確認は別に用意されている。`contract-tests/Invoke-RealMachineCheck.ps1` を管理者と通常ユーザーで1回ずつ実行すると、契約テスト、単体テスト、全コマンドの実行を一時設定ディレクトリに対して行い、結果をテキストファイルへ出す。実設定ディレクトリには触れず、OS の状態も変えない。
 

@@ -65,7 +65,8 @@ Describe 'declared-set entry conversion' {
 Describe 'report declared-set items' {
     It 'flags undeclared profile and NRPT with declare-ready snippets' {
         $snapshot = New-Snapshot @{
-            profiles = @(New-ProfileEntry); nrpt = @(New-NrptEntry) }
+            profiles = @(New-ProfileEntry); nrpt = @(New-NrptEntry)
+        }
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:emptyDeclaration -RecordSummary $null
         @($report.Attention.Kind) |
@@ -81,11 +82,11 @@ Describe 'report declared-set items' {
         $declaration = [pscustomobject]@{
             Deviations = @(); Accepted = @(); Nrpt = @()
             DynamicKeywords = @()
-            Profiles = @(Get-NRDeclarationSnippet -Kind profile -Entry $profile)
+            Profiles        = @(Get-NRDeclarationSnippet -Kind profile -Entry $profile)
         }
         $snapshot = New-Snapshot @{ profiles = @($profile) }
         (Get-NRReport -Snapshot $snapshot -Declaration $declaration `
-                -RecordSummary $null).Attention.Count | Should-Be 0
+            -RecordSummary $null).Attention.Count | Should-Be 0
         $changed = New-ProfileEntry -Inbound 'Allow'
         $report = Get-NRReport -Snapshot (New-Snapshot @{ profiles = @($changed) }) `
             -Declaration $declaration -RecordSummary $null
@@ -95,14 +96,15 @@ Describe 'report declared-set items' {
     }
     It 'flags duplicate NRPT namespace sets and missing declared NRPT' {
         $snapshot = New-Snapshot @{
-            nrpt = @((New-NrptEntry), (New-NrptEntry)) }
+            nrpt = @((New-NrptEntry), (New-NrptEntry))
+        }
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:emptyDeclaration -RecordSummary $null
         @($report.Attention.Kind) -contains 'duplicate-nrpt' | Should-BeTrue
         $declaration = [pscustomobject]@{
             Deviations = @(); Accepted = @(); Profiles = @()
             DynamicKeywords = @()
-            Nrpt = @(Get-NRDeclarationSnippet -Kind nrpt -Entry (New-NrptEntry))
+            Nrpt            = @(Get-NRDeclarationSnippet -Kind nrpt -Entry (New-NrptEntry))
         }
         $missing = Get-NRReport -Snapshot (New-Snapshot) `
             -Declaration $declaration -RecordSummary $null
@@ -115,15 +117,17 @@ Describe 'report declared-set items' {
         $active = New-ProfileEntry -Inbound 'Allow'
         $dynamic = ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source (
             [pscustomobject]@{ Id = '{DK}'; Keyword = 'kw'
-                Addresses = @('192.0.2.1'); AutoResolve = $false })
+                Addresses = @('192.0.2.1'); AutoResolve = $false
+            })
         $declaration = [pscustomobject]@{
             Deviations = @(); Accepted = @(); Nrpt = @()
             DynamicKeywords = @()
-            Profiles = @(Get-NRDeclarationSnippet -Kind profile -Entry $profile)
+            Profiles        = @(Get-NRDeclarationSnippet -Kind profile -Entry $profile)
         }
         $snapshot = New-Snapshot @{
             profiles = @($profile); activeProfiles = @($active)
-            dynamicKeywords = @($dynamic) }
+            dynamicKeywords = @($dynamic)
+        }
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $declaration -RecordSummary $null
         $report.Attention.Count | Should-Be 0
@@ -154,7 +158,7 @@ Describe 'declare merge' {
     }
     It 'accepts an array and WhatIf writes nothing' {
         $input = '[{"kind":"accepted","templateKey":"k"},' +
-            '{"kind":"profile","name":"Public","enabled":true}]'
+        '{"kind":"profile","name":"Public","enabled":true}]'
         Invoke-NRDeclare -Path $script:path -InputText $input `
             -PolicyId @('inbox') -WhatIf | Should-MatchString 'Added accepted'
         (Read-NRDeclarationFile -Path $script:path).Accepted.Count | Should-Be 0
@@ -178,7 +182,7 @@ Describe 'declare merge' {
         $declaration = [pscustomobject]@{
             Deviations = @(); Accepted = @(); Profiles = @()
             DynamicKeywords = @()
-            Nrpt = @(
+            Nrpt            = @(
                 [ordered]@{ kind = 'nrpt'; namespace = @('.a') }
                 [ordered]@{ kind = 'nrpt'; namespace = @('.A') }
             )
@@ -196,10 +200,12 @@ Describe 'report output to declare' {
     It 'imports Attention declarations from report JSON end to end' {
         $dynamic = ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source (
             [pscustomobject]@{ Id = '{DK}'; Keyword = 'kw'
-                Addresses = @('192.0.2.1'); AutoResolve = $false })
+                Addresses = @('192.0.2.1'); AutoResolve = $false
+            })
         $snapshot = New-Snapshot @{
             profiles = @(New-ProfileEntry); nrpt = @(New-NrptEntry)
-            dynamicKeywords = @($dynamic) }
+            dynamicKeywords = @($dynamic)
+        }
         $report = Get-NRReport -Snapshot $snapshot `
             -Declaration $script:emptyDeclaration -RecordSummary $null
         $report.ExitCode | Should-Be 1
@@ -226,10 +232,10 @@ Describe 'report output to declare' {
     }
     It 'skips null and missing Declaration values in report form' {
         $input = '{"Attention":[{"Kind":"x"},' +
-            '{"Kind":"y","Declaration":null},' +
-            '{"Kind":"z","Declaration":' +
-            '{"kind":"accepted","templateKey":"k"}}],' +
-            '"Summary":{},"ExitCode":1}'
+        '{"Kind":"y","Declaration":null},' +
+        '{"Kind":"z","Declaration":' +
+        '{"kind":"accepted","templateKey":"k"}}],' +
+        '"Summary":{},"ExitCode":1}'
         Invoke-NRDeclare -Path $script:path -InputText $input `
             -PolicyId @('inbox') | Should-MatchString 'Added accepted'
         (Read-NRDeclarationFile -Path $script:path).Accepted.Count |
@@ -272,7 +278,8 @@ Describe 'declaration primitives' {
         $profile.logFileName | Should-Be ''
         $nrpt = ConvertTo-NRDeclaredSetEntry -Kind nrpt -Source (
             [pscustomobject]@{ Name = '{G}'; Namespace = '.a'
-                DirectAccessEnabled = 'True' })
+                DirectAccessEnabled = 'True'
+            })
         $nrpt.daEnable | Should-BeTrue
         $nrpt.namespace | Should-BeCollection @('.a')
     }
@@ -310,7 +317,8 @@ Describe 'declaration primitives' {
         @(Get-NRDeclarationSection -Declaration ([pscustomobject]@{}) `
                 -Kind profile).Count | Should-Be 0
         $plain = [pscustomobject]@{
-            Accepted = @([pscustomobject]@{ templateKey = 'k' }) }
+            Accepted = @([pscustomobject]@{ templateKey = 'k' })
+        }
         @(Get-NRDeclarationSection -Declaration $plain -Kind accepted)[0]['templateKey'] |
             Should-Be 'k'
     }
@@ -321,7 +329,7 @@ Describe 'declaration primitives' {
                 [ordered]@{ kind = 'deviation'; name = 'B'; bogus = 1 }
             )
             Accepted = @(); Nrpt = @(); DynamicKeywords = @()
-            Profiles = @([ordered]@{ kind = 'profile'; name = 'Sideways' })
+            Profiles   = @([ordered]@{ kind = 'profile'; name = 'Sideways' })
         }
         $errors = @(Get-NRDeclarationError -Declaration $declaration `
                 -PolicyId @('inbox'))
@@ -333,7 +341,8 @@ Describe 'declaration primitives' {
     It 'diffs declared fields including arrays and missing actual fields' {
         $diff = @(Get-NRDeclarationDiff `
                 -Declared ([ordered]@{ kind = 'nrpt'; namespace = @('.b', '.a')
-                    comment = 'x'; displayName = 'd' }) `
+                    comment = 'x'; displayName = 'd'
+                }) `
                 -Actual ([ordered]@{ namespace = @('.a', '.b'); comment = $null }))
         $diff | Should-BeCollection @(
             'comment: declared=x actual=', 'displayName: declared=d actual=')
@@ -341,21 +350,25 @@ Describe 'declaration primitives' {
     It 'renders realize commands for every kind' {
         $nrpt = [ordered]@{ kind = 'nrpt'; namespace = @('.a', '.b')
             nameServers = @('0.0.0.0'); displayName = 'Block'
-            comment = 'c'; daEnable = $true }
+            comment = 'c'; daEnable = $true
+        }
         Get-NRRealizeCommand -Kind nrpt -Declared $nrpt -Actual $null |
             Should-Be ("Add-DnsClientNrptRule -Namespace @('.a', '.b') " +
                 "-NameServers @('0.0.0.0') -DisplayName 'Block' " +
                 "-Comment 'c' -DirectAccessEnabled `$True")
         $dynamic = [ordered]@{ kind = 'dynamicKeyword'; keyword = 'kw'
-            addresses = @('192.0.2.1'); autoResolve = $false }
+            addresses = @('192.0.2.1'); autoResolve = $false
+        }
         Get-NRRealizeCommand -Kind dynamicKeyword -Declared $dynamic `
             -Actual ([ordered]@{ id = '{DK}'; keyword = 'kw'
-                addresses = @('192.0.2.2'); autoResolve = $false }) |
+                addresses = @('192.0.2.2'); autoResolve = $false
+            }) |
             Should-MatchString 'Set-NetFirewallDynamicKeywordAddress'
         Get-NRRealizeCommand -Kind dynamicKeyword -Declared $dynamic `
             -Actual $null | Should-MatchString 'New-NetFirewallDynamicKeywordAddress'
         $profile = [ordered]@{ kind = 'profile'; name = 'Public'
-            enabled = $false }
+            enabled = $false
+        }
         Get-NRRealizeCommand -Kind profile -Declared $profile `
             -Actual ([ordered]@{ name = 'Public'; enabled = $true }) |
             Should-Be 'Set-NetFirewallProfile -Name Public -Enabled $False'
@@ -375,7 +388,8 @@ Describe 'report declared-set sections in isolation' {
     It 'handles snapshots with only one declared-set section' {
         $dynamic = ConvertTo-NRDeclaredSetEntry -Kind dynamicKeyword -Source (
             [pscustomobject]@{ Id = '{DK}'; Keyword = 'kw'
-                Addresses = @('192.0.2.1') })
+                Addresses = @('192.0.2.1')
+            })
         $snapshot = New-Snapshot @{ dynamicKeywords = @($dynamic) }
         $snapshot.Remove('profiles'); $snapshot.Remove('activeProfiles')
         $snapshot.Remove('nrpt')
@@ -386,8 +400,8 @@ Describe 'report declared-set sections in isolation' {
         $onlyNrpt = New-Snapshot @{ nrpt = @(New-NrptEntry) }
         $onlyNrpt.Remove('profiles'); $onlyNrpt.Remove('dynamicKeywords')
         (Get-NRReport -Snapshot $onlyNrpt `
-                -Declaration $script:emptyDeclaration `
-                -RecordSummary $null).Attention[0].Kind |
+            -Declaration $script:emptyDeclaration `
+            -RecordSummary $null).Attention[0].Kind |
             Should-Be 'undeclared-nrpt'
     }
 }
@@ -426,10 +440,12 @@ Describe 'declaration mutant killers' {
     }
     It 'skips unknown fields and uses actual identity in commands' {
         $declared = [ordered]@{ kind = 'nrpt'; namespace = @('.a')
-            bogus = 'x'; comment = 'c' }
+            bogus = 'x'; comment = 'c'
+        }
         Get-NRRealizeCommand -Kind nrpt -Declared $declared `
             -Actual ([ordered]@{ id = '{N}'; namespace = @('.a')
-                comment = 'old' }) |
+                comment = 'old'
+            }) |
             Should-Be "Set-DnsClientNrptRule -Name '{N}' -Comment 'c'"
         $profile = ConvertTo-NRDeclaredSetEntry -Kind profile -Source (
             [pscustomobject]@{ Name = 'Public' })
@@ -441,7 +457,8 @@ Describe 'deviation enabled presence' {
     It 'does not report missing enabled when present' {
         $declaration = [pscustomobject]@{
             Deviations = @([ordered]@{ kind = 'deviation'; name = 'A'
-                    policy = 'inbox'; enabled = $true })
+                    policy = 'inbox'; enabled = $true
+                })
             Accepted = @(); Profiles = @(); Nrpt = @(); DynamicKeywords = @()
         }
         @(Get-NRDeclarationError -Declaration $declaration `

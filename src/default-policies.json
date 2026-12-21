@@ -7,16 +7,44 @@
         "inSystemDefaults": true
       },
       "disposition": "deviation",
-      "baseline": "systemDefaults"
+      "baseline": "systemDefaults",
+      "identity": {
+        "target": "name"
+      },
+      "garbage": {
+        "deletion": "reportOnly",
+        "checks": [
+          "deviation",
+          "serviceExists"
+        ]
+      },
+      "summary": {
+        "countDelta": false
+      }
     },
     {
       "id": "capability",
       "class": "capability",
       "match": {
         "nameRegex": "-(In|Out)-Allow-(AllCapabilities|ServerCapability)$",
-        "hasPackageFamily": true
+        "hasPackageFamilyName": true
       },
       "disposition": "ignore",
+      "identity": {
+        "target": "packageFamilyName"
+      },
+      "garbage": {
+        "deletion": "candidate",
+        "checks": [
+          "duplicate",
+          "packageFamilyInstalled",
+          "groupVersionMatchesInstalled",
+          "ownerExists"
+        ]
+      },
+      "summary": {
+        "countDelta": true
+      },
       "anomalies": [
         {
           "name": "absolute-program",
@@ -54,6 +82,19 @@
         "hasPackage": true
       },
       "disposition": "ignore",
+      "identity": {
+        "target": "groupPackageName"
+      },
+      "garbage": {
+        "deletion": "candidate",
+        "checks": [
+          "duplicate",
+          "groupPackageInstalled"
+        ]
+      },
+      "summary": {
+        "countDelta": false
+      },
       "anomalies": [
         {
           "name": "program-not-any",
@@ -72,7 +113,20 @@
         "nameRegex": "^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$",
         "programRegex": "^[A-Za-z]:\\\\"
       },
-      "disposition": "report"
+      "disposition": "report",
+      "identity": {
+        "target": "program"
+      },
+      "garbage": {
+        "deletion": "candidate",
+        "checks": [
+          "duplicate",
+          "programExists"
+        ]
+      },
+      "summary": {
+        "countDelta": false
+      }
     },
     {
       "id": "hns",
@@ -81,6 +135,20 @@
         "nameRegex": "^HNS Container Networking"
       },
       "disposition": "ignore",
+      "identity": {
+        "target": "name"
+      },
+      "garbage": {
+        "deletion": "candidate",
+        "checks": [
+          "duplicate",
+          "interfaceExists",
+          "hnsNetworkExists"
+        ]
+      },
+      "summary": {
+        "countDelta": false
+      },
       "anomalies": [
         {
           "name": "no-interface",
@@ -91,6 +159,26 @@
           }
         }
       ]
+    },
+    {
+      "id": "residual",
+      "class": "residual",
+      "match": {},
+      "disposition": "report",
+      "identity": {
+        "target": "displayName",
+        "fallback": "name"
+      },
+      "garbage": {
+        "deletion": "candidate",
+        "checks": [
+          "duplicate",
+          "programExists"
+        ]
+      },
+      "summary": {
+        "countDelta": false
+      }
     }
   ],
   "dispositionOverrides": []

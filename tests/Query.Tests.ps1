@@ -11,7 +11,7 @@ BeforeAll {
             profile = @('Any'); enabled = $true; inSystemDefaults = $false
             hasPackage = $false; program = 'C:\Dropbox\dropbox.exe'; owner = ''
             localPort = 'Any'; interfaceAlias = 'Any'; service = 'Any'
-            disposition = 'report'; policyId = $null; anomalies = @()
+            disposition = 'report'; policyId = 'residual'; anomalies = @()
             deviation = $null; fields = [ordered]@{ Name = 'Rule1' }
         }
         foreach ($key in $Override.Keys) { $rule[$key] = $Override[$key] }
@@ -23,11 +23,13 @@ BeforeAll {
 
 Describe 'ConvertFrom-NRSearchText' {
     It 'parses equality, regex, and boolean conditions' {
-        $match = ConvertFrom-NRSearchText -Text 'direction=Inbound,program~Dropbox,enabled=true,packageFamily~Contoso'
+        $match = ConvertFrom-NRSearchText -Text 'direction=Inbound,program~Dropbox,enabled=true,packageFamilyName~Contoso,groupPackageName~App,hasGroupPackageName=true'
         $match.direction | Should-Be 'Inbound'
         $match.programRegex | Should-Be 'Dropbox'
         $match.enabled | Should-BeTrue
-        $match.packageFamilyRegex | Should-Be 'Contoso'
+        $match.packageFamilyNameRegex | Should-Be 'Contoso'
+        $match.groupPackageNameRegex | Should-Be 'App'
+        $match.hasGroupPackageName | Should-BeTrue
     }
     It 'parses empty text as match-all' {
         (ConvertFrom-NRSearchText -Text '').Count | Should-Be 0
@@ -47,8 +49,10 @@ Describe 'Search-NRRule' {
         $snapshot = @{ rules = @(
                 (New-Rule)
                 (New-Rule @{ name = 'Rule2'; direction = 'Outbound'
-                        program = 'C:\Other\app.exe' })
-            ) }
+                    program = 'C:\Other\app.exe'
+                })
+            )
+        }
         @(Search-NRRule -Snapshot $snapshot -Match 'direction=Inbound').Count |
             Should-Be 1
         @(Search-NRRule -Snapshot $snapshot -Match 'program~Dropbox').Count |
@@ -63,13 +67,16 @@ Describe 'Get-NRExplain' {
     It 'explains a captured rule' {
         $rule = New-Rule @{ name = 'App-Out-Allow-AllCapabilities'
             class = 'capability'; program = 'C:\evil.exe'; localPort = '4444'
-            owner = 'S-1-5-18'; packageFamily = 'Contoso.App_abcdefghijklm'
-            hasPackageFamily = $true }
+            owner = 'S-1-5-18'; packageFamilyName = 'Contoso.App_abcdefghijklm'
+            hasPackageFamilyName = $true
+        }
         $snapshot = @{ rules = @($rule); capturedAt = '2026-12-19T12:00:00+09:00' }
         $summary = [pscustomobject]@{ Templates = @{
                 $rule.templateKey = [pscustomobject]@{
                     Key = $rule.templateKey; FirstSeen = '2026-12-01'; LastSeen = '2026-12-19'
-                } } }
+                }
+            }
+        }
         $result = Get-NRExplain -Snapshot $snapshot -Policy $script:policies `
             -Declaration $script:declaration -RecordSummary $summary `
             -Name 'App-Out-Allow-AllCapabilities'
@@ -118,9 +125,11 @@ Describe 'Test-NRConfiguration' {
     }
     It 'warns about unreachable policies' {
         $policies = @{ classDefinitions = @(); dispositionOverrides = @(
-            @{ id = 'all'; match = @{}; disposition = 'ignore'; baseline = $null }
-            @{ id = 'later'; match = @{ direction = 'Inbound' }
-                disposition = 'report'; baseline = $null }) }
+                @{ id = 'all'; match = @{}; disposition = 'ignore'; baseline = $null }
+                @{ id = 'later'; match = @{ direction = 'Inbound' }
+                    disposition = 'report'; baseline = $null
+                })
+        }
         $result = Test-NRConfiguration -Policy $policies `
             -Declaration $script:declaration
         $result.Warnings.Count | Should-Be 1
@@ -128,18 +137,20 @@ Describe 'Test-NRConfiguration' {
     }
 }
 
-Describe 'Get-NRPolicyDryRun' {
+Describe 'Get-NRPolicyChange' {
     It 'lists disposition changes only' {
         $snapshot = @{ rules = @(
                 (New-Rule)
                 (New-Rule @{ name = 'App-Out-Allow-AllCapabilities'
-                        class = 'capability'; disposition = 'ignore'
-                        policyId = 'capability'; hasPackageFamily = $true })
-            ) }
-        $changed = @(Get-NRPolicyDryRun -Snapshot $snapshot -Policy $script:policies)
+                    class = 'capability'; disposition = 'ignore'
+                    policyId = 'capability'; hasPackageFamilyName = $true
+                })
+            )
+        }
+        $changed = @(Get-NRPolicyChange -Snapshot $snapshot -Policy $script:policies)
         $changed.Count | Should-Be 0
-        $strict = @{ classDefinitions = @(); dispositionOverrides = @(@{ id = 'all'; match = @{}; disposition = 'report'; baseline = $null }) }
-        $changed = @(Get-NRPolicyDryRun -Snapshot $snapshot -Policy $strict)
+        $strict = @{ classDefinitions = @(@{ id = 'residual'; class = 'residual'; match = @{}; disposition = 'report'; baseline = $null }); dispositionOverrides = @(@{ id = 'all'; match = @{}; disposition = 'report'; baseline = $null }) }
+        $changed = @(Get-NRPolicyChange -Snapshot $snapshot -Policy $strict)
         $changed.Count | Should-Be 2
         $changed[1].FromDisposition | Should-Be 'ignore'
         $changed[1].ToDisposition | Should-Be 'report'
@@ -150,17 +161,18 @@ Describe 'Get-NRPolicyDryRun' {
 Describe 'Query boundaries' {
     It 'names the regex restriction and joins multiple errors' {
         $message = try { ConvertFrom-NRSearchText -Text 'direction~Inbound' }
-            catch { $_.Exception.Message }
+        catch { $_.Exception.Message }
         $message | Should-MatchString 'does not support'
         $message = try { ConvertFrom-NRSearchText -Text 'name~([,group~([' }
-            catch { $_.Exception.Message }
+        catch { $_.Exception.Message }
         $message | Should-MatchString ';'
     }
     It 'explain picks the first of duplicate names' {
         $snapshot = @{ rules = @(
                 (New-Rule @{ program = 'C:\First\app.exe' })
                 (New-Rule @{ program = 'C:\Second\app.exe' })
-            ) }
+            )
+        }
         $result = Get-NRExplain -Snapshot $snapshot -Policy $script:policies `
             -Declaration $script:declaration -RecordSummary $null -Name 'Rule1'
         $result.Rule.program | Should-Be 'C:\First\app.exe'
@@ -169,7 +181,10 @@ Describe 'Query boundaries' {
     It 'explain absent rule searches record templates' {
         $summary = [pscustomobject]@{ Templates = @{
                 'inbox|inbound|gone' = [pscustomobject]@{
-                    Key = 'inbox|inbound|gone'; FirstSeen = 'a'; LastSeen = 'b' } } }
+                    Key = 'inbox|inbound|gone'; FirstSeen = 'a'; LastSeen = 'b'
+                }
+            }
+        }
         $result = Get-NRExplain -Snapshot @{ rules = @() } -Policy $script:policies `
             -Declaration $script:declaration -RecordSummary $summary -Name 'Gone'
         $result.RecordTemplates.Count | Should-Be 1
