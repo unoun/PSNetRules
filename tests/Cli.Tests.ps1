@@ -370,7 +370,7 @@ Describe 'declare command' {
         $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
         $result = Invoke-NRCommand -Command 'declare' -ConfigDir $configDir `
-            -DeclarationInput '{"kind":"nrpt","namespace":[".web.nhk"],"nameServers":["0.0.0.0"]}'
+            -DeclarationInput '{"kind":"nrpt","namespace":[".example.invalid"],"nameServers":["0.0.0.0"]}'
         $result.ExitCode | Should-Be 0
         $result.Output | Should-MatchString 'Added nrpt'
         $file = Join-Path $TestDrive 'declaration.json'
@@ -384,21 +384,21 @@ Describe 'declare command' {
         $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
         $reportJson = '{"Attention":[{"Kind":"undeclared-nrpt",' +
-            '"Name":".web.nhk","Detail":"d","Snippet":"",' +
+            '"Name":".example.invalid","Detail":"d","Snippet":"",' +
             '"Command":"","Declaration":{"kind":"nrpt",' +
-            '"namespace":[".web.nhk"],"nameServers":["0.0.0.0"]}}],' +
+            '"namespace":[".example.invalid"],"nameServers":["0.0.0.0"]}}],' +
             '"Summary":{},"ExitCode":1}'
         $whatIf = Invoke-NRCommand -Command 'declare' `
             -ConfigDir $configDir -DeclarationInput $reportJson -WhatIf
         $whatIf.Output | Should-MatchString 'Added nrpt'
         (Get-Content -LiteralPath (Join-Path $configDir 'declarations.json') `
-                -Raw) | Should-NotMatchString 'web\.nhk'
+                -Raw) | Should-NotMatchString 'example\.invalid'
         $result = Invoke-NRCommand -Command 'declare' `
             -ConfigDir $configDir -DeclarationInput $reportJson
         $result.ExitCode | Should-Be 0
         $result.Output | Should-MatchString 'Added nrpt'
         (Get-Content -LiteralPath (Join-Path $configDir 'declarations.json') `
-                -Raw) | Should-MatchString 'web\.nhk'
+                -Raw) | Should-MatchString 'example\.invalid'
     }
 }
 

@@ -12,10 +12,10 @@ BeforeAll {
         ConvertTo-NRDeclaredSetEntry -Kind profile -Source $source
     }
     function New-NrptEntry {
-        param([string[]] $Namespace = @('.web.nhk'))
+        param([string[]] $Namespace = @('.example.invalid'))
         $source = [pscustomobject]@{
             Name = '{GUID}'; Namespace = $Namespace
-            NameServers = @('0.0.0.0'); DisplayName = 'Block web.nhk'
+            NameServers = @('0.0.0.0'); DisplayName = 'Block example.invalid'
             Comment = 'c'; DirectAccessEnabled = $false
         }
         ConvertTo-NRDeclaredSetEntry -Kind nrpt -Source $source
@@ -73,7 +73,7 @@ Describe 'report declared-set items' {
         $report.Attention[0].Declaration.kind | Should-Be 'profile'
         $report.Attention[0].Declaration.defaultInboundAction | Should-Be 'Block'
         $report.Attention[1].Declaration.namespace |
-            Should-BeCollection @('.web.nhk')
+            Should-BeCollection @('.example.invalid')
         Format-NRReport -Report $report | Should-MatchString 'Declare: \{"kind":"nrpt"'
     }
     It 'is silent once declared, and flags mismatch with a command' {
@@ -141,12 +141,12 @@ Describe 'declare merge' {
         '{"deviations":[],"accepted":[]}' | Set-Content $script:path
     }
     It 'adds, then reports unchanged, then replaces with diff' {
-        $input = '{"kind":"nrpt","namespace":[".web.nhk"],"nameServers":["0.0.0.0"]}'
+        $input = '{"kind":"nrpt","namespace":[".example.invalid"],"nameServers":["0.0.0.0"]}'
         Invoke-NRDeclare -Path $script:path -InputText $input -PolicyId @('inbox') |
-            Should-MatchString "Added nrpt declaration '.web.nhk'"
+            Should-MatchString "Added nrpt declaration '.example.invalid'"
         Invoke-NRDeclare -Path $script:path -InputText $input -PolicyId @('inbox') |
             Should-MatchString 'Unchanged nrpt'
-        $changed = '{"kind":"nrpt","namespace":[".web.nhk"],"nameServers":["127.0.0.1"]}'
+        $changed = '{"kind":"nrpt","namespace":[".example.invalid"],"nameServers":["127.0.0.1"]}'
         Invoke-NRDeclare -Path $script:path -InputText $changed -PolicyId @('inbox') |
             Should-MatchString 'Replaced nrpt.*nameServers'
         (Read-NRDeclarationFile -Path $script:path).Nrpt[0]['nameServers'] |
@@ -212,10 +212,10 @@ Describe 'report output to declare' {
         $output = Invoke-NRDeclare -Path $script:path `
             -InputText $reportJson -PolicyId @('inbox')
         $output | Should-MatchString 'Added profile'
-        $output | Should-MatchString "Added nrpt declaration '.web.nhk'"
+        $output | Should-MatchString "Added nrpt declaration '.example.invalid'"
         $declared = Read-NRDeclarationFile -Path $script:path
         $declared.Profiles[0]['name'] | Should-Be 'Public'
-        $declared.Nrpt[0]['namespace'] | Should-BeCollection @('.web.nhk')
+        $declared.Nrpt[0]['namespace'] | Should-BeCollection @('.example.invalid')
         # Summary.dynamicUndeclared is not an Attention item, so the
         # report form does not import it.
         $declared.DynamicKeywords.Count | Should-Be 0
