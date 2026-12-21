@@ -28,6 +28,9 @@ BeforeAll {
             'src/PSNetRules.Provider.psm1') -Force `
         -DisableNameChecking -ErrorAction Stop
     Import-Module (Join-Path $repositoryRoot `
+            'src/PSNetRules.Policy.psm1') -Force `
+        -DisableNameChecking -ErrorAction Stop
+    Import-Module (Join-Path $repositoryRoot `
             'src/PSNetRules.Capture.psm1') -Force `
         -DisableNameChecking -ErrorAction Stop
     . (Join-Path $repositoryRoot 'tests/Common/PSNetRules.InventoryShape.ps1')
@@ -87,12 +90,18 @@ Describe 'real inventory shape contract' {
         $violation.Count | Should-Be 0 -Because ($violation -join '; ')
     }
     It 'takes capability package families from PackageFamilyName' {
-        $record = @($script:Inventory.rules | ForEach-Object {
-                ConvertTo-NRRuleRecord -Raw $_ -InSystemDefaults $false })
+        # ConvertTo-NRRuleRecord deliberately leaves class unset; the
+        # snapshot applies the default policy, whose capability class
+        # requires both the capability name form and PackageFamilyName.
+        $snapshot = Get-NRSnapshot -Inventory $script:Inventory `
+            -Policy (Get-NRDefaultPolicy) -FullCheck $false
+        $record = @($snapshot.rules)
         $violation = Test-NRPackageFamilyShape -Record $record
         $violation.Count | Should-Be 0 -Because ($violation -join '; ')
-        @($record | Where-Object { $_.class -eq 'capability' }).Count |
-            Should-BeGreaterThan 0
+        $capability = @($record | Where-Object { $_.class -eq 'capability' })
+        $capability.Count | Should-BeGreaterThan 0
+        @($capability | Where-Object { -not $_.packageFamilyName }).Count |
+            Should-Be 0
     }
     It 'enumerates rules, defaults, profiles, and packages' {
         $script:Inventory.rules.Count | Should-BeGreaterThan 0

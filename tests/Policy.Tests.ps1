@@ -114,8 +114,8 @@ Describe 'Read-NRPolicyFile' {
         $result = Read-NRPolicyFile -Path $path
         $result.classDefinitions.Count | Should-Be 0
         @($result.disabledDefaultIds).Count | Should-Be 0
-        $result.dispositionOverrides[0].presentKeys |
-            Should-BeCollection @('id', 'disposition', 'match', 'class', 'anomalies')
+        @($result.dispositionOverrides[0].presentKeys | Sort-Object) |
+            Should-BeCollection @('anomalies', 'class', 'disposition', 'id', 'match')
     }
 }
 
@@ -520,14 +520,14 @@ Describe 'Test-NRPolicySet class and anomalies' {
             }
         )
         $policy['unknownKeys'] = @('policies')
-        Test-NRPolicySet -Policy $policy | Should-BeCollection @(
-            "unknown policy key 'policies'"
+        @(Test-NRPolicySet -Policy $policy | Sort-Object) | Should-BeCollection @(
             "class definition 'a': unknown key 'classes'"
             "class definition 'b': class must not be empty"
-            "disposition override 'c': unknown key 'class'"
-            "disposition override 'c': unknown key 'anomalies'"
             "disposition override 'c': 'class' cannot be used in a policy match"
+            "disposition override 'c': unknown key 'anomalies'"
+            "disposition override 'c': unknown key 'class'"
             "disposition override 'd': 'class' cannot be used in a policy match"
+            "unknown policy key 'policies'"
         )
     }
     It 'reports anomaly shape errors' {
@@ -588,15 +588,15 @@ Describe 'Test-NRPolicySet class sections and catch-all' {
                 garbage = @{}; summary = @{}
             }
         )
-        Test-NRPolicySet -Policy $policy | Should-BeCollection @(
-            "class definition 'a': unknown key 'identity.extra'"
-            "class definition 'a': unknown identity target 'moon'"
-            "class definition 'a': unknown identity fallback 'sun'"
-            "class definition 'a': unknown garbage deletion 'shred'"
-            "class definition 'a': unknown garbage check 'nope'"
+        @(Test-NRPolicySet -Policy $policy | Sort-Object) | Should-BeCollection @(
             "class definition 'a': summary countDelta must be true or false"
-            "disposition override 'b': unknown key 'identity'"
+            "class definition 'a': unknown garbage check 'nope'"
+            "class definition 'a': unknown garbage deletion 'shred'"
+            "class definition 'a': unknown identity fallback 'sun'"
+            "class definition 'a': unknown identity target 'moon'"
+            "class definition 'a': unknown key 'identity.extra'"
             "disposition override 'b': unknown key 'garbage'"
+            "disposition override 'b': unknown key 'identity'"
             "disposition override 'b': unknown key 'summary'"
         )
     }
