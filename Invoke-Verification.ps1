@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     Runs, in order: PSScriptAnalyzer (zero findings), the formatter
-    check (every PowerShell file in canonical Invoke-Formatter form,
+    check (every git-tracked PowerShell file in canonical
+    Invoke-Formatter form,
     see Format-Code.ps1), PSComplexity
     (cyclomatic and cognitive at most 15 over src/), markdownlint over
     README.md and the specification documents, the Pester suite with
@@ -146,15 +147,31 @@ function Invoke-ChildPwsh {
     }
 }
 
-# --- PSScriptAnalyzer: zero findings across the repository. ---
+# --- PSScriptAnalyzer: zero findings in tracked root files. ---
 $null = Invoke-Gate -Name 'PSScriptAnalyzer' -Body {
     Import-Module PSScriptAnalyzer -ErrorAction Stop
+    $rootFiles = $null
+    if (Get-Command git -ErrorAction Ignore) {
+        $listed = @(git -C $repositoryRoot ls-files -- ':(glob)*.ps1' ':(glob)*.psm1' ':(glob)*.psd1' 2>$null)
+        if ($LASTEXITCODE -eq 0) {
+            $rootFiles = $listed
+        }
+    }
+    if ($null -eq $rootFiles) {
+        $rootFiles = @(Get-ChildItem -Path $repositoryRoot -File -Include '*.ps1', '*.psm1', '*.psd1' |
+                ForEach-Object { $_.Name })
+    }
     $findings = @(
-        Invoke-ScriptAnalyzer `
-            -Path $repositoryRoot `
-            -CustomRulePath (Join-Path $repositoryRoot 'PSScriptAnalyzerRules.psm1') `
-            -IncludeDefaultRules `
-            -Settings (Join-Path $repositoryRoot 'PSScriptAnalyzerSettings.psd1')
+        foreach ($rootFile in $rootFiles) {
+            $path = Join-Path $repositoryRoot $rootFile
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+                Invoke-ScriptAnalyzer `
+                    -Path $path `
+                    -CustomRulePath (Join-Path $repositoryRoot 'PSScriptAnalyzerRules.psm1') `
+                    -IncludeDefaultRules `
+                    -Settings (Join-Path $repositoryRoot 'PSScriptAnalyzerSettings.psd1')
+            }
+        }
     )
     if ($findings.Count -gt 0) {
         foreach ($finding in $findings) {
@@ -167,13 +184,13 @@ $null = Invoke-Gate -Name 'PSScriptAnalyzer' -Body {
     '0 findings'
 }
 
-# --- Formatter: every PowerShell file in canonical form. ---
+# --- Formatter: every tracked PowerShell file in canonical form. ---
 $null = Invoke-Gate -Name 'Formatter' -Body {
     $formatter = Join-Path $repositoryRoot 'Format-Code.ps1'
     Invoke-ChildPwsh -ArgumentList @(
         '-NoProfile', '-File', "`"$formatter`"", '-Check'
     )
-    'all PowerShell files formatted (FormatterSettings.psd1)'
+    'all tracked PowerShell files formatted (FormatterSettings.psd1)'
 }
 
 # --- PSComplexity: at most 15 over src/. ---
