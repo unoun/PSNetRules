@@ -145,11 +145,11 @@ pwsh -NoProfile -File ./Invoke-Verification.ps1 -ChangedMutationOnly
 # ミューテーションを省いた速い確認
 pwsh -NoProfile -File ./Invoke-Verification.ps1 -SkipMutation
 
-# git追跡下の全PowerShellファイルの整形（設定は FormatterSettings.psd1）
+# 全PowerShellファイルの整形（設定は FormatterSettings.psd1）
 pwsh -NoProfile -File ./Format-Code.ps1
 ```
 
-全検証は PSScriptAnalyzer（0件）、フォーマットチェック（git追跡下の全PowerShellファイルが `Invoke-Formatter` の正規形であること。未追跡ファイルは対象外）、PSComplexity（上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、`Measure-Performance.ps1` のスモーク実行（合成4件）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
+全検証は PSScriptAnalyzer（0件）、フォーマットチェック（全PowerShellファイルが `Invoke-Formatter` の正規形であること）、PSComplexity（上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、`Measure-Performance.ps1` のスモーク実行（合成4件）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
 
 実機確認は別に用意されている。`contract-tests/Invoke-RealMachineCheck.ps1` を管理者と通常ユーザーで1回ずつ実行すると、契約テスト、単体テスト、全コマンドの実行を一時設定ディレクトリに対して行い、結果をテキストファイルへ出す。実設定ディレクトリには触れず、OS の状態も変えない。
 

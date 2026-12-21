@@ -244,7 +244,7 @@ AppContainer Mappings の Moniker は、`package-family-missing` と `package-fa
 - PowerShell では値の出力とスコープの終了を区別する。`return <expr>` は ReturnValue 演算子（`return $null` への変異）の対象になるが、関数の最後の値出力に return は必須ではない。早期終了には return を使い、値の出力はパイプラインで行う形を基本とする。ただし意図しない出力が混ざらないよう注意する。
 - null の扱いは境界で確定し、内部では不変条件を前提にする。各関数がそれぞれ null を確認するのではなく、入口で不変条件を確立する。ただし null 自体が有効な業務上の値の場合は、境界で排除せず値として扱う。
 
-品質ゲートは PSComplexity（Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（カスタムルール含む）、フォーマット（git追跡下の全PowerShellファイル（`*.ps1`・`*.psm1`・`*.psd1`、ルートの補助スクリプトと `contract-tests/` を含む。未追跡ファイルは対象外で、新規ファイルは `git add` 後に整形対象になる）が `FormatterSettings.psd1` による PSScriptAnalyzer `Invoke-Formatter` の正規形であること。行末空白を除去し、LF・末尾改行1つに正規化した形を正規形とし、`Format-Code.ps1` で適用、`Format-Code.ps1 -Check` で検査する）、Pester カバレッジ99%を基準とし、カバレッジの分母は製品コード全体（`src/*.psm1` 全モジュールと入口 `PSNetRules.ps1`）とする。README と文書（本仕様書、`docs/report-and-declare-formats.md`、`docs/windows-firewall-rule-model.md`）は markdownlint（設定は `.markdownlint.yaml`）で検査し、違反0件を基準とする。
+品質ゲートは PSComplexity（Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（カスタムルール含む）、フォーマット（全PowerShellファイル（`*.ps1`・`*.psm1`・`*.psd1`、ルートの補助スクリプトと `contract-tests/` を含む）が `FormatterSettings.psd1` による PSScriptAnalyzer `Invoke-Formatter` の正規形であること。行末空白を除去し、LF・末尾改行1つに正規化した形を正規形とし、`Format-Code.ps1` で適用、`Format-Code.ps1 -Check` で検査する）、Pester カバレッジ99%を基準とし、カバレッジの分母は製品コード全体（`src/*.psm1` 全モジュールと入口 `PSNetRules.ps1`）とする。README と文書（本仕様書、`docs/report-and-declare-formats.md`、`docs/windows-firewall-rule-model.md`）は markdownlint（設定は `.markdownlint.yaml`）で検査し、違反0件を基準とする。
 
 予算の根拠: 代表ロジック（分類述語・ポリシー評価・テンプレートキー正規化・重大度判定）145行のスパイクでは、全13演算子でミュータント96件（約0.66件/行）、全体63秒（約0.56秒/件）、ピーク RSS 約437MBだった。150件シャードでもメモリは十分収まり、600〜800件全体でも直列で約10分程度の見込みであることから、上記のシャード上限と全体20分を予算とする。
 
