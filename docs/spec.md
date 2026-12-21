@@ -194,12 +194,12 @@ first-seen / last-seen、出現・消失は記録から導出する。
 Program=Any でポートだけ開いているものはゴミではなく要確認とする。
 
 重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name の違いは重複を妨げない。Owner は照合条件なので、Owner が違えば条件が違い重複ではない。ただしテンプレートキーは Owner 区分までしか見ないため、同一テンプレートの複数インスタンスは重複候補として報告するにとどめ、完全一致の証明とはしない。capability 形式（`PackageFamilyName` で絞り込む）と guid-package 形式（Package SID で絞り込む）は定義が異なるため、重複とはみなさない。
-同一テンプレートの複数インスタンスでは、バージョンで新旧が決まる場合だけ最新を示す。バージョンがない場合は新旧を断定せず、重複相手の名前と Group（あれば）を併記する。
+同一テンプレートの複数インスタンスでは、バージョンで新旧が決まる場合だけ最新を示す。バージョンがない場合は新旧を断定しない。いずれの場合も理由文に、削除候補と重複相手（バージョンで決まる場合は最新側）をそれぞれ明示し、名前・DisplayName・Group を対比できる形で併記する。`garbage -Commands` のコメントにも同じ理由文を出す。
 
 ファミリーの存在確認にはパッケージ一覧の capture が要る。全ユーザー分の取得（`Get-AppxPackage -AllUsers`）には管理者権限が要る。
 存在確認の対象（インターフェース名、サービス名、HNS ネットワーク GUID）も capture 時に snapshot へ記録し、garbage は snapshot だけで判定する。記録がない・空の場合は不明として、その信号は出さない。HNS ネットワーク一覧は `Get-HnsNetwork` が使える環境でのみ取得する。
 
-AppContainer Mappings の Moniker は、`package-family-missing` と `package-family-unknown-origin` の判断材料として理由文に併記する。マッピング一覧が空の場合は不明として確信度を変えない。パッケージファミリーが未インストールで Moniker もなければ確信度は high のまま、Moniker があれば medium に下げる（マッピングが残っているだけではアプリが生きている証明にはならない）。由来不明（発行者サフィックスなし）で Moniker があれば low から medium に上げる。HKCU は capture ユーザー依存なので、Moniker がないことは、別ユーザーのマッピングに存在しないことの証明にはならない。snapshot の capture ユーザー名で、どのユーザーのマッピングかを確認できる。
+AppContainer Mappings の Moniker は、`package-family-missing` と `package-family-unknown-origin` の判断材料として理由文に併記する。同一テンプレート重複（`superseded-version`）でも、候補の `packageFamilyName` に対応するマッピングに DisplayName があれば、それを判断材料として理由文に併記する。マッピング一覧が空の場合は不明として確信度を変えない。パッケージファミリーが未インストールで Moniker もなければ確信度は high のまま、Moniker があれば medium に下げる（マッピングが残っているだけではアプリが生きている証明にはならない）。由来不明（発行者サフィックスなし）で Moniker があれば low から medium に上げる。HKCU は capture ユーザー依存なので、Moniker がないことは、別ユーザーのマッピングに存在しないことの証明にはならない。snapshot の capture ユーザー名で、どのユーザーのマッピングかを確認できる。
 
 ## 11. 報告の重大度
 
@@ -234,7 +234,7 @@ AppContainer Mappings の Moniker は、`package-family-missing` と `package-fa
 - ミューテーションテストを含む検証全体の実行時間は Muse の環境（VM 上限6GB）で20分以内を予算とする。Invoke-Verification.ps1 が全体時間を判定し、各ゲート（PSScriptAnalyzer、フォーマット、PSComplexity、markdownlint、Pester、ミューテーション各シャード等）の所要時間を内訳として出力する。予算を超過した場合は、超過分と最大の寄与ゲートを示す。
 - 予算はゲート化する。ListOnly でシャードごとの件数を数えて上限超過で失敗し、テスト実行時間も上限で失敗する形とし、後から膨らまないようにする。
 - 検証は既定で全シャードを回す。反復作業用に `Invoke-Verification.ps1 -ChangedMutationOnly [-MutationBaseRef <ref>]` で変更分だけに絞れる。基準refの既定は `HEAD`（未コミット・未追跡ファイルが対象）で、コミット済みの変更は `HEAD~1` 等を指定する。対象シャードは機械的に決める: 変更モジュール自身のシャードに加え、そのモジュールを直接・間接に import するモジュールのシャードも含める。import 関係はモジュールの `Import-Module` 記述から導出するので、対応表がコードとずれることがない。変更テストファイルはそれを列挙するシャード、変更シャード設定はそのシャード、共有基盤（モジュールローダー、デフォルトポリシー、`tests/Common`、検証スクリプト自体）の変更は全シャードを選ぶ。回さなかったシャードはサマリに Skipped と明示し、合格として数えない。変更分モードは反復用であり、マージ前の全シャード実行の代わりにはならない。
-- 性能側も capture の列挙後処理と report に目標秒数を置き、数百件規模のフィクスチャで測る。`Measure-Performance.ps1` が合成 inventory（デフォルト600件）で capture 後処理（目標5秒）と report（目標2秒）を測り、超過で終了コード1を返す。Windows 実機の列挙コストは分けて測る。
+- 性能側も capture の列挙後処理と report に目標秒数を置き、数百件規模のフィクスチャで測る。`Measure-Performance.ps1` が合成 inventory（デフォルト600件）で capture 後処理（目標5秒）と report（目標2秒）を測り、超過で終了コード1を返す。Windows 実機の列挙コストは分けて測る。検証では合成4件のスモーク実行だけを行い、補助スクリプトが内部の形からずれていないことを確認する。改行は `.gitattributes` で LF に固定し、`core.autocrlf=true` のチェックアウトでも正規形と一致させる。
 
 設計規則:
 
@@ -244,7 +244,7 @@ AppContainer Mappings の Moniker は、`package-family-missing` と `package-fa
 - PowerShell では値の出力とスコープの終了を区別する。`return <expr>` は ReturnValue 演算子（`return $null` への変異）の対象になるが、関数の最後の値出力に return は必須ではない。早期終了には return を使い、値の出力はパイプラインで行う形を基本とする。ただし意図しない出力が混ざらないよう注意する。
 - null の扱いは境界で確定し、内部では不変条件を前提にする。各関数がそれぞれ null を確認するのではなく、入口で不変条件を確立する。ただし null 自体が有効な業務上の値の場合は、境界で排除せず値として扱う。
 
-品質ゲートは PSComplexity（Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（カスタムルール含む）、フォーマット（製品コードとテストコードが `FormatterSettings.psd1` による PSScriptAnalyzer `Invoke-Formatter` の正規形であること。行末空白を除去し、LF・末尾改行1つに正規化した形を正規形とし、`Format-Code.ps1` で適用、`Format-Code.ps1 -Check` で検査する）、Pester カバレッジ99%を基準とし、カバレッジの分母は製品コード全体（`src/*.psm1` 全モジュールと入口 `PSNetRules.ps1`）とする。README と文書（本仕様書、`docs/report-and-declare-formats.md`、`docs/windows-firewall-rule-model.md`）は markdownlint（設定は `.markdownlint.yaml`）で検査し、違反0件を基準とする。
+品質ゲートは PSComplexity（Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（カスタムルール含む）、フォーマット（全PowerShellファイル（`*.ps1`・`*.psm1`・`*.psd1`、ルートの補助スクリプトと `contract-tests/` を含む）が `FormatterSettings.psd1` による PSScriptAnalyzer `Invoke-Formatter` の正規形であること。行末空白を除去し、LF・末尾改行1つに正規化した形を正規形とし、`Format-Code.ps1` で適用、`Format-Code.ps1 -Check` で検査する）、Pester カバレッジ99%を基準とし、カバレッジの分母は製品コード全体（`src/*.psm1` 全モジュールと入口 `PSNetRules.ps1`）とする。README と文書（本仕様書、`docs/report-and-declare-formats.md`、`docs/windows-firewall-rule-model.md`）は markdownlint（設定は `.markdownlint.yaml`）で検査し、違反0件を基準とする。
 
 予算の根拠: 代表ロジック（分類述語・ポリシー評価・テンプレートキー正規化・重大度判定）145行のスパイクでは、全13演算子でミュータント96件（約0.66件/行）、全体63秒（約0.56秒/件）、ピーク RSS 約437MBだった。150件シャードでもメモリは十分収まり、600〜800件全体でも直列で約10分程度の見込みであることから、上記のシャード上限と全体20分を予算とする。
 

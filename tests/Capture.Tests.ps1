@@ -196,6 +196,9 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         (Test-NRPackageFamilyShape -Record @($snapshot.rules)).Count | Should-Be 0
         $capability.deviation | Should-BeNull
         $snapshot.baselineHash.Length | Should-Be 64
+        $snapshot.previousExternalKeys | Should-BeNull
+        $snapshot.previousClassCounts | Should-BeNull
+        $snapshot.previousBaselineHash | Should-BeNull
         $withoutActive = $script:inventory.Clone()
         $withoutActive.activeProfiles = @(); $withoutActive.appContainerMappings = @()
         $bare = Get-NRSnapshot -Inventory $withoutActive -Policy $script:policies -FullCheck $false

@@ -1,0 +1,12 @@
+# Canonical form is LF (see Format-Code.ps1); pin it so a Windows
+# checkout with core.autocrlf=true does not turn every file into CRLF
+# and make the formatter check report the whole tree unformatted.
+*.ps1 text eol=lf
+*.psm1 text eol=lf
+*.psd1 text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+LICENSE text eol=lf

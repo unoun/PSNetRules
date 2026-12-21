@@ -151,15 +151,18 @@ function Get-NRSnapshot {
         "$name=$($baselineByName[$name].fieldsHash)"
     }
     $snapshot = @{
-        schemaVersion    = $script:NRSnapshotSchemaVersion
-        capturedAt       = $Inventory.capturedAt
-        osBuild          = $Inventory.osBuild
-        fullCheck        = $FullCheck
-        classCounts      = $classCounts
-        summaryClasses   = @($Policy['classDefinitions'] | Where-Object { $_['summary']['countDelta'] } | ForEach-Object { $_.class } | Select-Object -Unique)
-        baselineHash     = Get-NRHash -Text ($baselineText -join "`n")
-        rules            = @($records)
-        appContainerUser = [string]$Inventory['appContainerUser']
+        schemaVersion        = $script:NRSnapshotSchemaVersion
+        capturedAt           = $Inventory.capturedAt
+        osBuild              = $Inventory.osBuild
+        fullCheck            = $FullCheck
+        classCounts          = $classCounts
+        summaryClasses       = @($Policy['classDefinitions'] | Where-Object { $_['summary']['countDelta'] } | ForEach-Object { $_.class } | Select-Object -Unique)
+        baselineHash         = Get-NRHash -Text ($baselineText -join "`n")
+        previousExternalKeys = $null
+        previousClassCounts  = $null
+        previousBaselineHash = $null
+        rules                = @($records)
+        appContainerUser     = [string]$Inventory['appContainerUser']
     }
     foreach ($key in 'profiles', 'activeProfiles', 'nrpt', 'dynamicKeywords',
         'packages', 'externalRules', 'interfaces', 'services', 'hnsNetworks',

@@ -69,7 +69,7 @@ function Get-NRExactDuplicate {
             for ($index = 1; $index -lt $group.Count; $index++) {
                 if ('duplicate' -notin @($group[$index].garbage['checks'])) { continue }
                 Get-NRGarbageItem -Rule $group[$index] -Signal 'exact-duplicate' -Confidence 'high' `
-                    -Reason "Identical to '$($group[0].name)' in every field except the name"
+                    -Reason "Deletion candidate $(Get-NRDuplicateLabel -Rule $group[$index]); identical to duplicate counterpart $(Get-NRDuplicateLabel -Rule $group[0]) in every field except the name"
             }
         }
     }
@@ -77,47 +77,62 @@ function Get-NRExactDuplicate {
 function Get-NRDuplicateLabel {
     [CmdletBinding()] [OutputType([string])]
     param([Parameter(Mandatory)] [hashtable] $Rule)
-    if ($Rule.group) { "'$($Rule.name)' (group $($Rule.group))" }
-    else { "'$($Rule.name)'" }
+    $parts = @(if ($Rule.displayName) { "displayName $($Rule.displayName)" }
+        if ($Rule.group) { "group $($Rule.group)" })
+    if ($parts) { "'$($Rule.name)' ($($parts -join '; '))" } else { "'$($Rule.name)'" }
+}
+function Get-NRSupersededReason {
+    [CmdletBinding()] [OutputType([string])]
+    param([Parameter(Mandatory)] [hashtable] $Rule, [Parameter(Mandatory)] [array] $Other,
+        [Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [string] $Tail,
+        [AllowEmptyCollection()] [array] $Mapping = @())
+    $label = @($Other | ForEach-Object { Get-NRDuplicateLabel -Rule $_ })
+    $counterpart = "$Kind counterpart"
+    if ($label.Count -gt 1) { $counterpart += 's' }
+    $entry = $Mapping | Where-Object { $_.moniker -eq $Rule.packageFamilyName -and $_.displayName } |
+        Select-Object -First 1
+    $note = if ($entry) { "; AppContainer mapping displayName '$($entry.displayName)' for moniker '$($entry.moniker)'" } else { '' }
+    "Deletion candidate $(Get-NRDuplicateLabel -Rule $Rule); $counterpart $($label -join ', ')$note; $Tail"
 }
 function Get-NRSupersededGroup {
-    [CmdletBinding()] param([Parameter(Mandatory)] [array] $Group)
+    [CmdletBinding()] param([Parameter(Mandatory)] [array] $Group, [AllowEmptyCollection()] [array] $Mapping = @())
     $entries = @($Group | ForEach-Object { @{ rule = $_; version = Get-NRProgramVersion -Rule $_ } })
     $max = ($entries.version | Sort-Object -Descending | Select-Object -First 1)
     # Only a version difference identifies the newer instance.
     if ($max -eq [version]'0.0') {
+        $tail = "template has $($Group.Count) instances with no version to order them"
         foreach ($rule in $Group[1..($Group.Count - 1)]) {
-            $others = @($Group | Where-Object name -NE $rule.name |
-                    ForEach-Object { Get-NRDuplicateLabel -Rule $_ })
-            Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' -Confidence 'medium' -Reason (
-                "Template has $($Group.Count) instances with no version to order them; duplicates: $($others -join ', ')")
+            $other = @($Group | Where-Object name -NE $rule.name)
+            Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' -Confidence 'medium' `
+                -Reason (Get-NRSupersededReason -Rule $rule -Other $other -Kind 'duplicate' -Tail $tail -Mapping $Mapping)
         }
         return
     }
-    $newest = ($entries | Where-Object version -EQ $max | Select-Object -First 1).rule.name
-    $reason = "Template has $($Group.Count) instances; newest is '$newest'"
+    $newest = @($entries | Where-Object version -EQ $max | ForEach-Object { $_.rule })
+    $tail = "template has $($Group.Count) instances"
     foreach ($entry in $entries | Where-Object version -LT $max) {
-        Get-NRGarbageItem -Rule $entry.rule -Signal 'superseded-version' -Confidence 'medium' -Reason $reason
+        Get-NRGarbageItem -Rule $entry.rule -Signal 'superseded-version' -Confidence 'medium' `
+            -Reason (Get-NRSupersededReason -Rule $entry.rule -Other $newest -Kind 'newest' -Tail $tail -Mapping $Mapping)
     }
 }
 function Get-NRSuperseded {
     [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Groups,
-        [Parameter(Mandatory)] [hashtable] $ExactNames)
+        [Parameter(Mandatory)] [hashtable] $ExactNames, [AllowEmptyCollection()] [array] $Mapping = @())
     foreach ($entry in $Groups) {
         $group = @($entry.Group | Where-Object { -not $ExactNames[$_.name] -and
                 'duplicate' -in @($_.garbage['checks']) })
         if ($group.Count -gt 1) {
-            Get-NRSupersededGroup -Group $group
+            Get-NRSupersededGroup -Group $group -Mapping $Mapping
         }
     }
 }
 function Get-NRDuplicateGarbage {
-    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules)
+    [CmdletBinding()] param([Parameter(Mandatory)] [AllowEmptyCollection()] $Rules, [AllowEmptyCollection()] [array] $Mapping = @())
     $exact = @(Get-NRExactDuplicate -Groups @($Rules |
                 Group-Object { Get-NRExactKey -Rule $_ }))
     $exactNames = @{}; foreach ($item in $exact) { $exactNames[$item.Name] = $true }
     $exact
-    Get-NRSuperseded -ExactNames $exactNames `
+    Get-NRSuperseded -ExactNames $exactNames -Mapping $Mapping `
         -Groups @($Rules | Group-Object templateKey)
 }
 function Get-NRPackageFamilyGarbage {
@@ -253,7 +268,7 @@ function Get-NRGarbage {
     }
     $rules = @($Snapshot['rules'])
     $items = @(
-        Get-NRDuplicateGarbage -Rules $rules
+        Get-NRDuplicateGarbage -Rules $rules -Mapping @($Snapshot['appContainerMappings'])
         Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages) -AcceptedKey $AcceptedKey `
             -Mapping @($Snapshot['appContainerMappings'])
         foreach ($rule in $rules) {

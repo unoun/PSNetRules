@@ -10,42 +10,42 @@
         'PSAlignAssignmentStatement',
         'PSUseCorrectCasing'
     )
-    Rules = @{
-        PSPlaceOpenBrace = @{
-            Enable = $true
-            OnSameLine = $true
-            NewLineAfter = $true
+    Rules        = @{
+        PSPlaceOpenBrace           = @{
+            Enable             = $true
+            OnSameLine         = $true
+            NewLineAfter       = $true
             IgnoreOneLineBlock = $true
         }
-        PSPlaceCloseBrace = @{
-            Enable = $true
-            NewLineAfter = $false
+        PSPlaceCloseBrace          = @{
+            Enable             = $true
+            NewLineAfter       = $false
             IgnoreOneLineBlock = $true
-            NoEmptyLineBefore = $false
+            NoEmptyLineBefore  = $false
         }
         PSUseConsistentIndentation = @{
-            Enable = $true
-            Kind = 'space'
+            Enable              = $true
+            Kind                = 'space'
             PipelineIndentation = 'IncreaseIndentationForFirstPipeline'
-            IndentationSize = 4
+            IndentationSize     = 4
         }
-        PSUseConsistentWhitespace = @{
-            Enable = $true
-            CheckInnerBrace = $true
-            CheckOpenBrace = $true
-            CheckOpenParen = $true
-            CheckOperator = $true
-            CheckPipe = $true
-            CheckPipeForRedundantWhitespace = $false
-            CheckSeparator = $true
-            CheckParameter = $false
+        PSUseConsistentWhitespace  = @{
+            Enable                                  = $true
+            CheckInnerBrace                         = $true
+            CheckOpenBrace                          = $true
+            CheckOpenParen                          = $true
+            CheckOperator                           = $true
+            CheckPipe                               = $true
+            CheckPipeForRedundantWhitespace         = $false
+            CheckSeparator                          = $true
+            CheckParameter                          = $false
             IgnoreAssignmentOperatorInsideHashTable = $true
         }
         PSAlignAssignmentStatement = @{
-            Enable = $true
+            Enable         = $true
             CheckHashtable = $true
         }
-        PSUseCorrectCasing = @{
+        PSUseCorrectCasing         = @{
             Enable = $true
         }
     }

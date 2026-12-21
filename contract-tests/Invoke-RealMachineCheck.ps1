@@ -63,8 +63,7 @@ function Invoke-CheckStep {
         foreach ($line in ($output -split "`r?`n")) {
             Write-CheckLog $line.TrimEnd()
         }
-    }
-    catch {
+    } catch {
         Write-CheckLog "FAILED: $($_.Exception.Message)"
     }
 }
@@ -80,7 +79,7 @@ function Invoke-CheckProcess {
     $lines = @($output.TrimEnd() -split "`r?`n")
     if ($MaxLines -gt 0 -and $lines.Count -gt $MaxLines) {
         $lines = @($lines | Select-Object -First $MaxLines) +
-            "... ($($lines.Count - $MaxLines) more lines omitted)"
+        "... ($($lines.Count - $MaxLines) more lines omitted)"
     }
     foreach ($line in $lines) { Write-CheckLog $line }
     Write-CheckLog "exit code: $exitCode"
@@ -98,8 +97,7 @@ Invoke-CheckStep 'Environment' {
     try {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
         "OS caption: $($os.Caption) build $($os.BuildNumber)"
-    }
-    catch { "OS caption: unavailable ($($_.Exception.Message))" }
+    } catch { "OS caption: unavailable ($($_.Exception.Message))" }
     foreach ($moduleName in 'Pester', 'NetSecurity', 'DnsClient',
         'PSScriptAnalyzer', 'PSComplexity') {
         $module = Get-Module -ListAvailable $moduleName |
@@ -111,24 +109,23 @@ Invoke-CheckStep 'Environment' {
     try {
         & git -C $repositoryRoot log --oneline -1 2>&1
         & git -C $repositoryRoot status -sb 2>&1
-    }
-    catch { "git: unavailable ($($_.Exception.Message))" }
+    } catch { "git: unavailable ($($_.Exception.Message))" }
 }
 
 Invoke-CheckStep 'Enumeration privilege probe' {
     # Each enumeration on its own, so the admin and user runs together
     # show exactly which ones need elevation (spec section 15).
     $probe = [ordered]@{
-        'Get-NetFirewallRule PersistentStore' = {
+        'Get-NetFirewallRule PersistentStore'    = {
             @(Get-NetFirewallRule -PolicyStore PersistentStore -All `
                     -ErrorAction Stop).Count }
-        'Get-NetFirewallRule SystemDefaults'  = {
+        'Get-NetFirewallRule SystemDefaults'     = {
             @(Get-NetFirewallRule -PolicyStore SystemDefaults -All `
                     -ErrorAction Stop).Count }
-        'Get-NetFirewallRule ActiveStore'     = {
+        'Get-NetFirewallRule ActiveStore'        = {
             @(Get-NetFirewallRule -PolicyStore ActiveStore `
                     -ErrorAction Stop).Count }
-        'Get-NetFirewallPortFilter'           = {
+        'Get-NetFirewallPortFilter'              = {
             @(Get-NetFirewallPortFilter -All -PolicyStore PersistentStore `
                     -ErrorAction Stop).Count }
         'Get-NetFirewallProfile PersistentStore' = {
@@ -140,32 +137,30 @@ Invoke-CheckStep 'Enumeration privilege probe' {
         'Get-NetFirewallProfile ActiveStore'     = {
             @(Get-NetFirewallProfile -PolicyStore ActiveStore `
                     -ErrorAction Stop).Count }
-        'Get-DnsClientNrptRule'               = {
+        'Get-DnsClientNrptRule'                  = {
             @(Get-DnsClientNrptRule -ErrorAction Stop).Count }
-        'Get-NetFirewallDynamicKeywordAddress' = {
+        'Get-NetFirewallDynamicKeywordAddress'   = {
             @(Get-NetFirewallDynamicKeywordAddress -All `
                     -PolicyStore PersistentStore -ErrorAction Stop).Count }
-        'Get-AppxPackage -AllUsers'           = {
+        'Get-AppxPackage -AllUsers'              = {
             @(Get-AppxPackage -AllUsers -ErrorAction Stop).Count }
-        'Get-AppxPackage (current user)'      = {
+        'Get-AppxPackage (current user)'         = {
             @(Get-AppxPackage -ErrorAction Stop).Count }
     }
     foreach ($name in $probe.Keys) {
         try {
             "$name`: OK, $(& $probe[$name]) items"
-        }
-        catch {
+        } catch {
             "$name`: FAILED, $($_.Exception.Message)"
         }
     }
     try {
         $source = @(Get-NetFirewallRule -PolicyStore ActiveStore `
                 -ErrorAction Stop |
-            Group-Object { [string]$_.PolicyStoreSourceType } |
-            ForEach-Object { "$($_.Name)=$($_.Count)" })
+                Group-Object { [string]$_.PolicyStoreSourceType } |
+                ForEach-Object { "$($_.Name)=$($_.Count)" })
         "PolicyStoreSourceType values: $($source -join ', ')"
-    }
-    catch {
+    } catch {
         "PolicyStoreSourceType values: unavailable ($($_.Exception.Message))"
     }
 }
@@ -175,8 +170,7 @@ if ($isAdministrator) {
         Invoke-CheckProcess -Argument @('-File',
             (Join-Path $PSScriptRoot 'Run-ContractTests.ps1'))
     }
-}
-else {
+} else {
     Invoke-CheckStep 'Contract tests' {
         'Skipped: contract tests require an elevated console.'
     }

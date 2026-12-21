@@ -5,11 +5,14 @@
 
 .DESCRIPTION
     Runs, in order: PSScriptAnalyzer (zero findings), the formatter
-    check (product and test code in canonical Invoke-Formatter form,
+    check (every PowerShell file in canonical Invoke-Formatter form,
     see Format-Code.ps1), PSComplexity
     (cyclomatic and cognitive at most 15 over src/), markdownlint over
     README.md and the specification documents, the Pester suite with
-    its coverage target, every PSMutant shard under configs/ (all 13
+    its coverage target, a Measure-Performance.ps1 smoke run on a
+    small synthetic inventory (so the helper script cannot drift from
+    the internal shapes it passes), every PSMutant shard under
+    configs/ (all 13
     operators, break 100, one process per shard), and the budget gates
     from docs/spec.md section 13 (product code lines, mutants per
     shard; the test time budget is enforced inside its gate).
@@ -84,7 +87,7 @@ $budget = @{
     CoverageTarget         = $CoverageTarget
     MaxProductLines        = $MaxProductLines
     MaxMutantsPerShard     = $MaxMutantsPerShard
-    MaxTestSeconds = $MaxTestSeconds
+    MaxTestSeconds         = $MaxTestSeconds
     MaxVerificationSeconds = $MaxVerificationSeconds
 }
 $gateResults = [System.Collections.Generic.List[object]]::new()
@@ -113,19 +116,18 @@ function Invoke-Gate {
     $detail = ''
     try {
         $detail = [string](& $Body)
-    }
-    catch {
+    } catch {
         $result = 'Fail'
         $detail = $_.Exception.Message
         Write-Information "FAILED: $detail" -InformationAction Continue
     }
     $stopwatch.Stop()
     $gateResults.Add([pscustomobject]@{
-        Gate    = $Name
-        Result  = $result
-        Seconds = [math]::Round($stopwatch.Elapsed.TotalSeconds, 1)
-        Detail  = $detail
-    })
+            Gate    = $Name
+            Result  = $result
+            Seconds = [math]::Round($stopwatch.Elapsed.TotalSeconds, 1)
+            Detail  = $detail
+        })
     $stopwatch.Elapsed.TotalSeconds
 }
 
@@ -165,13 +167,13 @@ $null = Invoke-Gate -Name 'PSScriptAnalyzer' -Body {
     '0 findings'
 }
 
-# --- Formatter: product and test code in canonical form. ---
+# --- Formatter: every PowerShell file in canonical form. ---
 $null = Invoke-Gate -Name 'Formatter' -Body {
     $formatter = Join-Path $repositoryRoot 'Format-Code.ps1'
     Invoke-ChildPwsh -ArgumentList @(
         '-NoProfile', '-File', "`"$formatter`"", '-Check'
     )
-    'product and test code formatted (FormatterSettings.psd1)'
+    'all PowerShell files formatted (FormatterSettings.psd1)'
 }
 
 # --- PSComplexity: at most 15 over src/. ---
@@ -211,8 +213,7 @@ $null = Invoke-Gate -Name 'markdownlint' -Body {
             }
             throw "markdownlint exited with code $LASTEXITCODE."
         }
-    }
-    finally { Pop-Location }
+    } finally { Pop-Location }
     '0 issues (README.md, docs/spec.md, docs/report-and-declare-formats.md, docs/windows-firewall-rule-model.md)'
 }
 
@@ -226,9 +227,20 @@ $testSeconds = Invoke-Gate -Name 'Pester' -Body {
     "coverage target $($budget.CoverageTarget)%"
 }
 $gateResults[$gateResults.Count - 1].Detail +=
-    "; took $([math]::Round($testSeconds, 1))s/$($budget.MaxTestSeconds)s"
+"; took $([math]::Round($testSeconds, 1))s/$($budget.MaxTestSeconds)s"
 if ($testSeconds -gt $budget.MaxTestSeconds) {
     $gateResults[$gateResults.Count - 1].Result = 'Fail'
+}
+
+# --- Performance helper smoke run: shape drift, not the timing target.
+# The 600-rule measurement stays a manual run (spec section 13); four
+# rules exercise capture post-processing and report end to end. ---
+$null = Invoke-Gate -Name 'Performance smoke' -Body {
+    $measure = Join-Path $repositoryRoot 'Measure-Performance.ps1'
+    Invoke-ChildPwsh -ArgumentList @(
+        '-NoProfile', '-File', "`"$measure`"", '-RuleCount', '4'
+    )
+    'Measure-Performance.ps1 runs (4 synthetic rules)'
 }
 
 function Get-ChangedShardName {
@@ -295,7 +307,7 @@ function Get-ChangedShardName {
         foreach ($moduleName in $imports.Keys) {
             if ($affectedModule.Contains($moduleName)) { continue }
             if (@($imports[$moduleName] |
-                    Where-Object { $affectedModule.Contains($_) }).Count -gt 0) {
+                        Where-Object { $affectedModule.Contains($_) }).Count -gt 0) {
                 $null = $affectedModule.Add($moduleName)
                 $grew = $true
             }
@@ -316,7 +328,7 @@ function Get-ChangedShardName {
         $testFile = @($config.tests.PSObject.Properties |
                 ForEach-Object { $_.Value })
         if (@($mutatedModule |
-                Where-Object { $affectedModule.Contains($_) }).Count -gt 0 -or
+                    Where-Object { $affectedModule.Contains($_) }).Count -gt 0 -or
             @($testFile | Where-Object { $_ -in $changed }).Count -gt 0 -or
             "configs/$($configFile.Name)" -in $changed) {
             $null = $selected.Add($shardName)
@@ -333,34 +345,33 @@ $shardConfigs = @(
 )
 if ($SkipMutation) {
     $gateResults.Add([pscustomobject]@{
-        Gate = 'PSMutant (all shards)'; Result = 'Skipped'; Seconds = 0
-        Detail = '-SkipMutation'
-    })
-}
-else {
+            Gate = 'PSMutant (all shards)'; Result = 'Skipped'; Seconds = 0
+            Detail = '-SkipMutation'
+        })
+} else {
     $selectedShard = $null
     if ($ChangedMutationOnly) {
         $selectedShard = @(Get-ChangedShardName -BaseRef $MutationBaseRef `
                 -ShardConfig $shardConfigs)
         Write-Information ("Changed-only mutation: selected shard(s): " +
             $(if ($selectedShard.Count) { $selectedShard -join ', ' }
-              else { '(none)' })) -InformationAction Continue
+                else { '(none)' })) -InformationAction Continue
     }
     foreach ($shardConfig in $shardConfigs) {
         $shardName = $shardConfig.BaseName -replace '^psmutant-', ''
         if ($null -ne $selectedShard -and $shardName -notin $selectedShard) {
             $gateResults.Add([pscustomobject]@{
-                Gate = "PSMutant ($shardName)"; Result = 'Skipped'; Seconds = 0
-                Detail = "not selected by -ChangedMutationOnly (base $MutationBaseRef)"
-            })
+                    Gate = "PSMutant ($shardName)"; Result = 'Skipped'; Seconds = 0
+                    Detail = "not selected by -ChangedMutationOnly (base $MutationBaseRef)"
+                })
             continue
         }
         $configPath = $shardConfig.FullName
         $null = Invoke-Gate -Name "PSMutant ($shardName)" -Body {
             $escapedPath = $configPath -replace "'", "''"
             $command = "Import-Module PSMutant -ErrorAction Stop; " +
-                "`$result = Invoke-PSMutation -ConfigFile '$escapedPath'; " +
-                'exit $result.ExitCode'
+            "`$result = Invoke-PSMutation -ConfigFile '$escapedPath'; " +
+            'exit $result.ExitCode'
             $process = Start-Process -FilePath $pwshPath `
                 -ArgumentList @('-NoProfile', '-Command', "`"$command`"") `
                 -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru `
@@ -373,8 +384,8 @@ else {
                 # Record the total even when the shard fails, so the
                 # per-shard budget gate sees every shard that ran.
                 $shardTotals.Add([pscustomobject]@{
-                    Shard = $shardName; Total = [int]$report.total
-                })
+                        Shard = $shardName; Total = [int]$report.total
+                    })
             }
             if ($process.ExitCode -ne 0) {
                 throw "PSMutant shard $shardName exited with code $($process.ExitCode)."
@@ -388,7 +399,7 @@ else {
 $null = Invoke-Gate -Name 'Budget' -Body {
     $productLines = 0
     $productFiles = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'src') -Filter '*.psm1') +
-        @(Get-Item -LiteralPath (Join-Path $repositoryRoot 'PSNetRules.ps1'))
+    @(Get-Item -LiteralPath (Join-Path $repositoryRoot 'PSNetRules.ps1'))
     foreach ($moduleFile in $productFiles) {
         $productLines += @(Get-Content -LiteralPath $moduleFile.FullName).Count
     }
@@ -402,11 +413,9 @@ $null = Invoke-Gate -Name 'Budget' -Body {
             throw "Largest mutant shard is $largestShard, budget is $($budget.MaxMutantsPerShard)."
         }
         $detail += "; largest shard $largestShard/$($budget.MaxMutantsPerShard) mutants"
-    }
-    elseif ($ChangedMutationOnly) {
+    } elseif ($ChangedMutationOnly) {
         $detail += '; shard size checked for selected shards only'
-    }
-    else {
+    } else {
         $detail += '; shard size not checked (mutation skipped)'
     }
     $detail
@@ -416,11 +425,11 @@ $null = Invoke-Gate -Name 'Budget' -Body {
 $verificationStopwatch.Stop()
 $totalSeconds = $verificationStopwatch.Elapsed.TotalSeconds
 $gateResults.Add([pscustomobject]@{
-    Gate    = 'Total time'
-    Result  = if ($totalSeconds -le $budget.MaxVerificationSeconds) { 'Pass' } else { 'Fail' }
-    Seconds = [math]::Round($totalSeconds, 1)
-    Detail  = "total $([math]::Round($totalSeconds, 1))s/$($budget.MaxVerificationSeconds)s"
-})
+        Gate    = 'Total time'
+        Result  = if ($totalSeconds -le $budget.MaxVerificationSeconds) { 'Pass' } else { 'Fail' }
+        Seconds = [math]::Round($totalSeconds, 1)
+        Detail  = "total $([math]::Round($totalSeconds, 1))s/$($budget.MaxVerificationSeconds)s"
+    })
 
 Write-Information '' -InformationAction Continue
 Write-Information '=== Verification summary ===' -InformationAction Continue
@@ -432,14 +441,15 @@ foreach ($gateResult in $gateResults) {
 
 # Time breakdown, slowest first, so a budget overrun shows where the
 # time went instead of only the total.
-$timedGates = @($gateResults | Where-Object Gate -ne 'Total time' |
-    Sort-Object Seconds -Descending)
+$timedGates = @($gateResults | Where-Object Gate -NE 'Total time' |
+        Sort-Object Seconds -Descending)
 $gateSeconds = ($timedGates | Measure-Object Seconds -Sum).Sum
 Write-Information '' -InformationAction Continue
 Write-Information '=== Time breakdown (slowest first) ===' -InformationAction Continue
 foreach ($gateResult in $timedGates) {
     $share = if ($totalSeconds -gt 0) {
-        [math]::Round(100 * $gateResult.Seconds / $totalSeconds, 1) } else { 0 }
+        [math]::Round(100 * $gateResult.Seconds / $totalSeconds, 1)
+    } else { 0 }
     Write-Information (('  {0}: {1}s ({2}% of total)' -f $gateResult.Gate,
             $gateResult.Seconds, $share)) -InformationAction Continue
 }
@@ -461,7 +471,7 @@ if ($totalSeconds -gt $budget.MaxVerificationSeconds) {
     }
 }
 
-$failedGates = @($gateResults | Where-Object Result -eq 'Fail')
+$failedGates = @($gateResults | Where-Object Result -EQ 'Fail')
 if ($failedGates.Count -gt 0) {
     Write-Information "Verification FAILED: $($failedGates.Gate -join ', ')" -InformationAction Continue
     exit 1

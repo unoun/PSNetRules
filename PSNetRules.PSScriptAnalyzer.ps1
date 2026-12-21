@@ -7,8 +7,7 @@ $results = @(
 )
 if ($results.Count -eq 0) {
     Write-Information 'PSScriptAnalyzer: No issues found.' -InformationAction Continue
-}
-else {
+} else {
     $results
     throw "PSScriptAnalyzer reported $($results.Count) finding(s)."
 }

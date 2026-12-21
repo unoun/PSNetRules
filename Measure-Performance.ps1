@@ -34,23 +34,23 @@ function Get-SyntheticRule {
         enabled = $true; direction = if ($Index % 2) { 'Outbound' } else { 'Inbound' }
         action = 'Allow'; profile = @('Any'); owner = 'S-1-5-18'
         packageFamilyName = "Contoso.App$Index`_abc"
-        program = if ($Index % 4 -eq 2) { "C:\App$Index\app.exe" } else { 'Any' }
+        program           = if ($Index % 4 -eq 2) { "C:\App$Index\app.exe" } else { 'Any' }
         package = ''; protocol = 'TCP'; localPort = @('443')
         remotePort = @('Any'); remoteAddress = @('Any')
         interfaceAlias = @('Any'); service = 'Any'
-        fields = [ordered]@{ Name = $name; Enabled = 'True'; Protocol = 'TCP' }
+        fields            = [ordered]@{ Name = $name; Enabled = 'True'; Protocol = 'TCP' }
     }
 }
 $rules = @(0..($RuleCount - 1) | ForEach-Object { Get-SyntheticRule -Index $_ })
 $inventory = @{
     capturedAt = [DateTimeOffset]::Now.ToString('o'); osBuild = '26100'
-    rules = $rules
+    rules          = $rules
     systemDefaults = @($rules | Where-Object { $_.name -like 'Inbox-*' })
     profiles = @(); activeProfiles = @(); nrpt = @(); dynamicKeywords = @()
     externalRules = @(); interfaces = @(); services = @(); hnsNetworks = @()
-    packages = @()
+    packages       = @()
 }
-$policy = @(Get-NRDefaultPolicy)
+$policy = Get-NRDefaultPolicy
 $captureTime = Measure-Command {
     $script:snapshot = Get-NRSnapshot -Inventory $inventory -Policy $policy -FullCheck $true
 }

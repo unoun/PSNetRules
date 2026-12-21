@@ -38,9 +38,9 @@ BeforeAll {
     # Enumerated once: every test below reads the same real inventory.
     $script:Inventory = Get-NRInventory
     $script:FilterCmdlet = 'Get-NetFirewallAddressFilter',
-        'Get-NetFirewallPortFilter', 'Get-NetFirewallApplicationFilter',
-        'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter',
-        'Get-NetFirewallInterfaceTypeFilter', 'Get-NetFirewallSecurityFilter'
+    'Get-NetFirewallPortFilter', 'Get-NetFirewallApplicationFilter',
+    'Get-NetFirewallServiceFilter', 'Get-NetFirewallInterfaceFilter',
+    'Get-NetFirewallInterfaceTypeFilter', 'Get-NetFirewallSecurityFilter'
 }
 
 Describe 'default command table cmdlet contract' {
@@ -65,7 +65,7 @@ Describe 'default command table cmdlet contract' {
                         [System.Management.Automation.Language.CommandParameterAst]) {
                         $command.Parameters.ContainsKey($element.ParameterName) |
                             Should-BeTrue -Because `
-                            "$name must expose -$($element.ParameterName) (command table entry '$key')"
+                                "$name must expose -$($element.ParameterName) (command table entry '$key')"
                     }
                 }
                 $checked++
@@ -153,9 +153,9 @@ Describe 'real inventory shape contract' {
                 -InSystemDefaults $true
         }
         $storeMetadata = 'Name', 'InstanceID', 'PolicyStore',
-            'PolicyStoreSource', 'PolicyStoreSourceType', 'PrimaryStatus',
-            'Status', 'EnforcementStatus', 'PSComputerName', 'CimClass',
-            'CimInstanceProperties', 'CimSystemProperties'
+        'PolicyStoreSource', 'PolicyStoreSourceType', 'PrimaryStatus',
+        'Status', 'EnforcementStatus', 'PSComputerName', 'CimClass',
+        'CimInstanceProperties', 'CimSystemProperties'
         $checked = 0
         foreach ($raw in @($script:Inventory.rules)) {
             if (-not $baseline.ContainsKey($raw.name)) { continue }
@@ -174,7 +174,7 @@ Describe 'real inventory shape contract' {
         foreach ($store in 'PersistentStore', 'SystemDefaults') {
             $value = @(Get-NetFirewallRule -PolicyStore $store -All `
                     -ErrorAction Stop |
-                ForEach-Object { [string]$_.Enabled } | Sort-Object -Unique)
+                    ForEach-Object { [string]$_.Enabled } | Sort-Object -Unique)
             foreach ($item in $value) {
                 $item -in 'True', 'False' | Should-BeTrue `
                     -Because "Enabled stringified as '$item'"
@@ -189,8 +189,8 @@ Describe 'recorded real-machine facts' {
     It 'records PolicyStoreSourceType values in ActiveStore' {
         $source = @(Get-NetFirewallRule -PolicyStore ActiveStore `
                 -ErrorAction Stop |
-            Group-Object { [string]$_.PolicyStoreSourceType } |
-            ForEach-Object { "$($_.Name)=$($_.Count)" })
+                Group-Object { [string]$_.PolicyStoreSourceType } |
+                ForEach-Object { "$($_.Name)=$($_.Count)" })
         Write-Information "PolicyStoreSourceType: $($source -join ', ')" `
             -InformationAction Continue
         $source.Count | Should-BeGreaterThan 0
@@ -204,8 +204,7 @@ Describe 'recorded real-machine facts' {
             }
             Write-Information "Profile SystemDefaults readable: $($summary -join '; ')" `
                 -InformationAction Continue
-        }
-        catch {
+        } catch {
             Write-Information "Profile SystemDefaults not readable: $($_.Exception.Message)" `
                 -InformationAction Continue
         }

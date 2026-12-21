@@ -61,7 +61,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 garbage -Commands
 ```
 
-`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group・理由などのコメント行を付けて出す。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。クラス定義の `garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
+`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group・理由などのコメント行を付けて出す。重複候補の理由には、削除候補と重複相手の名前・DisplayName・Group と、AppContainer Mappings の DisplayName（あれば）を対比できる形で出す。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。クラス定義の `garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
 
 `backup` は対象指定がなければ0件をバックアップする。対象は `-Name <ルール名>`、`-TemplateKey <キー>`、`-Garbage`（削除コマンドを持つゴミ候補一括）、`-Match <述語>` で指定し、複数指定は和集合になる。
 
@@ -145,11 +145,11 @@ pwsh -NoProfile -File ./Invoke-Verification.ps1 -ChangedMutationOnly
 # ミューテーションを省いた速い確認
 pwsh -NoProfile -File ./Invoke-Verification.ps1 -SkipMutation
 
-# 製品コードとテストコードの整形（設定は FormatterSettings.psd1）
+# 全PowerShellファイルの整形（設定は FormatterSettings.psd1）
 pwsh -NoProfile -File ./Format-Code.ps1
 ```
 
-全検証は PSScriptAnalyzer（0件）、フォーマットチェック（製品コードとテストコードが `Invoke-Formatter` の正規形であること）、PSComplexity（上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
+全検証は PSScriptAnalyzer（0件）、フォーマットチェック（全PowerShellファイルが `Invoke-Formatter` の正規形であること）、PSComplexity（上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、`Measure-Performance.ps1` のスモーク実行（合成4件）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,700行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
 
 実機確認は別に用意されている。`contract-tests/Invoke-RealMachineCheck.ps1` を管理者と通常ユーザーで1回ずつ実行すると、契約テスト、単体テスト、全コマンドの実行を一時設定ディレクトリに対して行い、結果をテキストファイルへ出す。実設定ディレクトリには触れず、OS の状態も変えない。
 
