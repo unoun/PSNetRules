@@ -1,20 +1,14 @@
-# Read-only queries over the latest capture (spec sections 3.1, 14):
-# explain, validate, policy dry-run, and search.
+# Read-only queries over the latest capture (spec sections 3.1, 14).
 Set-StrictMode -Version Latest
 foreach ($moduleName in 'Predicate', 'Policy', 'Declaration') {
     Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
 }
-$script:NRSearchRegexFields = @{
-    name = 'nameRegex'; group = 'groupRegex'; owner = 'ownerRegex'
-    program = 'programRegex'; displayName = 'displayNameRegex'
-    packageFamily = 'packageFamilyRegex'
-}
+$script:NRSearchRegexFields = @{ name = 'nameRegex'; group = 'groupRegex'
+    owner = 'ownerRegex'; program = 'programRegex'; displayName = 'displayNameRegex'
+    packageFamily = 'packageFamilyRegex' }
 $script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage', 'hasPackageFamily', 'enabled')
 function ConvertFrom-NRSearchText {
-    # Form: field=value (equality), field~regex, comma-separated, ANDed.
-    # Boolean fields accept true/false. Regex values may contain commas
-    # only inside a character class or group is NOT supported; keep each
-    # condition comma-free.
+    # Form: field=value / field~regex, comma-separated AND; values comma-free.
     [CmdletBinding()] [OutputType([hashtable])]
     param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Text)
     $match = @{}
@@ -46,10 +40,8 @@ function ConvertFrom-NRSearchText {
     $match
 }
 function Search-NRRule {
-    [CmdletBinding()] param(
-        [Parameter(Mandatory)] [hashtable] $Snapshot,
-        [Parameter(Mandatory)] [AllowEmptyString()] [string] $Match
-    )
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Snapshot,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string] $Match)
     $predicate = ConvertFrom-NRSearchText -Text $Match
     foreach ($rule in @($Snapshot['rules'])) {
         if (Test-NRPredicate -Rule $rule -Match $predicate) { $rule }
@@ -74,7 +66,8 @@ function Get-NRExplain {
                 Where-Object { $_.Key -match [regex]::Escape($Name.ToLowerInvariant()) })
         }
         [pscustomobject]@{
-            Name = $Name; Found = $false; Rule = $null; Disposition = $null
+            Name = $Name; Found = $false; CapturedAt = $Snapshot['capturedAt']
+            Rule = $null; Disposition = $null
             Anomalies = @(); DeclaredDeviation = $declared
             FirstSeen = $null; LastSeen = $null; RecordTemplates = $seen
         }
@@ -88,17 +81,10 @@ function Get-NRExplain {
         $firstSeen = $entry.FirstSeen
         $lastSeen = $entry.LastSeen
     }
-    [pscustomobject]@{
-        Name              = $Name
-        Found             = $true
-        Rule              = $rule
-        Disposition       = $disposition
-        Anomalies         = @($disposition.Anomalies)
-        DeclaredDeviation = $declared
-        FirstSeen         = $firstSeen
-        LastSeen          = $lastSeen
-        RecordTemplates   = @()
-    }
+    [pscustomobject]@{ Name = $Name; Found = $true; CapturedAt = $Snapshot['capturedAt']
+        Rule = $rule; Disposition = $disposition; Anomalies = @($disposition.Anomalies)
+        DeclaredDeviation = $declared; FirstSeen = $firstSeen; LastSeen = $lastSeen
+        RecordTemplates = @() }
 }
 function Test-NRConfiguration {
     [CmdletBinding()] param(

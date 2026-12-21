@@ -343,7 +343,7 @@ ActiveStore のルールには由来を示す `PolicyStoreSourceType` が付く�
 
 PSNetRules は OS へ副作用のあることをせず、capture で取得した snapshot と宣言ファイル（`declarations.json`）を照合して report を出す。OS 上の変更は、提示されたコマンド文字列をユーザーが手動で実行する。
 
-- ルールのクラス（inbox、capability、guid-package、guid-program、hns、residual）と異常判定は分類ポリシーのクラス定義（`classDefinitions`）で決め、処分（`ignore` / `deviation` / `manage` / `report`）はクラス定義のデフォルト処分を処分上書き（`dispositionOverrides`）が上書きする形で決める。デフォルトの定義は同梱の `src/default-policies.json` が正本である。
+- ルールのクラス（inbox、capability、guid-package、guid-program、hns、residual）と異常判定は分類ポリシーのクラス定義（`classDefinitions`）で決め、処分（`ignore` / `deviation` / `report`）はクラス定義のデフォルト処分を処分上書き（`dispositionOverrides`）が上書きする形で決める。デフォルトの定義は同梱の `src/default-policies.json` が正本である。
 - inbox 系は SystemDefaults との逸脱だけを宣言する差分管理とする。
 - プロファイル、NRPT、Dynamic Keyword は全項目の宣言集合管理とし、宣言照合は PersistentStore に対して行う。ActiveStore との差は report の要約表示に出す。
 - GPO / MDM / Dynamic 由来ルールは見えているが管理せず、削除候補にもしない。

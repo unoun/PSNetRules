@@ -198,6 +198,21 @@ Describe 'Get-NRSnapshot and Invoke-NRCapture' {
         $bare.activeProfiles.Count | Should-Be 0
         $bare.appContainerMappings.Count | Should-Be 0
     }
+    It 'records a missing baseline rule as a deviation, without crashing' {
+        # Baseline is defined (inherited from the inbox class definition)
+        # but SystemDefaults has no same-name rule: report, not throw.
+        $policy = Merge-NRPolicy -DefaultPolicy (Get-NRDefaultPolicy) -UserPolicy @{
+            classDefinitions = @(); dispositionOverrides = @(
+                @{ id = 'bad'; match = @{ nameRegex = 'No-Baseline' }
+                    disposition = 'deviation'; baseline = $null }) }
+        $inventory = New-Inventory -Rules @(
+            New-RawRule @{ name = 'No-Baseline-Rule' }) -Defaults @()
+        $snapshot = Get-NRSnapshot -Inventory $inventory -Policy $policy -FullCheck $true
+        $snapshot.rules[0].disposition | Should-Be 'deviation'
+        $snapshot.rules[0].deviation.BaselineEnabled | Should-BeNull
+        $snapshot.rules[0].deviation.EnabledDiffers | Should-BeFalse
+        $snapshot.rules[0].deviation.ChangedFields.Count | Should-Be 0
+    }
     It 'writes snapshot and appends a record, escalating to full check' {
         $dir = Join-Path $TestDrive 'config'
         New-Item -ItemType Directory -Path $dir | Out-Null

@@ -66,7 +66,7 @@ Describe 'Read-NRPolicyFile' {
         @{
             disabledDefaultIds   = @('hns')
             classDefinitions     = @(
-                @{ id = 'mine'; class = 'mine-class'; disposition = 'manage'
+                @{ id = 'mine'; class = 'mine-class'; disposition = 'ignore'
                     match = @{ direction = 'Inbound'; not = @{ action = 'Block' } }
                     anomalies = @(@{ name = 'odd'; match = @{ enabled = $false } }) }
             )
@@ -111,28 +111,85 @@ Describe 'Test-NRPolicySet' {
         )
         Test-NRPolicySet -Policy $policy | Should-BeCollection @("duplicate policy id 'a'")
     }
+    It 'reports missing required keys as validation errors, not exceptions' {
+        $path = Join-Path $TestDrive 'missing-keys.json'
+        '{"classDefinitions":[{"id":"a","anomalies":[{}]}],"dispositionOverrides":[{}]}' |
+            Set-Content -LiteralPath $path
+        $parsed = Read-NRPolicyFile -Path $path
+        $policy = @{ classDefinitions = @($parsed.classDefinitions)
+            dispositionOverrides = @($parsed.dispositionOverrides) }
+        $errors = @(Test-NRPolicySet -Policy $policy)
+        $errors | Should-ContainCollection "class definition 'a': missing required key 'class'"
+        $errors | Should-ContainCollection "class definition 'a': missing required key 'match'"
+        $errors | Should-ContainCollection "class definition 'a': missing required key 'disposition'"
+        $errors | Should-ContainCollection "class definition 'a' anomaly: missing required key 'name'"
+        $errors | Should-ContainCollection "class definition 'a' anomaly: missing required key 'match'"
+        $errors | Should-ContainCollection "disposition override '': missing required key 'id'"
+        $errors | Should-ContainCollection "disposition override '': missing required key 'match'"
+        $errors | Should-ContainCollection "disposition override '': missing required key 'disposition'"
+    }
+    It 'reports null items, matches, and anomalies as validation errors' {
+        $path = Join-Path $TestDrive 'nulls.json'
+        ('{"classDefinitions":[null,{"id":"a","class":"c","disposition":"report",' +
+            '"match":null,"anomalies":[null]}],"dispositionOverrides":[]}') |
+            Set-Content -LiteralPath $path
+        $parsed = Read-NRPolicyFile -Path $path
+        $policy = @{ classDefinitions = @($parsed.classDefinitions)
+            dispositionOverrides = @($parsed.dispositionOverrides) }
+        $errors = @(Test-NRPolicySet -Policy $policy)
+        $errors | Should-ContainCollection "class definition '': missing required key 'id'"
+        $errors | Should-ContainCollection "class definition 'a' anomaly: missing required key 'name'"
+        $errors | Should-ContainCollection "class definition 'a' anomaly: missing required key 'match'"
+    }
     It 'reports unknown dispositions and baselines' {
         $policy = New-Set -Classes @(
             @{ id = 'a'; class = 'a-class'; match = @{}; disposition = 'shrug'; baseline = $null }
-            @{ id = 'b'; class = 'b-class'; match = @{}; disposition = 'deviation'; baseline = 'moon' }
+            @{ id = 'b'; class = 'b-class'; match = @{ inSystemDefaults = $true }
+                disposition = 'deviation'; baseline = 'moon' }
         )
         Test-NRPolicySet -Policy $policy | Should-BeCollection @(
             "class definition 'a': unknown disposition 'shrug'"
             "class definition 'b': unsupported baseline 'moon'"
         )
     }
-    It 'requires a baseline only for class-definition deviation' {
+    It 'requires a baseline for deviation in both lists' {
+        # Override b has no baseline and no class definition to inherit
+        # one from; override f carries its own baseline.
         $policy = New-Set -Classes @(
-            @{ id = 'a'; class = 'a-class'; match = @{}; disposition = 'deviation'; baseline = $null }
+            @{ id = 'a'; class = 'a-class'; match = @{ inSystemDefaults = $true }
+                disposition = 'deviation'; baseline = $null }
         ) -Overrides @(
-            @{ id = 'b'; match = @{}; disposition = 'deviation'; baseline = $null }
+            @{ id = 'b'; match = @{ inSystemDefaults = $true }
+                disposition = 'deviation'; baseline = $null }
             @{ id = 'c'; match = @{}; disposition = 'report'; baseline = 'moon' }
             @{ id = 'd'; match = @{}; disposition = 'report'; baseline = $null; anomalies = @() }
+            @{ id = 'f'; match = @{ inSystemDefaults = $true }
+                disposition = 'deviation'; baseline = 'systemDefaults' }
         )
         Test-NRPolicySet -Policy $policy | Should-BeCollection @(
             "class definition 'a': unsupported baseline ''"
+            "disposition override 'b': unsupported baseline ''"
             "disposition override 'c': unsupported baseline 'moon'"
         )
+        $inherited = New-Set -Classes @(
+            @{ id = 'a'; class = 'a-class'; match = @{ inSystemDefaults = $true }
+                disposition = 'deviation'; baseline = 'systemDefaults' }
+        ) -Overrides @(
+            @{ id = 'b'; match = @{ inSystemDefaults = $true }
+                disposition = 'deviation'; baseline = $null }
+        )
+        @(Test-NRPolicySet -Policy $inherited).Count | Should-Be 0
+    }
+    It 'accepts deviation without inSystemDefaults when baseline is defined' {
+        # No baseline rule is reported as a deviation at capture/report
+        # time, not a validation error; only a missing baseline is.
+        $policy = New-Set -Classes @(
+            @{ id = 'a'; class = 'a-class'; match = @{}
+                disposition = 'deviation'; baseline = 'systemDefaults' }
+        ) -Overrides @(
+            @{ id = 'c'; match = @{}; disposition = 'deviation'; baseline = $null }
+        )
+        @(Test-NRPolicySet -Policy $policy).Count | Should-Be 0
     }
     It 'reports predicate errors with the policy id' {
         $policy = New-Set -Overrides @(@{ id = 'a'; match = @{ nope = 1 }
@@ -318,11 +375,11 @@ Describe 'Get-NRDisposition' {
     }
     It 'lets a class definition redefine the class' {
         $policy = New-Set -Classes @(@{ id = 'mine'; class = 'mine-class'
-                disposition = 'manage'; match = @{}; baseline = $null
+                disposition = 'ignore'; match = @{}; baseline = $null
                 anomalies = @() })
         $result = Get-NRDisposition -Policy $policy -Rule @{ name = 'X' }
         $result.Class | Should-Be 'mine-class'
-        $result.Disposition | Should-Be 'manage'
+        $result.Disposition | Should-Be 'ignore'
     }
     It 'reports rules no policy matches' {
         $result = Get-NRDisposition -Explain -Policy $script:defaults -Rule @{
@@ -338,16 +395,22 @@ Describe 'Get-NRDisposition' {
 }
 
 Describe 'Get-NRUnreachablePolicy implication' {
-    It 'flags policies shadowed by a universal or literal regex' {
+    It 'flags exact regex equality but not regex containment' {
         $policy = New-Set -Overrides @(
             @{ id = 'all'; match = @{ nameRegex = '.*' }; disposition = 'ignore' }
             @{ id = 'later'; match = @{ nameRegex = '^Foo' }; disposition = 'report' }
         )
-        @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('later')
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
         $policy = New-Set -Overrides @(
             @{ id = 'prefix'; match = @{ nameRegex = '^Contoso' }; disposition = 'ignore' }
             @{ id = 'later'; match = @{ nameRegex = '^Contoso\.App' }; disposition = 'report' }
             @{ id = 'other'; match = @{ nameRegex = '^Other' }; disposition = 'report' }
+        )
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
+        $policy = New-Set -Overrides @(
+            @{ id = 'same'; match = @{ nameRegex = '^Foo' }; disposition = 'ignore' }
+            @{ id = 'later'; match = @{ nameRegex = '^Foo'; direction = 'Inbound' }
+                disposition = 'report' }
         )
         @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('later')
     }
@@ -379,7 +442,7 @@ Describe 'Get-NRUnreachablePolicy implication' {
             @{ id = 'a'; match = @{ nameRegex = 'Contoso$' }; disposition = 'ignore' }
             @{ id = 'b'; match = @{ nameRegex = 'Contoso' }; disposition = 'report' }
         )
-        @(Get-NRUnreachablePolicy -Policy $policy) | Should-BeCollection @('b')
+        @(Get-NRUnreachablePolicy -Policy $policy).Count | Should-Be 0
         $policy = New-Set -Overrides @(
             @{ id = 'a'; match = @{ direction = 'True' }; disposition = 'ignore' }
             @{ id = 'b'; match = @{ direction = 'False' }; disposition = 'ignore' }
@@ -460,24 +523,74 @@ Describe 'Test-NRPolicySet class and anomalies' {
 }
 
 Describe 'spec and default policy consistency' {
+    BeforeAll {
+        function ConvertTo-CanonicalJson {
+            param([object] $Value)
+            if ($Value -is [System.Collections.IDictionary]) {
+                $sorted = [ordered]@{}
+                foreach ($key in @($Value.Keys | Sort-Object)) {
+                    $sorted[$key] = ConvertTo-CanonicalJson $Value[$key] }
+                return $sorted }
+            if ($Value -is [array]) {
+                return @($Value | ForEach-Object { ConvertTo-CanonicalJson $_ }) }
+            $Value
+        }
+        function Get-SpecTableRow {
+            param([string] $Section)
+            foreach ($line in ($Section -split "`n")) {
+                if ($line -notmatch '^\|' -or $line -match '^\| ---') { continue }
+                $cells = @(($line -replace '\\\|', "`u{1}") -split '\|' |
+                    Select-Object -Skip 1 | Select-Object -SkipLast 1 |
+                    ForEach-Object { ($_ -replace "`u{1}", '|').Trim() })
+                , $cells
+            }
+        }
+        function ConvertFrom-SpecMatchCell {
+            param([string] $Cell)
+            $json = $Cell.Trim('`')
+            (ConvertTo-CanonicalJson ($json | ConvertFrom-Json -AsHashtable)) |
+                ConvertTo-Json -Compress -Depth 8
+        }
+        $script:spec = Get-Content -LiteralPath "$PSScriptRoot/../docs/spec.md" -Raw
+    }
     It 'keeps the spec class table in sync with the defaults' {
-        $spec = Get-Content -LiteralPath "$PSScriptRoot/../docs/spec.md" -Raw
-        $section = ($spec -split '## 3\.')[0]
-        $classes = @([regex]::Matches($section, '(?m)^\| ([a-z][a-z-]*) \|') |
-            ForEach-Object { $_.Groups[1].Value })
-        $classes | Should-BeCollection @(
-            @($script:defaults.classDefinitions | ForEach-Object { $_.class }) + 'residual')
+        $section = ($script:spec -split '## 3\.')[0]
+        $rows = @(Get-SpecTableRow $section | Select-Object -Skip 1)
+        $rows.Count | Should-Be ($script:defaults.classDefinitions.Count + 1)
+        for ($i = 0; $i -lt $script:defaults.classDefinitions.Count; $i++) {
+            $item = $script:defaults.classDefinitions[$i]
+            $rows[$i][0] | Should-Be $item.id
+            $rows[$i][1] | Should-Be $item.class
+            ConvertFrom-SpecMatchCell $rows[$i][3] | Should-Be (
+                (ConvertTo-CanonicalJson $item.match) |
+                    ConvertTo-Json -Compress -Depth 8)
+            $rows[$i][4] | Should-Be $item.disposition
+            $baseline = if ($rows[$i][5] -eq '（なし）') { $null } else { $rows[$i][5] }
+            $baseline | Should-Be $item.baseline
+        }
+        $residual = $rows[-1]
+        $residual[0] | Should-Be '（なし）'
+        $residual[1] | Should-Be 'residual'
+        $residual[3] | Should-Be '（なし）'
+        $residual[4] | Should-Be 'report'
+        $residual[5] | Should-Be '（なし）'
+        $script:defaults.dispositionOverrides.Count | Should-Be 0
     }
     It 'keeps the spec anomaly table in sync with the defaults' {
-        $spec = Get-Content -LiteralPath "$PSScriptRoot/../docs/spec.md" -Raw
-        $section = (($spec -split '### 3\.2')[1] -split '## 4\.')[0]
-        $rows = @([regex]::Matches($section,
-                '(?m)^\| ([a-z-]+) \| `([a-z-]+)` \|') |
-            ForEach-Object { "$($_.Groups[1].Value)/$($_.Groups[2].Value)" })
+        $section = (($script:spec -split '### 3\.2')[1] -split '## 4\.')[0]
+        $rows = @(Get-SpecTableRow $section | Select-Object -Skip 1)
         $expected = @($script:defaults.classDefinitions | ForEach-Object {
                 $class = $_.class
-                $_.anomalies | ForEach-Object { "$class/$($_.name)" }
+                $_.anomalies | ForEach-Object {
+                    [pscustomobject]@{ Class = $class; Name = $_.name; Match = $_.match } }
             })
-        $rows | Should-BeCollection $expected
+        $rows.Count | Should-Be $expected.Count
+        for ($i = 0; $i -lt $expected.Count; $i++) {
+            $rows[$i][0] | Should-Be $expected[$i].Class
+            $rows[$i][1].Trim('`') | Should-Be $expected[$i].Name
+            ConvertFrom-SpecMatchCell $rows[$i][3] | Should-Be (
+                (ConvertTo-CanonicalJson $expected[$i].Match) |
+                    ConvertTo-Json -Compress -Depth 8)
+        }
     }
 }

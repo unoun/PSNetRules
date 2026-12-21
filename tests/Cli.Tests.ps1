@@ -42,6 +42,14 @@ BeforeAll {
     $script:fake = New-FakeCommand
 }
 
+Describe 'module loader' {
+    It 'loads every module through src/PSNetRules.psm1' {
+        Import-Module "$PSScriptRoot/../src/PSNetRules.psm1" -Force
+        Get-Command Invoke-NRCommand | Should-NotBeNull
+        Get-Command Get-NRReport | Should-NotBeNull
+    }
+}
+
 Describe 'Invoke-NRCommand' {
     BeforeEach {
         $script:configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -115,6 +123,16 @@ Describe 'Invoke-NRCommand' {
         $result.Output | Should-MatchString 'ERROR:'
         (Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir -Json).Output |
             Should-MatchString '"Valid": false'
+    }
+    It 'validate -Json includes settings errors and Valid false' {
+        $null = Invoke-NRCommand -Command 'init' -ConfigDir $script:configDir
+        '{"bogusSetting": 1}' | Set-Content `
+            -LiteralPath (Join-Path $script:configDir 'settings.json')
+        $result = Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir -Json
+        $result.ExitCode | Should-Be 1
+        $parsed = $result.Output | ConvertFrom-Json
+        $parsed.Valid | Should-BeFalse
+        @($parsed.Errors) | Should-ContainCollection "settings: unknown setting 'bogusSetting'"
     }
     It 'validate prints unreachable policy warnings' {
         $null = Invoke-NRCommand -Command 'init' -ConfigDir $script:configDir
@@ -304,6 +322,16 @@ Describe 'Invoke-NRCommand help' {
         $unknown.ExitCode | Should-Be 2
         $unknown.Output | Should-MatchString "Unknown command 'nosuch'"
         $unknown.Output | Should-MatchString '  declare '
+    }
+    It 'rejects options unrelated to the command' {
+        { Invoke-NRCommand -Command 'report' -ConfigDir $TestDrive -Full } |
+            Should-Throw "*Option -Full is not valid for command 'report'*"
+        { Invoke-NRCommand -Command 'validate' -ConfigDir $TestDrive -WhatIf } |
+            Should-Throw "*Option -WhatIf is not valid for command 'validate'*"
+        { Invoke-NRCommand -Command 'report' -ConfigDir $TestDrive -InventoryCommand @{ x = 1 } } |
+            Should-Throw "*Option -InventoryCommand is not valid for command 'report'*"
+        { Invoke-NRCommand -Command 'init' -ConfigDir $TestDrive -Json } |
+            Should-Throw "*Option -Json is not valid for command 'init'*"
     }
 }
 Describe 'Invoke-NRCommand locking' {

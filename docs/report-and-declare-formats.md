@@ -90,6 +90,7 @@ capability 系の増減、SystemDefaults ベースラインの変化、
 | Kind | 意味 |
 | --- | --- |
 | `undeclared-deviation` | inbox 系ルールの Enabled が基準値と違い、逸脱宣言がない |
+| `deviation-baseline-missing` | `deviation` 処分だが基準線ルール（SystemDefaults の同名ルール）がなく、比較できない |
 | `declared-deviation-not-realized` | 逸脱宣言があるが Enabled が宣言と違う |
 | `undeclared-field-deviation` | inbox 系ルールの Enabled 以外の項目が基準値と違う |
 | `orphan-declaration` | 逸脱宣言の対象ルールが存在しない |

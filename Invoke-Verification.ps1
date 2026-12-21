@@ -214,10 +214,10 @@ $testSeconds = Invoke-Gate -Name 'Pester' -Body {
     )
     "coverage target $($budget.CoverageTarget)%"
 }
+$gateResults[$gateResults.Count - 1].Detail +=
+    "; took $([math]::Round($testSeconds, 1))s/$($budget.MaxTestSeconds)s"
 if ($testSeconds -gt $budget.MaxTestSeconds) {
     $gateResults[$gateResults.Count - 1].Result = 'Fail'
-    $gateResults[$gateResults.Count - 1].Detail =
-        "took $([math]::Round($testSeconds, 1))s, budget is $($budget.MaxTestSeconds)s"
 }
 
 function Get-ChangedShardName {
@@ -417,6 +417,37 @@ foreach ($gateResult in $gateResults) {
     Write-Information (('  {0}: {1} ({2}s) {3}' -f $gateResult.Gate,
             $gateResult.Result, $gateResult.Seconds, $gateResult.Detail)) `
         -InformationAction Continue
+}
+
+# Time breakdown, slowest first, so a budget overrun shows where the
+# time went instead of only the total.
+$timedGates = @($gateResults | Where-Object Gate -ne 'Total time' |
+    Sort-Object Seconds -Descending)
+$gateSeconds = ($timedGates | Measure-Object Seconds -Sum).Sum
+Write-Information '' -InformationAction Continue
+Write-Information '=== Time breakdown (slowest first) ===' -InformationAction Continue
+foreach ($gateResult in $timedGates) {
+    $share = if ($totalSeconds -gt 0) {
+        [math]::Round(100 * $gateResult.Seconds / $totalSeconds, 1) } else { 0 }
+    Write-Information (('  {0}: {1}s ({2}% of total)' -f $gateResult.Gate,
+            $gateResult.Seconds, $share)) -InformationAction Continue
+}
+$overhead = [math]::Round($totalSeconds - $gateSeconds, 1)
+Write-Information ("  (gates sum $([math]::Round($gateSeconds, 1))s; " +
+    "outside gates ${overhead}s; total $([math]::Round($totalSeconds, 1))s" +
+    "/$($budget.MaxVerificationSeconds)s)") -InformationAction Continue
+if ($totalSeconds -gt $budget.MaxVerificationSeconds) {
+    $overBy = [math]::Round($totalSeconds - $budget.MaxVerificationSeconds, 1)
+    Write-Information "  OVER BUDGET by ${overBy}s. Largest contributors:" `
+        -InformationAction Continue
+    $cumulative = 0
+    foreach ($gateResult in $timedGates) {
+        $cumulative += $gateResult.Seconds
+        Write-Information (('    {0}: {1}s (cumulative {2}s)' -f $gateResult.Gate,
+                $gateResult.Seconds, [math]::Round($cumulative, 1))) `
+            -InformationAction Continue
+        if ($cumulative -ge $overBy) { break }
+    }
 }
 
 $failedGates = @($gateResults | Where-Object Result -eq 'Fail')

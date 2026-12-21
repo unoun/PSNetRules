@@ -51,7 +51,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 search -Match 'direction=Inbound,enabled=true'
 ```
 
-`explain` はそのルールの分類、クラス定義と処分上書きの各条件の判定、異常チェック結果、記録上の初見・最終確認を JSON で出す。受け入れる場合は初回導入と同じく `report -Json | declare` で取り込む。不要なルールは次のゴミ掃除の流れで、バックアップしてから削除コマンドを実行する。
+`explain` はそのルールの分類、クラス定義と処分上書きの各条件の判定、異常チェック結果、記録上の初見・最終確認を、snapshot の capture 日時（`CapturedAt`）とあわせて JSON で出す。出力は snapshot 時点の内容であり、OS の現在の状態ではない。フィールドの詳細は `docs/spec.md` の explain の項に定める。受け入れる場合は初回導入と同じく `report -Json | declare` で取り込む。不要なルールは次のゴミ掃除の流れで、バックアップしてから削除コマンドを実行する。
 
 ### ゴミ掃除: garbage から削除まで
 
@@ -67,7 +67,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 
 ### ポリシー変更: 処分とクラスの変化を確認する
 
-分類ポリシーは設定ディレクトリの `policies.json` に書く。ポリシーは `classDefinitions`（クラス定義）と `dispositionOverrides`（処分上書き）の2リストからなり、クラス定義がクラス・異常判定・デフォルト処分を決め、処分上書きが処分だけを上書きする。デフォルトの定義は同梱の `src/default-policies.json` が正本である。デフォルトポリシーはコピーされず参照され、各リストでユーザーの項目が先に評価され、デフォルトは ID で無効化できる。変更したら、検証してから処分やクラスが変わるルールを確認する。
+分類ポリシーは設定ディレクトリの `policies.json` に書く。ポリシーは `classDefinitions`（クラス定義）と `dispositionOverrides`（処分上書き）の2リストからなり、クラス定義がクラス・異常判定・デフォルト処分を決め、処分上書きが処分だけを上書きする。デフォルトの定義は同梱の `src/default-policies.json` が正本である。デフォルトポリシーはコピーされず参照され、各リストでユーザーの項目が先に評価され、デフォルトは ID で無効化できる。変更したら、検証してから処分、クラス、または PolicyId が変わるルールを確認する。
 
 ```powershell
 .\PSNetRules.ps1 validate
@@ -75,7 +75,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 report
 ```
 
-`policy` は現在のポリシーを最新 capture へ適用したら処分またはクラスが変わるルールの一覧を出す。`-Json` で JSON 出力になる。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。
+`policy` は現在のポリシーを最新 capture へ適用したら処分、クラス、または PolicyId が変わるルールの一覧を出す。`-Json` で JSON 出力になる。`-DryRun` は後方互換として受け付けるが、動作は付けない場合と同じである。
 
 ### ルール調査: explain と search
 
@@ -99,12 +99,12 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 | `garbage` | `[-Match <述語>] [-Commands] [-Json]` | ゴミ候補を理由と確信度付きで出す |
 | `explain` | `-Name <ルール名>` | 1ルールの分類と判定を JSON で出す |
 | `validate` | `[-Json]` | 設定・ポリシー・宣言を検証する |
-| `policy` | `[-Json] [-DryRun]` | 処分またはクラスが変わるルールの一覧を出す |
+| `policy` | `[-Json] [-DryRun]` | 処分、クラス、または PolicyId が変わるルールの一覧を出す |
 | `backup` | `[-Name <ルール名>] [-TemplateKey <キー>] [-Garbage] [-Match <述語>] [-WhatIf]` | 対象ルールの全情報をバックアップする |
 | `search` | `[-Match <述語>] [-Json]` | 述語でルールを検索する |
 | `declare` | `[-InputFile <path>] [-WhatIf]` | 宣言 JSON を宣言ファイルへマージする |
 
-`-WhatIf` は自分のファイルを変更する操作（init、capture、backup、declare）にだけ付ける。`-Json` を持つコマンドは JSON 出力に切り替え、explain は常時 JSON 出力である。
+`-WhatIf` は自分のファイルを変更する操作（init、capture、backup、declare）にだけ付ける。`-Json` を持つコマンドは JSON 出力に切り替え、explain は常時 JSON 出力である。コマンドに関係ないオプションを指定するとエラーになる。
 
 ## 設定ディレクトリ
 

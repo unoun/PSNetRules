@@ -42,6 +42,11 @@ function Get-NRDeviationItemForRule {
         [Parameter(Mandatory)] [hashtable] $Rule,
         [AllowNull()] [object] $Declared
     )
+    if ($null -eq $Rule.deviation.BaselineEnabled) {
+        Get-NRAttentionItem -Kind 'deviation-baseline-missing' -Name $Rule.name `
+            -Detail 'No baseline rule in SystemDefaults; deviation cannot be compared'
+        return
+    }
     if ($Rule.deviation.EnabledDiffers -and -not $Declared) {
         $declaration = [ordered]@{
             kind = 'deviation'; policy = $Rule.policyId

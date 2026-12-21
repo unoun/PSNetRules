@@ -15,10 +15,15 @@ if (-not (Test-Path -LiteralPath $coverageDirectory -PathType Container)) {
     New-Item -ItemType Directory -Path $coverageDirectory -Force | Out-Null
 }
 
-$moduleNames = 'Config', 'Predicate', 'Template', 'Policy', 'Records', 'Provider', 'Capture', 'Report', 'Garbage', 'Query', 'Backup', 'Cli'
-$coveragePaths = foreach ($moduleName in $moduleNames) {
-    Join-Path $repositoryRoot "src/PSNetRules.$moduleName.psm1"
-}
+# Coverage denominator is every product file: all src modules (including
+# Declaration and the loader) plus the CLI entry point, matching the
+# product-code budget in Invoke-Verification.ps1. Deriving the list from
+# the filesystem keeps a new module from silently dropping out.
+$coveragePaths = @(
+    Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'src') -Filter '*.psm1' |
+        ForEach-Object { $_.FullName }
+    Join-Path $repositoryRoot 'PSNetRules.ps1'
+)
 
 $config = New-PesterConfiguration
 $config.Run.Path = $PSScriptRoot

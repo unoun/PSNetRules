@@ -133,6 +133,16 @@ function Get-NRTemplateSummary {
         }
     }
 }
+function Get-NRDeviationOrMissing {
+    # No baseline rule is itself a deviation (BaselineEnabled null).
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
+        [Parameter(Mandatory)] [hashtable] $BaselineByName, [Parameter(Mandatory)] [bool] $Full)
+    if ($BaselineByName.ContainsKey($Rule.name)) {
+        Get-NRDeviation -Rule $Rule -Baseline $BaselineByName[$Rule.name] -Full $Full
+    } else {
+        [pscustomobject]@{ EnabledDiffers = $false; BaselineEnabled = $null; ChangedFields = @() }
+    }
+}
 function Get-NRSnapshot {
     [CmdletBinding()] [OutputType([hashtable])]
     param(
@@ -153,10 +163,8 @@ function Get-NRSnapshot {
         $record.policyId = $disposition.PolicyId
         $record.disposition = $disposition.Disposition
         $record.anomalies = @($disposition.Anomalies)
-        $record.deviation = $null
-        if ($disposition.Disposition -eq 'deviation') {
-            $record.deviation = Get-NRDeviation -Rule $record `
-                -Baseline $baselineByName[$raw.name] -Full $FullCheck
+        $record.deviation = if ($disposition.Disposition -eq 'deviation') {
+            Get-NRDeviationOrMissing -Rule $record -BaselineByName $baselineByName -Full $FullCheck
         }
         $record
     }

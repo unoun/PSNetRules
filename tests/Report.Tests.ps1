@@ -74,6 +74,18 @@ Describe 'Get-NRReport' {
         $report.Attention[0].Command | Should-MatchString 'Set-NetFirewallRule'
         Format-NRReport -Report $report | Should-MatchString 'undeclared-deviation'
     }
+    It 'flags a deviation rule with no baseline rule' {
+        $rule = New-Record @{
+            deviation = [pscustomobject]@{
+                EnabledDiffers = $false; BaselineEnabled = $null; ChangedFields = @()
+            }
+        }
+        $report = Get-NRReport -Snapshot (New-Snapshot @($rule)) `
+            -Declaration $script:noDeclarations -RecordSummary $null
+        $report.ExitCode | Should-Be 1
+        @($report.Attention.Kind) | Should-BeCollection @('deviation-baseline-missing')
+        $report.Attention[0].Detail | Should-MatchString 'No baseline rule'
+    }
     It 'flags declared-but-not-realized and orphan declarations' {
         $declarations = [pscustomobject]@{
             Deviations = @(

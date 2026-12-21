@@ -37,6 +37,7 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Policy.psm1:181:1 -> 0": "Starting the later-policy scan at 0 adds one iteration whose inner loop is empty; the result is identical."
+    "src/PSNetRules.Policy.psm1:194:1 -> 0": "Starting the later-policy scan at 0 adds one iteration whose inner loop is empty; the result is identical.",
+    "src/PSNetRules.Policy.psm1:21:@() -> $null": "Present keys are only probed with -in and iterated with null entries skipped, so an empty array and null give identical validation output."
   }
 }

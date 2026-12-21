@@ -65,7 +65,7 @@ Describe 'Get-NRExplain' {
             class = 'capability'; program = 'C:\evil.exe'; localPort = '4444'
             owner = 'S-1-5-18'; packageFamily = 'Contoso.App_abcdefghijklm'
             hasPackageFamily = $true }
-        $snapshot = @{ rules = @($rule) }
+        $snapshot = @{ rules = @($rule); capturedAt = '2026-12-19T12:00:00+09:00' }
         $summary = [pscustomobject]@{ Templates = @{
                 $rule.templateKey = [pscustomobject]@{
                     Key = $rule.templateKey; FirstSeen = '2026-12-01'; LastSeen = '2026-12-19'
@@ -74,6 +74,7 @@ Describe 'Get-NRExplain' {
             -Declaration $script:declaration -RecordSummary $summary `
             -Name 'App-Out-Allow-AllCapabilities'
         $result.Found | Should-BeTrue
+        $result.CapturedAt | Should-Be '2026-12-19T12:00:00+09:00'
         $result.Disposition.Disposition | Should-Be 'ignore'
         $result.Disposition.PolicyId | Should-Be 'capability'
         $result.Anomalies | Should-BeCollection @('absolute-program', 'specific-port')
@@ -85,9 +86,10 @@ Describe 'Get-NRExplain' {
             Deviations = @([pscustomobject]@{ policy = 'inbox'; name = 'Gone'; enabled = $true })
             Accepted   = @()
         }
-        $result = Get-NRExplain -Snapshot @{ rules = @() } -Policy $script:policies `
+        $result = Get-NRExplain -Snapshot @{ rules = @(); capturedAt = '2026-12-19T12:00:00+09:00' } -Policy $script:policies `
             -Declaration $declaration -RecordSummary $null -Name 'Gone'
         $result.Found | Should-BeFalse
+        $result.CapturedAt | Should-Be '2026-12-19T12:00:00+09:00'
         $result.DeclaredDeviation.Count | Should-Be 1
     }
 }
