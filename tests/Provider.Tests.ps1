@@ -382,13 +382,26 @@ Describe 'capture completeness name sets' {
             Should-Throw '*missing*filter for rule*'
     }
     It 'returns no HNS networks when the cmdlet is absent' {
-        $stub = Get-Command Get-HnsNetwork -ErrorAction Ignore
-        if ($stub -and $stub.CommandType -eq 'Function') {
-            Remove-Item -Path 'Function:\global:Get-HnsNetwork', 'Function:\Get-HnsNetwork' -ErrorAction Ignore
-            $stub = Get-Command Get-HnsNetwork -ErrorAction Ignore
-        }
-        if (-not $stub) {
+        # Shadow both commands so absence holds on a machine where the
+        # real cmdlet exists: Get-Command reports it missing, while a
+        # call that skipped the check would still return a network.
+        try {
+            Set-Item -Path 'Function:\global:Get-HnsNetwork' -Value {
+                [CmdletBinding()] param()
+                [pscustomobject]@{ Id = 'stub-network' }
+            }
+            Set-Item -Path 'Function:\global:Get-Command' -Value {
+                [CmdletBinding()]
+                param([Parameter(Position = 0)] [string] $Name)
+                if ($Name -ne 'Get-HnsNetwork') {
+                    Microsoft.PowerShell.Core\Get-Command @PSBoundParameters
+                }
+            }
             @(& (Get-NRDefaultCommandTable).HnsNetworks).Count | Should-Be 0
+        } finally {
+            Remove-Item -Path 'Function:\Get-Command',
+            'Function:\global:Get-Command', 'Function:\Get-HnsNetwork',
+            'Function:\global:Get-HnsNetwork' -ErrorAction SilentlyContinue
         }
     }
 }
