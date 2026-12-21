@@ -20,9 +20,9 @@
 Captured: <capture日時>  Rules: <ルール件数>  FullCheck: <True|False>
 Classes: <クラス名>=<件数> ...
 管理対象外ストア由来: <由来> <件数>件（PersistentStoreのみ管理しています）
-[undeclared-nrpt] .web.nhk
-  Undeclared nrpt '.web.nhk'
-  Declare: {"kind":"nrpt","namespace":[".web.nhk"],...}
+[undeclared-nrpt] .example.invalid
+  Undeclared nrpt '.example.invalid'
+  Declare: {"kind":"nrpt","namespace":[".example.invalid"],...}
 ```
 
 要確認項目の各行の意味は次のとおり。
@@ -117,7 +117,7 @@ capability 系の増減、SystemDefaults ベースラインの変化、
 `kind` を持つ宣言オブジェクト1件。
 
 ```json
-{"kind":"nrpt","namespace":[".web.nhk"],"nameServers":["0.0.0.0"]}
+{"kind":"nrpt","namespace":[".example.invalid"],"nameServers":["0.0.0.0"]}
 ```
 
 ### 2. 宣言配列
@@ -211,15 +211,15 @@ OS 側を直す場合は、report の `Command` を手動で実行する。
      "name": "RemoteDesktop-UserMode-In-TCP", "enabled": true}
   ],
   "accepted": [
-    {"kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|32683|Any|Any|none|msi center bridge"}
+    {"kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|12345|Any|Any|none|example service"}
   ],
   "profiles": [
     {"kind": "profile", "name": "Public", "enabled": true,
      "defaultInboundAction": "Block"}
   ],
   "nrpt": [
-    {"kind": "nrpt", "namespace": [".web.nhk"],
-     "nameServers": ["0.0.0.0"], "displayName": "Block web.nhk"}
+    {"kind": "nrpt", "namespace": [".example.invalid"],
+     "nameServers": ["0.0.0.0"], "displayName": "Block example.invalid"}
   ],
   "dynamicKeywords": [
     {"kind": "dynamicKeyword", "keyword": "example",

@@ -28,7 +28,7 @@ capture した Firewall ルールは、分類ポリシー（3節）の述語に�
 | guid-package | guid-package | Name が GUID 形式で、Package SID がある | `{"nameRegex": "^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$", "hasPackage": true}` | ignore | （なし） |
 | guid-program | guid-program | Name が GUID 形式で、Program が絶対パス | `{"nameRegex": "^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$", "programRegex": "^[A-Za-z]:\\\\"}` | report | （なし） |
 | hns | hns | Name が `HNS Container Networking` で始まる | `{"nameRegex": "^HNS Container Networking"}` | ignore | （なし） |
-| （なし） | residual | 上記のいずれにも当たらない（例: MSI Center） | （なし） | report | （なし） |
+| （なし） | residual | 上記のいずれにも当たらない（例: ベンダー製ツールのルール） | （なし） | report | （なし） |
 
 - これは生成元の証明ではなく、述語による切り分けである。将来 OS が新形式を出したら residual に落ちる。
 - capability クラスは名前の形式と `PackageFamilyName` の両方が要る。片方だけのルール（名前だけ capability 形式で `PackageFamilyName` が空、または `PackageFamilyName` だけあって名前が違うもの）は capability クラスではなく、他の述語に当たらなければ residual になる。異常としてではなく、通常のルールとして報告対象になる。
@@ -115,10 +115,10 @@ capture した Firewall ルールは、分類ポリシー（3節）の述語に�
 { "kind": "deviation", "policy": "inbox", "name": "RemoteDesktop-UserMode-In-TCP", "enabled": true }
 ```
 
-- Program=Any で特定ポートの Inbound が開いているもの（MSI Center など）はデフォルトで要確認とし、宣言すれば黙る。受容宣言はテンプレートキーだけを持つ。
+- Program=Any で特定ポートの Inbound が開いているものはデフォルトで要確認とし、宣言すれば黙る。受容宣言はテンプレートキーだけを持つ。
 
 ```json
-{ "kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|32683|Any|Any|none|msi center bridge" }
+{ "kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|12345|Any|Any|none|example service" }
 ```
 
 - プロファイル・NRPT・Dynamic Keyword の宣言は全項目を持つ（6節）。宣言に書かれた項目だけを照合するので、一部だけ書くこともできる。
