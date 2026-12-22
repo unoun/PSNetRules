@@ -25,8 +25,8 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 init             # 設定ディレクトリと空の宣言ファイルを作る
 .\PSNetRules.ps1 capture          # 管理者コンソールで現在のルールを記録する
 .\PSNetRules.ps1 report           # 要確認と要約を見る
-.\PSNetRules.ps1 report -Json | .\PSNetRules.ps1 declare -WhatIf
-.\PSNetRules.ps1 report -Json | .\PSNetRules.ps1 declare
+pwsh -NoProfile -File .\PSNetRules.ps1 report -Json | pwsh -NoProfile -File .\PSNetRules.ps1 declare -WhatIf
+pwsh -NoProfile -File .\PSNetRules.ps1 report -Json | pwsh -NoProfile -File .\PSNetRules.ps1 declare
 .\PSNetRules.ps1 report           # 要確認が消えたことを確認する
 ```
 
@@ -41,9 +41,9 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 
 変化がなければ要確認は空で、終了コードは0になる。要確認が出たら、各項目の `Declare:`（受け入れる宣言）と `Command:`（宣言どおりに OS 側を直すコマンド文字列）のどちらを取るか判断する。inbox 系の全フィールド照合は通常は自動判定され、`capture -Full` で強制できる。
 
-### 意図しない許可の検出: new-inbound-allow への対処
+### 意図しない許可の検出: inbound-allow への対処
 
-新しく現れた Inbound Allow は `new-inbound-allow` として要確認に出る。まず素性を調べ、意図したものなら宣言で受け入れ、そうでなければ削除を検討する。
+新しく現れた Inbound Allow は `inbound-allow` として要確認に出る。Program=Any で特定ポートの Inbound Allow は、初出かどうかを問わず `any-program-specific-port-inbound-allow` として出る。初出かどうかは Detail に書かれる。まず素性を調べ、意図したものなら宣言で受け入れ、そうでなければ削除を検討する。強い側の `any-program-specific-port-inbound-allow` を受け入れれば `inbound-allow` も覆うが、逆は覆わない。
 
 ```powershell
 .\PSNetRules.ps1 report
@@ -61,7 +61,13 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 garbage -Commands
 ```
 
-`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group などのコメント行と、行ごとにコメント化した理由を付けて出す。重複候補の理由は複数行で、削除候補と重複相手の名前・DisplayName・Group と、AppContainer Mappings の DisplayName（あれば）を対比できる形で出す。候補一覧でも理由は複数行でインデントして出す。バージョンで新旧を順序付けできない重複では、どれか1件を削除候補とは呼ばず、全インスタンスを候補一覧に出して同じ理由文で対比する。`garbage -Commands` ではグループにつき1ブロックだけ出し、全インスタンスの削除コマンドをコメント状態で並べるので、残す側を決めて削除する側の行だけコメントを外す。3件以上では、1件を残して残りの全行のコメントを外す。`garbage -Json` の各項目の `Command` にもコメント状態の全削除コマンドが入り、`-Match` で一部だけに絞ってもグループ全体の判断材料と全コマンドが残る。`backup -Garbage` は全インスタンスを対象にする。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。クラス定義の `garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
+`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group などのコメント行と、行ごとにコメント化した理由を付けて出す。重複候補の理由は複数行で、削除候補と重複相手の名前・DisplayName・Group と、AppContainer Mappings の DisplayName（あれば）を対比できる形で出す。候補一覧でも理由は複数行でインデントして出す。バージョンで新旧を順序付けできない重複では、どれか1件を削除候補とは呼ばず、全インスタンスを候補一覧に出して同じ理由文で対比する。`garbage -Commands` ではグループにつき1ブロックだけ出し、全インスタンスの削除コマンドをコメント状態で並べるので、残す側を決めて削除する側の行だけコメントを外す。3件以上では、1件を残して残りの全行のコメントを外す。`garbage -Json` の各項目の `Command` にもコメント状態の全削除コマンドが入り、`-Match` で一部だけに絞ってもグループ全体の判断材料と全コマンドが残る。候補一覧の各項目には、理由の後に `Declare:` 行があり、`garbage -Json` の各項目にも同じ宣言が `Declaration` として入る。`garbage -Commands` には `Declare:` 行を混ぜない。accepted 済みの信号は候補一覧に出ず、`backup -Garbage` の対象にもならない。`backup -Garbage` は、accepted 済みでない全インスタンスを対象にする。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。クラス定義の `garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。`baseline-deviation` の `Declaration` は accepted 宣言ではなく逸脱宣言であり、逸脱宣言どおりの Enabled になっている場合は候補一覧に出ない。特定の信号だけを受け入れる場合は、例えば次のように `service-missing` だけを絞って一括で確認し、問題なければ `-WhatIf` を外して取り込む。
+
+```powershell
+pwsh -NoProfile -File .\PSNetRules.ps1 garbage -Json | ConvertFrom-Json | Where-Object { $_.Signal -eq 'service-missing' } | ForEach-Object { $_.Declaration } | ConvertTo-Json | pwsh -NoProfile -File .\PSNetRules.ps1 declare -WhatIf
+```
+
+削除後は `capture` と `report` を再実行して結果を確認する。
 
 `backup` は対象指定がなければ0件をバックアップする。対象は `-Name <ルール名>`、`-TemplateKey <キー>`、`-Garbage`（削除コマンドを持つゴミ候補と、バージョンで新旧を順序付けできない重複の全インスタンス）、`-Match <述語>` で指定し、複数指定は和集合になる。
 
@@ -126,7 +132,7 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 `declarations.json` は `deviations`、`accepted`、`profiles`、`nrpt`、`dynamicKeywords` の5セクションからなり、各セクションは宣言オブジェクトの配列である。種別は次のとおりである。
 
 - `deviation`: inbox 系ルールの Enabled が基準値と違うことの宣言。identity はルール名。
-- `accepted`: テンプレート単位で現状を受け入れる宣言。identity はテンプレートキー。
+- `accepted`: テンプレートと信号の組で現状を受け入れる宣言。identity はテンプレートキーと `signal` の組で、`signal` は必須である。
 - `profile`: ファイアウォールプロファイルの宣言集合。identity はプロファイル名。
 - `nrpt`: NRPT ルールの宣言集合。identity は namespace 集合。
 - `dynamicKeyword`: Dynamic Keyword の宣言集合。identity はキーワード。

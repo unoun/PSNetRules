@@ -109,8 +109,8 @@ PersistentStore 設定値の差（プロファイルごとに、差のある項�
 | `orphan-declaration` | 逸脱宣言の対象ルールが存在しない |
 | `duplicate-template` | 同じテンプレートキーのルールが複数ある |
 | `class-anomaly` | ignore 対象クラスのルールにクラスらしくない属性がある |
-| `new-inbound-allow` | 新しく現れた Inbound Allow ルールが未宣言 |
-| `any-program-port` | Program=Any で特定ポートの Inbound Allow ルールが未宣言 |
+| `inbound-allow` | 初出の有効な Inbound Allow ルールで、Program=Any かつ特定ポートではないもの。Detail に初出であることを書く |
+| `any-program-specific-port-inbound-allow` | Program=Any で特定ポートの有効な Inbound Allow ルール。初出かどうかを問わず、Detail に初出かどうかを書く |
 | `new-external-inbound-allow` | 管理対象外ストア由来の新しい Inbound Allow ルール |
 | `undeclared-profile` / `undeclared-nrpt` | 宣言のないプロファイル / NRPT |
 | `profile-mismatch` / `nrpt-mismatch` / `dynamicKeyword-mismatch` | 宣言と実態が違う |
@@ -138,7 +138,7 @@ PersistentStore 設定値の差（プロファイルごとに、差のある項�
 宣言オブジェクトの配列。まとめて取り込む。
 
 ```json
-[{"kind":"accepted","templateKey":"..."},
+[{"kind":"accepted","templateKey":"...","signal":"service-missing"},
  {"kind":"profile","name":"Public","enabled":true}]
 ```
 
@@ -147,7 +147,7 @@ PersistentStore 設定値の差（プロファイルごとに、差のある項�
 `report -Json` の出力全体をそのまま渡せる。
 
 ```powershell
-.\PSNetRules.ps1 report -Json | .\PSNetRules.ps1 declare
+pwsh -NoProfile -File .\PSNetRules.ps1 report -Json | pwsh -NoProfile -File .\PSNetRules.ps1 declare
 ```
 
 この形式では、`Attention` 配列の各項目の `Declaration` のうち
@@ -163,6 +163,22 @@ PersistentStore 設定値の差（プロファイルごとに、差のある項�
 エラーになる。要確認項目があっても、全項目の `Declaration` が
 `null` なら同じくエラーである。
 
+garbage の出力全体は declare の入力形式ではない。
+`garbage -Json` の各項目には `Declaration` があるので、
+信号で絞って `Declaration` だけを抽出し、宣言配列として渡す。
+例えば `service-missing` だけを一括で確認する場合は次のとおりである。
+
+```powershell
+pwsh -NoProfile -File .\PSNetRules.ps1 garbage -Json | ConvertFrom-Json | Where-Object { $_.Signal -eq 'service-missing' } | ForEach-Object { $_.Declaration } | ConvertTo-Json | pwsh -NoProfile -File .\PSNetRules.ps1 declare -WhatIf
+```
+
+問題なければ `-WhatIf` を外して取り込む。
+`baseline-deviation` の `Declaration` は accepted 宣言ではなく
+逸脱宣言である。パイプラインの両端を子 pwsh で実行するのは、
+同じ pwsh セッション内のパイプラインでは左側の出力が
+`declare` の標準入力へ渡らず、`declare` が標準入力待ちになるためである。
+子 pwsh 同士なら、左側の標準出力が右側の標準入力へ渡る。
+
 ### kind の一覧
 
 宣言オブジェクトは `kind` で種別を表す。未知の `kind`、
@@ -171,7 +187,7 @@ PersistentStore 設定値の差（プロファイルごとに、差のある項�
 | kind | identity | 主な項目 |
 | --- | --- | --- |
 | `deviation` | `name` | `policy`、`name`、`enabled` |
-| `accepted` | `templateKey` | `templateKey` |
+| `accepted` | `templateKey` と `signal` の組 | `templateKey`、`signal` |
 | `profile` | `name`（Domain / Private / Public） | `name` とプロファイル全17項目 |
 | `nrpt` | 正規化した `namespace` 集合 | `namespace` と NRPT 全16項目 |
 | `dynamicKeyword` | `keyword` | `keyword`、`addresses`、`autoResolve` |
@@ -224,7 +240,7 @@ OS 側を直す場合は、report の `Command` を手動で実行する。
      "name": "RemoteDesktop-UserMode-In-TCP", "enabled": true}
   ],
   "accepted": [
-    {"kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|12345|Any|Any|none|example service"}
+    {"kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|12345|Any|Any|none|example service", "signal": "any-program-specific-port-inbound-allow"}
   ],
   "profiles": [
     {"kind": "profile", "name": "Public", "enabled": true,
@@ -244,7 +260,7 @@ OS 側を直す場合は、report の `Command` を手動で実行する。
 | セクション | kind | 内容 |
 | --- | --- | --- |
 | `deviations` | `deviation` | inbox 系ルールの逸脱宣言 |
-| `accepted` | `accepted` | テンプレート単位の受容宣言 |
+| `accepted` | `accepted` | テンプレートと信号の組の受容宣言 |
 | `profiles` | `profile` | プロファイルの宣言集合 |
 | `nrpt` | `nrpt` | NRPT ルールの宣言集合 |
 | `dynamicKeywords` | `dynamicKeyword` | Dynamic Keyword の宣言集合 |
@@ -281,7 +297,22 @@ identity の比較では大文字小文字を区別しない。
 | フィールド | 型 | 意味 |
 | --- | --- | --- |
 | `kind` | 文字列 | `"accepted"` |
-| `templateKey` | 文字列 | 受け入れるテンプレートキー。identity。report のスニペットから取るのが確実である |
+| `templateKey` | 文字列 | 受け入れるテンプレートキー。`signal` と合わせて identity。report や garbage のスニペットから取るのが確実である |
+| `signal` | 文字列 | 受け入れる信号。必須で、`templateKey` と合わせて identity |
+
+`signal` の語彙は、report の `inbound-allow`、
+`any-program-specific-port-inbound-allow` と、garbage の
+`service-missing`、`program-missing`、`package-missing`、
+`package-version-old`、`package-family-missing`、
+`package-family-unknown-origin`、`group-version-mismatch`、
+`owner-missing`、`interface-missing`、`hns-network-missing`、
+`exact-duplicate`、`superseded-version` である。
+`baseline-deviation` は accepted の signal ではなく、
+逸脱宣言で受け入れる。同じテンプレートでも信号が違えば
+別宣言として共存でき、同じテンプレートキーと signal の組の
+重複だけが検証エラーになる。強い側の
+`any-program-specific-port-inbound-allow` を受け入れれば
+`inbound-allow` も覆い、逆は覆わない。
 
 #### profile（プロファイル）
 
@@ -359,7 +390,9 @@ identity は `keyword` である。
 
 - 編集したら `validate` で検証する（次項）。
 - identity が空の宣言（`name` / `templateKey` / `keyword` が
-  空文字列、`namespace` が欠けているか空）は検証エラーになる。
+  空文字列、accepted の `signal` が欠けているか空、
+  `namespace` が欠けているか空）は検証エラーになる。
+- accepted の `signal` が語彙にない場合は検証エラーになる。
 - 同じ kind で identity が重複する宣言は検証エラーになる。
   NRPT は namespace 集合が同じなら重複である。
 - 未知のフィールドは検証エラーになる。
@@ -388,6 +421,7 @@ identity は `keyword` である。
 - 同じ kind での identity の重複
 - `profile` の未知のプロファイル名
 - `deviation` の未知のポリシー ID と `enabled` の欠け
+- `accepted` の `signal` の欠けと未知の signal
 
 エラーは `ERROR: <内容>` の行で出し、終了コードは `1` になる。
 エラーがなければ `Configuration is valid.` と出し、終了コードは `0`。

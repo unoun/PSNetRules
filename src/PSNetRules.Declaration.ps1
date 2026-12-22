@@ -14,6 +14,13 @@ $script:NRNrptField = [ordered]@{
 $script:NRDynamicField = [ordered]@{
     keyword = @('Keyword', 'string'); addresses = @('Addresses', 'array'); autoResolve = @('AutoResolve', 'bool')
 }
+# Accepted signals are the report and garbage findings a user can
+# accept for one template; baseline-deviation uses deviation instead.
+$script:NRAcceptedSignal = @('inbound-allow', 'any-program-specific-port-inbound-allow',
+    'service-missing', 'program-missing', 'package-missing', 'package-version-old',
+    'package-family-missing', 'package-family-unknown-origin', 'group-version-mismatch',
+    'owner-missing', 'interface-missing', 'hns-network-missing', 'exact-duplicate',
+    'superseded-version')
 # One metadata table per kind: file section, object property, identity
 # field, and either a field table or the allowed fields.
 $script:NRDeclarationKind = [ordered]@{
@@ -22,7 +29,7 @@ $script:NRDeclarationKind = [ordered]@{
         fields = @{ enabled = @('Enabled', 'bool') }
     }
     accepted       = @{ section = 'accepted'; property = 'Accepted'
-        identity = 'templateKey'; allowed = @('kind', 'templateKey')
+        identity = 'templateKey'; allowed = @('kind', 'templateKey', 'signal')
     }
     profile        = @{ section = 'profiles'; property = 'Profiles'
         identity = 'name'; fields = $script:NRProfileField; prefix = @('kind', 'name')
@@ -71,9 +78,17 @@ function ConvertTo-NRDeclaredSetEntry {
     }
     $entry
 }
+function Get-NRAcceptedIdentity {
+    [CmdletBinding()] [OutputType([string])] param([AllowNull()] [object] $TemplateKey, [AllowNull()] [object] $Signal)
+    if (-not $TemplateKey -or -not $Signal) { ''; return }
+    "$TemplateKey / $Signal".ToLowerInvariant()
+}
 function Get-NRDeclarationIdentity {
     [CmdletBinding()] [OutputType([string])] param([Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [object] $Entry)
     $field = $script:NRDeclarationKind[$Kind]['identity']
+    if ($Kind -eq 'accepted') {
+        Get-NRAcceptedIdentity $Entry['templateKey'] $Entry['signal']; return
+    }
     if ($Kind -eq 'nrpt') {
         if (-not $Entry.Contains('namespace')) { ''; return }
         (@($Entry.namespace) | ForEach-Object {
@@ -140,6 +155,13 @@ function Get-NRDeclarationEntryError {
     if ($Kind -eq 'deviation') {
         if ($Entry.Contains('policy') -and $Entry.policy -notin $PolicyId) { "declaration for '$($Entry.name)' names unknown policy '$($Entry.policy)'" }
         if (-not $Entry.Contains('enabled')) { "declaration for '$($Entry.name)' has no enabled value" }
+    }
+    $signal = $Entry['signal']
+    if ($Kind -eq 'accepted' -and -not $signal) {
+        "accepted declaration for '$($Entry['templateKey'])' has no signal"
+    }
+    if ($Kind -eq 'accepted' -and $signal -and $signal -notin $script:NRAcceptedSignal) {
+        "accepted declaration for '$($Entry['templateKey'])' names unknown signal '$signal'"
     }
 }
 function Get-NRDeclarationError {
@@ -281,6 +303,9 @@ function Invoke-NRDeclare {
     $source = Get-NRDeclareSource -Parsed ($InputText |
             ConvertFrom-Json -AsHashtable -ErrorAction Stop)
     $incoming = @($source | ForEach-Object { ConvertTo-NRDeclarationEntry -InputObject $_ })
+    $incomingErrors = @($incoming | ForEach-Object {
+            Get-NRDeclarationEntryError -Kind $_.kind -Entry $_ -PolicyId $PolicyId })
+    if ($incomingErrors.Count -gt 0) { throw ($incomingErrors -join '; ') }
     $current = Read-NRDeclarationFile -Path $Path
     $sections = @{}; $merged = [ordered]@{}; $output = [ordered]@{}
     foreach ($kind in $script:NRDeclarationKind.Keys) {
@@ -321,5 +346,5 @@ function Get-NRDeclareSource {
 function Get-NRAcceptedKey {
     [CmdletBinding()] param([Parameter(Mandatory)] [object] $Declaration)
     , @(Get-NRDeclarationSection -Declaration $Declaration -Kind accepted |
-            ForEach-Object { $_['templateKey'] })
+            ForEach-Object { Get-NRAcceptedIdentity $_['templateKey'] $_['signal'] })
 }

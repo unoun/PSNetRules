@@ -122,7 +122,7 @@ InModuleScope PSNetRules {
             $result = Test-NRConfiguration -Policy $script:policies `
                 -Declaration $declaration
             $result.Valid | Should-BeFalse
-            $result.Errors.Count | Should-Be 5
+            $result.Errors.Count | Should-Be 6
         }
         It 'warns about unreachable policies' {
             $policies = @{ classDefinitions = @(); dispositionOverrides = @(
@@ -193,7 +193,7 @@ InModuleScope PSNetRules {
         It 'accepts well-formed declarations' {
             $declaration = [pscustomobject]@{
                 Deviations = @([ordered]@{ policy = 'inbox'; name = 'A'; enabled = $true })
-                Accepted   = @([ordered]@{ templateKey = 't1' })
+                Accepted   = @([ordered]@{ templateKey = 't1'; signal = 'service-missing' })
             }
             $result = Test-NRConfiguration -Policy $script:policies `
                 -Declaration $declaration

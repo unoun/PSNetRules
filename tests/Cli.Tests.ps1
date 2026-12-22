@@ -190,21 +190,39 @@ InModuleScope PSNetRules {
             $copy.name = 'Copy-Out-Allow-AllCapabilities'
             $snapshot.rules = @($snapshot.rules[0], $copy)
             $snapshot | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $snapshotPath
-            [ordered]@{ accepted = @(@{ templateKey = 'unrelated' }) } |
+            [ordered]@{ accepted = @(@{ templateKey = 'unrelated'; signal = 'exact-duplicate' }) } |
                 ConvertTo-Json -Depth 4 | Set-Content `
                     -LiteralPath (Join-Path $script:configDir 'declarations.json')
             $result = Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir
             $result.ExitCode | Should-Be 1
             $result.Output | Should-MatchString 'exact-duplicate'
+            $result.Output | Should-MatchString 'Declare: \{"kind":"accepted"'
+            $result.Output | Should-MatchString '"signal":"exact-duplicate"'
             $commands = (Invoke-NRCommand -Command 'garbage' `
                     -ConfigDir $script:configDir -Commands).Output
             $commands | Should-MatchString '# \[high\] exact-duplicate;'
+            $commands | Should-NotMatchString 'Declare:'
             $commands | Should-MatchString (
                 "Remove-NetFirewallRule -Name 'Copy-Out-Allow-AllCapabilities'")
-            (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir -Json).Output |
-                Should-MatchString '"Signal": "exact-duplicate"'
+            $garbageJson = (Invoke-NRCommand -Command 'garbage' `
+                    -ConfigDir $script:configDir -Json).Output | ConvertFrom-Json
+            $garbageJson[0].Signal | Should-Be 'exact-duplicate'
+            $garbageJson[0].Declaration.signal | Should-Be 'exact-duplicate'
             (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir -Garbage).Output |
                 Should-MatchString 'Backed up 1 rules'
+            [ordered]@{ accepted = @(@{
+                        templateKey = $snapshot.rules[0].templateKey
+                        signal      = 'exact-duplicate'
+                    })
+            } | ConvertTo-Json -Depth 4 | Set-Content `
+                -LiteralPath (Join-Path $script:configDir 'declarations.json')
+            (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir).ExitCode |
+                Should-Be 0
+            (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir -Garbage).Output |
+                Should-MatchString 'Backed up 0 rules'
+            [ordered]@{ accepted = @(@{ templateKey = 'unrelated'; signal = 'exact-duplicate' }) } |
+                ConvertTo-Json -Depth 4 | Set-Content `
+                    -LiteralPath (Join-Path $script:configDir 'declarations.json')
             (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir).Output |
                 Should-MatchString 'Backed up 0 rules'
             (Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir `
@@ -434,10 +452,48 @@ InModuleScope PSNetRules {
             $result.ExitCode | Should-Be 0
             $result.Output | Should-MatchString 'Added nrpt'
             $file = Join-Path $TestDrive 'declaration.json'
-            '{"kind":"accepted","templateKey":"k1"}' | Set-Content $file
+            '{"kind":"accepted","templateKey":"k1","signal":"inbound-allow"}' | Set-Content $file
             (Invoke-NRCommand -Command 'declare' -ConfigDir $configDir `
                 -InputFile $file).Output | Should-MatchString 'Added accepted'
             (Invoke-NRCommand -Command 'validate' -ConfigDir $configDir).ExitCode |
+                Should-Be 0
+        }
+        It 'bulk-declares garbage declarations filtered by signal' {
+            $configDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+            $null = Invoke-NRCommand -Command 'init' -ConfigDir $configDir
+            $null = Invoke-NRCommand -Command 'capture' -ConfigDir $configDir `
+                -InventoryCommand $script:fake
+            $snapshotPath = Join-Path $configDir 'snapshot.json'
+            $snapshot = Get-Content -LiteralPath $snapshotPath -Raw |
+                ConvertFrom-Json -AsHashtable
+            $rules = foreach ($index in 1..2) {
+                $rule = $snapshot.rules[0].Clone()
+                $rule.name = "Example-Service-$index"
+                $rule.class = 'inbox'; $rule.templateKey = "t-service-$index"
+                $rule.service = 'GoneService'
+                $rule.garbage = @{ deletion = 'reportOnly'; checks = @('serviceExists') }
+                $rule.fields = [ordered]@{ Name = $rule.name; Protocol = "P$index" }
+                $rule
+            }
+            $snapshot.rules = @($rules)
+            $snapshot.services = @('OtherService')
+            $snapshot | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $snapshotPath
+            $garbage = (Invoke-NRCommand -Command 'garbage' -ConfigDir $configDir -Json).Output |
+                ConvertFrom-Json
+            $declarations = @($garbage |
+                    Where-Object { $_.Signal -eq 'service-missing' } |
+                    ForEach-Object { $_.Declaration })
+            $declarations.Count | Should-Be 2
+            $input = ConvertTo-Json -InputObject $declarations -Depth 4
+            $whatIf = Invoke-NRCommand -Command 'declare' -ConfigDir $configDir `
+                -DeclarationInput $input -WhatIf
+            @($whatIf.Output -split "`n" |
+                    Where-Object { $_ -match 'Added accepted' }).Count | Should-Be 2
+            (Get-Content -LiteralPath (Join-Path $configDir 'declarations.json') -Raw) |
+                Should-NotMatchString 't-service'
+            $null = Invoke-NRCommand -Command 'declare' -ConfigDir $configDir `
+                -DeclarationInput $input
+            (Invoke-NRCommand -Command 'garbage' -ConfigDir $configDir).ExitCode |
                 Should-Be 0
         }
         It 'accepts report -Json output as declare input' {
@@ -474,7 +530,7 @@ Import-Module '$module' -Force -DisableNameChecking
 Write-Output `$result.Output
 exit `$result.ExitCode
 "@ | Set-Content $runner
-            $output = '{"kind":"accepted","templateKey":"stdin-key"}' |
+            $output = '{"kind":"accepted","templateKey":"stdin-key","signal":"inbound-allow"}' |
                 & (Get-Process -Id $PID).Path -NoProfile -File $runner
             $LASTEXITCODE | Should-Be 0
             $output | Should-MatchString 'Added accepted'

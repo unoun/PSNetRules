@@ -20,14 +20,20 @@ function Get-NRGarbageItem {
     if ($Rule.program -and $Rule.program -ne 'Any') {
         $parts.Add([string]$Rule.program)
     } elseif ($package) { $parts.Add("package $package") }
+    $declaration = if ($Signal -eq 'baseline-deviation') {
+        [ordered]@{ kind = 'deviation'; policy = $Rule['policyId']; name = $Rule.name; enabled = $Rule.enabled }
+    } else {
+        [ordered]@{ kind = 'accepted'; templateKey = $Rule.templateKey; signal = $Signal }
+    }
     [pscustomobject]@{
-        Name       = $Rule.name
-        Class      = $Rule.class
-        Signal     = $Signal
-        Confidence = $Confidence
-        Reason     = $Reason
-        Detail     = $parts -join '; '
-        Command    = if ($Rule.garbage['deletion'] -eq 'reportOnly') { '' } elseif ($null -ne $CommandOverride) { $CommandOverride } else { "Remove-NetFirewallRule -Name '$($Rule.name -replace "'", "''")'" }
+        Name        = $Rule.name
+        Class       = $Rule.class
+        Signal      = $Signal
+        Confidence  = $Confidence
+        Reason      = $Reason
+        Detail      = $parts -join '; '
+        Command     = if ($Rule.garbage['deletion'] -eq 'reportOnly') { '' } elseif ($null -ne $CommandOverride) { $CommandOverride } else { "Remove-NetFirewallRule -Name '$($Rule.name -replace "'", "''")'" }
+        Declaration = [pscustomobject]$declaration
     }
 }
 function Get-NRProgramVersion {
@@ -121,7 +127,6 @@ function Get-NRDuplicateGarbage {
 function Get-NRPackageFamilyGarbage {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
         [AllowNull()] [object] $Installed,
-        [AllowEmptyCollection()] [array] $AcceptedKey = @(),
         [AllowNull()] [object] $Moniker = $null)
     $checks = @($Rule.garbage['checks'])
     if ($Installed) {
@@ -147,17 +152,15 @@ function Get-NRPackageFamilyGarbage {
             -Reason "Package family '$($Rule.packageFamilyName)' is not installed$note"
         return
     }
-    if ($Rule.templateKey -notin $AcceptedKey) {
-        $reason = if ($Rule.packageFamilyName) { "'$($Rule.packageFamilyName)' is not a package family name; origin unknown$note" }
-        else { 'PackageFamilyName is empty; origin unknown' }
-        Get-NRGarbageItem -Rule $Rule -Signal 'package-family-unknown-origin' -Confidence $confidence[1] -Reason $reason
-    }
+    $reason = if ($Rule.packageFamilyName) { "'$($Rule.packageFamilyName)' is not a package family name; origin unknown$note" }
+    else { 'PackageFamilyName is empty; origin unknown' }
+    Get-NRGarbageItem -Rule $Rule -Signal 'package-family-unknown-origin' -Confidence $confidence[1] -Reason $reason
 }
 function Get-NRPackageGarbage {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $Package,
-        [AllowEmptyCollection()] [array] $AcceptedKey = @(), [AllowEmptyCollection()] [array] $Mapping = @()
+        [AllowEmptyCollection()] [array] $Mapping = @()
     )
     if ($Package.Count -eq 0) { return }
     $families = @{}; $names = @{}; $monikers = @{}
@@ -169,7 +172,7 @@ function Get-NRPackageGarbage {
     foreach ($rule in @($Rules)) {
         $checks = @($rule.garbage['checks'])
         $moniker = if ($Mapping.Count -eq 0 -or -not $rule.packageFamilyName) { $null } else { [bool]$monikers[$rule.packageFamilyName.ToLowerInvariant()] }
-        Get-NRPackageFamilyGarbage -Rule $rule -AcceptedKey $AcceptedKey -Moniker $moniker `
+        Get-NRPackageFamilyGarbage -Rule $rule -Moniker $moniker `
             -Installed $families[([string]$rule.packageFamilyName).ToLowerInvariant()]
         if ('groupPackageInstalled' -in $checks) {
             $installed = $names[([string]$rule.groupPackageName).ToLowerInvariant()]
@@ -205,6 +208,15 @@ $script:NRCheckSignal = @(
             $Rule['service'] -notin $Check.Service },
         { param($Rule) "Service '$($Rule['service'])' does not exist" })
 )
+function Test-NRGarbageVisible {
+    [CmdletBinding()] [OutputType([bool])] param([Parameter(Mandatory)] [object] $Item,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [array] $AcceptedKey,
+        [Parameter(Mandatory)] [hashtable] $Deviation, [Parameter(Mandatory)] [hashtable] $Match,
+        [Parameter(Mandatory)] [hashtable] $Rule)
+    $accepted = $Item.Declaration.kind -eq 'accepted' -and (Get-NRAcceptedIdentity $Item.Declaration.templateKey $Item.Declaration.signal) -in $AcceptedKey
+    $realized = $Item.Signal -eq 'baseline-deviation' -and $Deviation[$Item.Name] -eq $Item.Declaration.enabled
+    -not $accepted -and -not $realized -and (Test-NRPredicate -Rule $Rule -Match $Match)
+}
 function Get-NRGarbage {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [hashtable] $Snapshot,
@@ -223,7 +235,8 @@ function Get-NRGarbage {
         [AllowEmptyCollection()] [array] $Service = @(),
         [AllowEmptyCollection()] [array] $HnsNetwork = @(),
         [hashtable] $Match = @{},
-        [AllowEmptyCollection()] [array] $AcceptedKey = @()
+        [AllowEmptyCollection()] [array] $AcceptedKey = @(),
+        [AllowEmptyCollection()] [array] $Deviation = @()
     )
     # Snapshot inventories unless overridden; empty means unknown.
     if ($InterfaceAlias.Count -eq 0) { $InterfaceAlias = @($Snapshot['interfaces']) }
@@ -236,7 +249,7 @@ function Get-NRGarbage {
     }
     $items = @(
         Get-NRDuplicateGarbage -Rules $rules -Mapping @($Snapshot['appContainerMappings'])
-        Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages) -AcceptedKey $AcceptedKey `
+        Get-NRPackageGarbage -Rules $rules -Package @($Snapshot.packages) `
             -Mapping @($Snapshot['appContainerMappings'])
         foreach ($rule in $rules) {
             foreach ($signal in $script:NRCheckSignal) {
@@ -247,10 +260,11 @@ function Get-NRGarbage {
         }
     )
     # Filter after detection so duplicates keep full context.
-    $byName = @{}
+    $byName = @{}; $declaredDeviation = @{}
     foreach ($rule in $rules) { $byName[$rule.name] = $rule }
+    foreach ($entry in $Deviation) { $declaredDeviation[$entry['name']] = $entry['enabled'] }
     @($items | Where-Object {
-            Test-NRPredicate -Rule $byName[$_.Name] -Match $Match
+            Test-NRGarbageVisible $_ $AcceptedKey $declaredDeviation $Match $byName[$_.Name]
         })
 }
 function Format-NRGarbageCommand {
@@ -280,7 +294,8 @@ function Format-NRGarbage {
     }
     if (-not $Item.Count) { 'No garbage candidates.'; return }
     $lines = foreach ($entry in $Item) {
-        "[$($entry.Confidence)] $($entry.Signal) $($entry.Name) - $($entry.Detail)`n  $($entry.Reason -replace "`n", "`n  ")"
+        $declare = $entry.Declaration | ConvertTo-Json -Compress
+        "[$($entry.Confidence)] $($entry.Signal) $($entry.Name) - $($entry.Detail)`n  $($entry.Reason -replace "`n", "`n  ")`n  Declare: $declare"
     }
     $lines -join "`n"
 }

@@ -63,6 +63,13 @@ function Get-NRDeviationItem {
         }
     }
 }
+function Get-NRInboundAllowItem {
+    [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
+        [Parameter(Mandatory)] [string] $Signal, [Parameter(Mandatory)] [bool] $IsNew)
+    $declaration = [ordered]@{ kind = 'accepted'; templateKey = $Rule.templateKey; signal = $Signal }
+    $seen = if ($IsNew) { 'first seen in this capture' } else { 'seen before this capture' }
+    Get-NRAttentionItem -Kind $Signal -Name $Rule.name -Detail "$($Rule.class) $($Rule.direction) $($Rule.protocol) port $($Rule.localPort) program $($Rule.program); $seen" -Snippet ($declaration | ConvertTo-Json -Compress) -Declaration ([pscustomobject]$declaration) -Command "Disable-NetFirewallRule -Name '$($Rule.name)'"
+}
 function Get-NRRuleItem {
     [CmdletBinding()] param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] $Rules,
@@ -74,18 +81,19 @@ function Get-NRRuleItem {
         foreach ($anomaly in @($rule.anomalies)) {
             Get-NRAttentionItem -Kind 'class-anomaly' -Name $rule.name -Detail "$($rule.class) rule has anomalous attribute: $anomaly"
         }
-        $declared = $rule.templateKey -in $AcceptedKey
         $isNew = $TemplateFirstSeen.ContainsKey($rule.templateKey) -and
         $TemplateFirstSeen[$rule.templateKey] -eq $CapturedAt
+        $signal = if ($rule.program -eq 'Any' -and
+            $rule.localPort -ne 'Any') {
+            'any-program-specific-port-inbound-allow'
+        } else { 'inbound-allow' }
+        $declared = (Get-NRAcceptedIdentity $rule.templateKey $signal) -in $AcceptedKey -or
+        ($signal -eq 'inbound-allow' -and
+        (Get-NRAcceptedIdentity $rule.templateKey `
+            'any-program-specific-port-inbound-allow') -in $AcceptedKey)
         $severity = Get-NRSeverity -Rule $rule -Disposition $rule.disposition -Declared $declared -IsNew $isNew
         if ($severity -eq 'attention') {
-            $kind = if ($isNew) { 'new-inbound-allow' } else { 'any-program-port' }
-            $declaration = [ordered]@{
-                kind = 'accepted'; templateKey = $rule.templateKey
-            }
-            Get-NRAttentionItem -Kind $kind -Name $rule.name `
-                -Detail "$($rule.class) $($rule.direction) $($rule.protocol) port $($rule.localPort) program $($rule.program)" `
-                -Snippet ($declaration | ConvertTo-Json -Compress) -Declaration ([pscustomobject]$declaration) -Command "Disable-NetFirewallRule -Name '$($rule.name)'"
+            Get-NRInboundAllowItem -Rule $rule -Signal $signal -IsNew $isNew
         }
     }
     foreach ($group in $Rules | Group-Object templateKey) {

@@ -310,14 +310,47 @@ InModuleScope PSNetRules {
                     -InterfaceAlias @('vEthernet (Default Switch)'))
             $allMissing[0].Signal | Should-Be 'interface-missing'
         }
-        It 'reports baseline deviation without a removal command when reportOnly' {
-            $rule = New-Rule @{ class = 'inbox'
-                deviation             = [pscustomobject]@{ EnabledDiffers = $true }
+        It 'reports baseline deviation unless the deviation declaration is realized' {
+            $rule = New-Rule @{ class = 'inbox'; policyId = 'inbox'
+                deviation = [pscustomobject]@{ EnabledDiffers = $true }
             }
             $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
                     -ProgramExists $script:exists -OwnerExists $script:exists)
             $items[0].Signal | Should-Be 'baseline-deviation'
             $items[0].Command | Should-Be ''
+            $items[0].Declaration.kind | Should-Be 'deviation'
+            $items[0].Declaration.policy | Should-Be 'inbox'
+            $items[0].Declaration.name | Should-Be 'Rule1'
+            $items[0].Declaration.enabled | Should-BeTrue
+            Format-NRGarbage -Item $items | Should-MatchString (
+                'Declare: \{"kind":"deviation","policy":"inbox","name":"Rule1","enabled":true\}')
+            $realized = @([ordered]@{ kind = 'deviation'; policy = 'inbox'
+                    name = 'Rule1'; enabled = $true
+                })
+            @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                    -Deviation $realized `
+                    -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+                Should-Be 0
+            $notRealized = @([ordered]@{ kind = 'deviation'; policy = 'inbox'
+                    name = 'Rule1'; enabled = $false
+                })
+            @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                    -Deviation $notRealized `
+                    -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+                Should-Be 1
+            $other = @([ordered]@{ kind = 'deviation'; policy = 'inbox'
+                    name = 'Other'; enabled = $true
+                })
+            @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
+                    -Deviation $other `
+                    -ProgramExists $script:exists -OwnerExists $script:exists).Count |
+                Should-Be 1
+            $rule.service = 'GoneService'
+            $snapshot = New-Snapshot @($rule)
+            $snapshot.services = @('OtherService')
+            $remaining = @(Get-NRGarbage -Snapshot $snapshot -Deviation $realized `
+                    -ProgramExists $script:exists -OwnerExists $script:exists)
+            @($remaining.Signal) | Should-BeCollection @('service-missing')
         }
     }
 
@@ -328,9 +361,15 @@ InModuleScope PSNetRules {
             }
             $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rule)) `
                     -ProgramExists $script:missing -OwnerExists $script:exists)
+            $items[0].Declaration.kind | Should-Be 'accepted'
+            $items[0].Declaration.signal | Should-Be 'program-missing'
             Format-NRGarbage -Item $items | Should-MatchString 'program-missing'
             Format-NRGarbage -Item $items |
                 Should-MatchString 'Rule One; Inbound Allow enabled TCP 5353; group Contoso Group'
+            Format-NRGarbage -Item $items | Should-MatchString (
+                'Declare: \{"kind":"accepted","templateKey":"residual\|Inbound","signal":"program-missing"\}')
+            Format-NRGarbage -Item $items -Commands |
+                Should-NotMatchString 'Declare:'
             Format-NRGarbage -Item $items -Commands | Should-Be (@(
                     '# [high] program-missing; Rule One; Inbound Allow enabled TCP 5353; group Contoso Group; C:\Gone\app.exe'
                     "#   Program 'C:\Gone\app.exe' does not exist"
@@ -485,7 +524,7 @@ InModuleScope PSNetRules {
                     -ProgramExists $script:missing -OwnerExists $script:exists)
             $text = Format-NRGarbage -Item $items
             $text -is [string] | Should-BeTrue
-            ($text -split "`n").Count | Should-Be 4
+            ($text -split "`n").Count | Should-Be 6
         }
     }
 
@@ -635,6 +674,7 @@ InModuleScope PSNetRules {
                     '    Group: Copilot'
                     "  AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
                     '  Template has 2 instances with no version to order them. Choose 1 instance to keep; in garbage -Commands, uncomment exactly 1 deletion command.'
+                    '  Declare: {"kind":"accepted","templateKey":"t1","signal":"superseded-version"}'
                     '[medium] superseded-version Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities - Copilot; Outbound Allow enabled TCP 5353; group Copilot; package Contoso.App_abcdefghijklm'
                     "  Duplicate instance: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
                     '    DisplayName: Microsoft 365 (Office)'
@@ -644,6 +684,7 @@ InModuleScope PSNetRules {
                     '    Group: Copilot'
                     "  AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
                     '  Template has 2 instances with no version to order them. Choose 1 instance to keep; in garbage -Commands, uncomment exactly 1 deletion command.'
+                    '  Declare: {"kind":"accepted","templateKey":"t1","signal":"superseded-version"}'
                 ) -join "`n")
             $commands = @(
                 '# [medium] superseded-version; 2 duplicate instances; choose 1 to keep'
@@ -833,11 +874,11 @@ InModuleScope PSNetRules {
             $items[0].Confidence | Should-Be 'low'
             $items[0].Reason | Should-Be "'windows_ie_ac_001' is not a package family name; origin unknown"
             @(Get-NRGarbage -Snapshot (New-Snapshot @($rule) $packages) `
-                    -AcceptedKey @('t-ie') `
+                    -AcceptedKey @("t-ie / package-family-unknown-origin") `
                     -ProgramExists $script:exists -OwnerExists $script:exists).Count |
                 Should-Be 0
             @(Get-NRGarbage -Snapshot (New-Snapshot @($rule) $packages) `
-                    -AcceptedKey @('other') `
+                    -AcceptedKey @("t-ie / service-missing") `
                     -ProgramExists $script:exists -OwnerExists $script:exists).Count |
                 Should-Be 1
             $empty = New-Rule @{ name = 'Empty-Out-Allow-AllCapabilities'
@@ -851,7 +892,7 @@ InModuleScope PSNetRules {
             $emptyItems[0].Signal | Should-Be 'package-family-unknown-origin'
             $emptyItems[0].Reason | Should-Be 'PackageFamilyName is empty; origin unknown'
             @(Get-NRGarbage -Snapshot (New-Snapshot @($empty) $packages) `
-                    -AcceptedKey @('t-empty') `
+                    -AcceptedKey @("t-empty / package-family-unknown-origin") `
                     -ProgramExists $script:exists -OwnerExists $script:exists).Count |
                 Should-Be 0
         }
@@ -890,6 +931,99 @@ InModuleScope PSNetRules {
                     -ProgramExists $script:exists -OwnerExists $script:exists)
             $bareItems[0].Confidence | Should-Be 'high'
             $bareItems[0].Reason | Should-NotMatchString 'AppContainer'
+        }
+    }
+    Describe 'accepted garbage signals' {
+        It 'suppresses every accepted garbage signal after detection' {
+            $rules = @(
+                (New-Rule @{ name = 'Exact-A'; class = 'guid-package'; templateKey = 't-exact' })
+                (New-Rule @{ name = 'Exact-B'; class = 'guid-package'; templateKey = 't-exact'
+                    fields = [ordered]@{ Name = 'Exact-B'; Enabled = 'True'; Protocol = 'TCP' }
+                })
+                (New-Rule @{ name = 'Old'; class = 'guid-program'; templateKey = 't-super'
+                    program = 'C:\App\1.0.0.0\app.exe'
+                    fields  = [ordered]@{ Name = 'Old'; Program = 'C:\App\1.0.0.0\app.exe' }
+                })
+                (New-Rule @{ name = 'New'; class = 'guid-program'; templateKey = 't-super'
+                    program = 'C:\App\2.0.0.0\app.exe'
+                    fields  = [ordered]@{ Name = 'New'; Program = 'C:\App\2.0.0.0\app.exe' }
+                })
+                (New-Rule @{ name = 'Service'; class = 'inbox'; templateKey = 't-service'
+                    service = 'GoneService'
+                    fields  = [ordered]@{ Name = 'Service'; Protocol = 'UDP' }
+                })
+                (New-Rule @{ name = 'Program'; class = 'residual'; templateKey = 't-program'
+                    program = 'C:\Gone\app.exe'
+                    fields  = [ordered]@{ Name = 'Program'; Protocol = 'ICMP' }
+                })
+                (New-Rule @{ name = 'Family'; class = 'capability'; templateKey = 't-family'
+                    packageFamilyName = 'Gone.App_abcdefghijklm'
+                    fields            = [ordered]@{ Name = 'Family'; Protocol = '1' }
+                })
+                (New-Rule @{ name = 'Unknown'; class = 'capability'; templateKey = 't-unknown'
+                    packageFamilyName = 'example-unknown-origin'
+                    fields            = [ordered]@{ Name = 'Unknown'; Protocol = '2' }
+                })
+                (New-Rule @{ name = 'Group'; class = 'capability'; templateKey = 't-group'
+                    packageFamilyName = 'Contoso.App_abcdefghijklm'
+                    group             = '@{Contoso.App_1.0.0.0_x64__abcdefghijklm?ms-resource://x}'
+                    fields            = [ordered]@{ Name = 'Group'; Protocol = '3' }
+                })
+                (New-Rule @{ name = 'Package'; class = 'guid-package'; templateKey = 't-package'
+                    groupPackageName = 'Gone.App'
+                    fields           = [ordered]@{ Name = 'Package'; Protocol = '4' }
+                })
+                (New-Rule @{ name = 'Version'; class = 'guid-package'; templateKey = 't-version'
+                    groupPackageName = 'Contoso.App'
+                    group            = '@{Contoso.App_1.0.0.0_x64__abcdefghijklm?ms-resource://x}'
+                    fields           = [ordered]@{ Name = 'Version'; Protocol = '5' }
+                })
+                (New-Rule @{ name = 'Owner'; class = 'capability'; templateKey = 't-owner'
+                    packageFamilyName = 'Contoso.App_abcdefghijklm'
+                    ownerKind         = 'user'; owner = 'S-1-5-21-1-2-3-1001'
+                    fields            = [ordered]@{ Name = 'Owner'; Protocol = '6' }
+                })
+                (New-Rule @{ name  = 'HNS Container Networking - {11111111-2222-3333-4444-555555555555}'
+                    class = 'hns'; templateKey = 't-interface'
+                    interfaceAlias = 'vEthernet (Gone)'
+                    fields         = [ordered]@{ Name = 'Interface'; Protocol = '7' }
+                })
+                (New-Rule @{ name  = 'HNS Container Networking - {22222222-3333-4444-5555-666666666666}'
+                    class = 'hns'; templateKey = 't-hns'
+                    interfaceAlias = 'OtherInterface'
+                    fields         = [ordered]@{ Name = 'Hns'; Protocol = '8' }
+                })
+            )
+            $packages = @(@{ name = 'Contoso.App'; familyName = 'Contoso.App_abcdefghijklm'
+                    fullName = 'x'; version = '2.0.0.0'
+                })
+            $snapshot = New-Snapshot $rules $packages
+            $snapshot.services = @('OtherService')
+            $snapshot.interfaces = @('OtherInterface')
+            $snapshot.hnsNetworks = @('11111111-2222-3333-4444-555555555555')
+            $programExists = { param($Path) $Path -ne 'C:\Gone\app.exe' }
+            $items = @(Get-NRGarbage -Snapshot $snapshot `
+                    -ProgramExists $programExists -OwnerExists $script:missing)
+            @($items.Signal | Sort-Object -Unique) | Should-BeCollection @(
+                'exact-duplicate', 'group-version-mismatch', 'hns-network-missing',
+                'interface-missing', 'owner-missing', 'package-family-missing',
+                'package-family-unknown-origin', 'package-missing',
+                'package-version-old', 'program-missing', 'service-missing',
+                'superseded-version')
+            $accepted = @($items | ForEach-Object {
+                    Get-NRAcceptedIdentity $_.Declaration.templateKey $_.Declaration.signal
+                })
+            @(Get-NRGarbage -Snapshot $snapshot -AcceptedKey $accepted `
+                    -ProgramExists $programExists -OwnerExists $script:missing).Count |
+                Should-Be 0
+            $serviceOnly = @($items | Where-Object Signal -EQ 'service-missing' |
+                    ForEach-Object {
+                        Get-NRAcceptedIdentity $_.Declaration.templateKey $_.Declaration.signal
+                    })
+            $remaining = @(Get-NRGarbage -Snapshot $snapshot -AcceptedKey $serviceOnly `
+                    -ProgramExists $programExists -OwnerExists $script:missing)
+            $remaining.Count | Should-Be ($items.Count - 1)
+            @($remaining.Signal) | Should-NotContainCollection 'service-missing'
         }
     }
     Describe 'Get-NRGarbage existence inventories' {

@@ -44,11 +44,11 @@ InModuleScope PSNetRules {
             $path = Join-Path $TestDrive 'declarations.json'
             @{
                 deviations = @(@{ policy = 'inbox'; name = 'Inbox-Rule'; enabled = $true })
-                accepted   = @(@{ templateKey = 'k1' })
+                accepted   = @(@{ templateKey = 'k1'; signal = 'service-missing' })
             } | ConvertTo-Json -Depth 4 | Set-Content $path
             $result = Read-NRDeclarationFile -Path $path
             $result.Deviations[0].name | Should-Be 'Inbox-Rule'
-            $result.Accepted[0].templateKey | Should-Be 'k1'
+            $result.Accepted[0].signal | Should-Be 'service-missing'
         }
         It 'tolerates a file without either section' {
             $path = Join-Path $TestDrive 'empty.json'
@@ -118,34 +118,65 @@ InModuleScope PSNetRules {
             @($report.Attention.Kind) | Should-ContainCollection 'class-anomaly'
             @($report.Attention.Kind) | Should-ContainCollection 'duplicate-template'
         }
-        It 'flags any-program ports unless accepted, and new inbound allows' {
-            $msi = New-Record @{
-                name = '{33333333-3333-3333-3333-333333333333}'; class = 'residual'
+        It 'flags inbound allows by accepted signal and first-seen state' {
+            $anyProgram = New-Record @{
+                name = 'Example-Service-In'; class = 'residual'
                 disposition = 'report'; policyId = $null; program = 'Any'
-                localPort = '32683'; templateKey = 'residual-key'; deviation = $null
+                localPort = '12345'; templateKey = 'residual-key'; deviation = $null
             }
-            $report = Get-NRReport -Snapshot (New-Snapshot @($msi)) `
+            $report = Get-NRReport -Snapshot (New-Snapshot @($anyProgram)) `
                 -Declaration $script:noDeclarations -RecordSummary $null
-            $report.Attention[0].Kind | Should-Be 'any-program-port'
-            $accepted = [pscustomobject]@{
+            $report.Attention[0].Kind |
+                Should-Be 'any-program-specific-port-inbound-allow'
+            $report.Attention[0].Detail |
+                Should-MatchString 'seen before this capture'
+            $report.Attention[0].Declaration.signal |
+                Should-Be 'any-program-specific-port-inbound-allow'
+            $weakAccepted = [pscustomobject]@{
                 Deviations = @()
-                Accepted   = @([ordered]@{ templateKey = 'residual-key' })
+                Accepted   = @([ordered]@{ templateKey = 'residual-key'; signal = 'inbound-allow' })
             }
-            (Get-NRReport -Snapshot (New-Snapshot @($msi)) -Declaration $accepted `
-                -RecordSummary $null).Attention.Count | Should-Be 0
+            (Get-NRReport -Snapshot (New-Snapshot @($anyProgram)) `
+                -Declaration $weakAccepted -RecordSummary $null).Attention.Count |
+                Should-Be 1
+            $strongAccepted = [pscustomobject]@{
+                Deviations = @()
+                Accepted   = @([ordered]@{
+                        templateKey = 'residual-key'
+                        signal      = 'any-program-specific-port-inbound-allow'
+                    })
+            }
+            (Get-NRReport -Snapshot (New-Snapshot @($anyProgram)) `
+                -Declaration $strongAccepted -RecordSummary $null).Attention.Count |
+                Should-Be 0
             $summary = [pscustomobject]@{
                 Templates = @{
                     'residual-key' = [pscustomobject]@{ FirstSeen = '2026-12-19T12:00:00+09:00' }
                 }
             }
+            $newAnyProgram = Get-NRReport -Snapshot (New-Snapshot @($anyProgram)) `
+                -Declaration $script:noDeclarations -RecordSummary $summary
+            $newAnyProgram.Attention[0].Kind |
+                Should-Be 'any-program-specific-port-inbound-allow'
+            $newAnyProgram.Attention[0].Detail |
+                Should-MatchString 'first seen in this capture'
             $newRule = New-Record @{
-                name = '{44444444-4444-4444-4444-444444444444}'; class = 'guid-program'
+                name = 'Example-App-In'; class = 'guid-program'
                 disposition = 'report'; policyId = $null; program = 'C:\App\app.exe'
-                localPort = 'Any'; templateKey = 'residual-key'; deviation = $null
+                localPort = '12345'; templateKey = 'residual-key'; deviation = $null
             }
             $newReport = Get-NRReport -Snapshot (New-Snapshot @($newRule)) `
                 -Declaration $script:noDeclarations -RecordSummary $summary
-            $newReport.Attention[0].Kind | Should-Be 'new-inbound-allow'
+            $newReport.Attention[0].Kind | Should-Be 'inbound-allow'
+            $newReport.Attention[0].Detail |
+                Should-MatchString 'first seen in this capture'
+            $newReport.Attention[0].Declaration.signal | Should-Be 'inbound-allow'
+            (Get-NRReport -Snapshot (New-Snapshot @($newRule)) `
+                -Declaration $weakAccepted -RecordSummary $summary).Attention.Count |
+                Should-Be 0
+            (Get-NRReport -Snapshot (New-Snapshot @($newRule)) `
+                -Declaration $strongAccepted -RecordSummary $summary).Attention.Count |
+                Should-Be 0
         }
     }
 

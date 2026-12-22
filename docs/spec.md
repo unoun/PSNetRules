@@ -119,11 +119,14 @@ capture した Firewall ルールは、分類ポリシー（3節）の述語に�
 { "kind": "deviation", "policy": "inbox", "name": "RemoteDesktop-UserMode-In-TCP", "enabled": true }
 ```
 
-- Program=Any で特定ポートの Inbound が開いているものはデフォルトで要確認とし、宣言すれば黙る。受容宣言はテンプレートキーだけを持つ。
+- 受容宣言（accepted）は、テンプレートキーと信号（`signal`）の組で、どのテンプレートのどの信号を受け入れたかを表す。`signal` は必須であり、identity はテンプレートキーと `signal` の組である。同じテンプレートでも信号が違えば別宣言として共存でき、同じ組の重複だけを検証エラーとする。signal がない宣言と、語彙にない signal は検証エラーとする。
 
 ```json
-{ "kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|12345|Any|Any|none|example service" }
+{ "kind": "accepted", "templateKey": "residual|Inbound|Allow|TCP|12345|Any|Any|none|example service", "signal": "any-program-specific-port-inbound-allow" }
 ```
+
+- accepted の signal 語彙は、report の `inbound-allow`、`any-program-specific-port-inbound-allow` と、garbage の `service-missing`、`program-missing`、`package-missing`、`package-version-old`、`package-family-missing`、`package-family-unknown-origin`、`group-version-mismatch`、`owner-missing`、`interface-missing`、`hns-network-missing`、`exact-duplicate`、`superseded-version` である。`baseline-deviation` は accepted の語彙に入れず、逸脱宣言で受け入れる。
+- report では、Program=Any で特定ポートの有効な Inbound Allow を、初出かどうかを問わず Kind `any-program-specific-port-inbound-allow` とし、それ以外の初出の有効な Inbound Allow を Kind `inbound-allow` とする。初出かどうかは Detail に書く。強い側の `any-program-specific-port-inbound-allow` を受け入れれば `inbound-allow` も覆い、逆は覆わない。accepted 済みの信号は report と garbage のどちらにも出さず、`backup -Garbage` の対象からも外す。
 
 - プロファイル・NRPT・Dynamic Keyword の宣言は全項目を持つ（6節）。宣言に書かれた項目だけを照合するので、一部だけ書くこともできる。
 - 宣言先が消えた宣言は報告するが、除去は実装しない。宣言の削除はユーザー自身が行う。
@@ -185,7 +188,7 @@ first-seen / last-seen、出現・消失は記録から導出する。
 | ID | `deletion` | `checks` | 信号 |
 | --- | --- | --- | --- |
 | inbox | reportOnly | `["deviation", "serviceExists"]` | 未宣言の逸脱（`baseline-deviation`）、対応サービスが無い（`service-missing`） |
-| capability | candidate | `["duplicate", "packageFamilyInstalled", "groupVersionMatchesInstalled", "ownerExists"]` | パッケージファミリーが無い（`package-family-missing`。発行者サフィックスのない値は由来不明 `package-family-unknown-origin` として低確信度で報告し、宣言があれば報告しない）、Group 内バージョンがインストール済みと違う（`group-version-mismatch`）、Owner のユーザー SID が無い（`owner-missing`）、重複 |
+| capability | candidate | `["duplicate", "packageFamilyInstalled", "groupVersionMatchesInstalled", "ownerExists"]` | パッケージファミリーが無い（`package-family-missing`。発行者サフィックスのない値は由来不明 `package-family-unknown-origin` として低確信度で報告し、その信号の accepted 宣言があれば報告しない）、Group 内バージョンがインストール済みと違う（`group-version-mismatch`）、Owner のユーザー SID が無い（`owner-missing`）、重複 |
 | guid-package | candidate | `["duplicate", "groupPackageInstalled"]` | リソース参照のパッケージが無い（`package-missing`）／古い（`package-version-old`）、重複 |
 | guid-program | candidate | `["duplicate", "programExists"]` | Program 実体が無い（`program-missing`）、重複 |
 | hns | candidate | `["duplicate", "interfaceExists", "hnsNetworkExists"]` | InterfaceAlias が現存しない（`interface-missing`。複数値では1つでも現存すれば現存と判定し、全て現存しない場合だけ候補にする）、名前内のネットワーク GUID が現存しない（`hns-network-missing`）、重複 |
@@ -193,8 +196,10 @@ first-seen / last-seen、出現・消失は記録から導出する。
 
 Program=Any でポートだけ開いているものはゴミではなく要確認とする。
 
+garbage の各項目には宣言を持たせる。`baseline-deviation` 以外の信号では、そのテンプレートと信号の accepted 宣言とし、候補一覧では理由の後に `Declare:` 行として、JSON では `Declaration` として出す。`baseline-deviation` では逸脱宣言（`kind` は `deviation`、ポリシー ID、ルール名、現在の Enabled）とし、同じく `Declare:` 行と `Declaration` に出す。`garbage -Commands` の削除コマンド出力には `Declare:` 行を混ぜない。accepted 済み信号の抑制は検出後に適用し、重複検出の文脈は保つ。`baseline-deviation` は、逸脱宣言の名前が一致し、宣言した Enabled と現在の Enabled が一致する場合だけ出さない。未宣言の逸脱と、宣言と違う Enabled の逸脱は出す。
+
 重複とみなすのは、実際のパケットに影響する条件が完全一致する場合だけとする。Name の違いは重複を妨げない。Owner は照合条件なので、Owner が違えば条件が違い重複ではない。ただしテンプレートキーは Owner 区分までしか見ないため、同一テンプレートの複数インスタンスは重複候補として報告するにとどめ、完全一致の証明とはしない。capability 形式（`PackageFamilyName` で絞り込む）と guid-package 形式（Package SID で絞り込む）は定義が異なるため、重複とはみなさない。
-同一テンプレートの複数インスタンスでは、バージョンで新旧が決まる場合だけ最新を示し、古い側を削除候補とする。Program と Group のどちらからもバージョンが取れず新旧を順序付けできない場合は、どれか1件を削除候補とは呼ばず、全インスタンスを1件ずつ候補一覧に出す。各項目の理由文は同一で、全インスタンスを `Duplicate instance` として名前・DisplayName・Group で対比できる形で並べ、AppContainer Mappings の DisplayName があればその行も続け、最後に1件を残して残りの削除コマンドだけコメントを外すよう指示する。3件以上でも同じで、コメントを外すのはインスタンス数から1を引いた件数である。`garbage -Commands` ではグループにつき1ブロックだけ出し、全インスタンスの削除コマンドをコメント状態で並べるため、そのまま実行しても何も削除されず、残す側を決めてから削除する側の行だけコメントを外せる。`garbage -Json` の各項目の `Command` にも、コメント状態の全削除コマンドを改行区切りで入れる。`-Match` で一部だけに絞っても、理由文と `Command` にはグループ全体の判断材料とコメント状態の全コマンドを残す。`backup -Garbage` では全インスタンスを対象にする。`garbage.deletion` が `reportOnly` のインスタンスについては削除コマンドを出さず、混在する場合は削除候補であるインスタンスのコマンドだけをコメント状態で並べ、全件が `reportOnly` の場合は削除コマンドを出さない。いずれの場合も理由文は複数行とし、名前の行の下に DisplayName と Group をインデントして対比できる形で併記する。候補一覧では理由文の各行をインデントして出し、`garbage -Commands` では理由文の各行を PowerShell コメント行として出す。完全重複（`exact-duplicate`）の理由文も同じ複数行の形とする。
+同一テンプレートの複数インスタンスでは、バージョンで新旧が決まる場合だけ最新を示し、古い側を削除候補とする。Program と Group のどちらからもバージョンが取れず新旧を順序付けできない場合は、どれか1件を削除候補とは呼ばず、全インスタンスを1件ずつ候補一覧に出す。各項目の理由文は同一で、全インスタンスを `Duplicate instance` として名前・DisplayName・Group で対比できる形で並べ、AppContainer Mappings の DisplayName があればその行も続け、最後に1件を残して残りの削除コマンドだけコメントを外すよう指示する。3件以上でも同じで、コメントを外すのはインスタンス数から1を引いた件数である。`garbage -Commands` ではグループにつき1ブロックだけ出し、全インスタンスの削除コマンドをコメント状態で並べるため、そのまま実行しても何も削除されず、残す側を決めてから削除する側の行だけコメントを外せる。`garbage -Json` の各項目の `Command` にも、コメント状態の全削除コマンドを改行区切りで入れる。`-Match` で一部だけに絞っても、理由文と `Command` にはグループ全体の判断材料とコメント状態の全コマンドを残す。`backup -Garbage` では accepted 済み信号を除く全インスタンスを対象にする。`garbage.deletion` が `reportOnly` のインスタンスについては削除コマンドを出さず、混在する場合は削除候補であるインスタンスのコマンドだけをコメント状態で並べ、全件が `reportOnly` の場合は削除コマンドを出さない。いずれの場合も理由文は複数行とし、名前の行の下に DisplayName と Group をインデントして対比できる形で併記する。候補一覧では理由文の各行をインデントして出し、`garbage -Commands` では理由文の各行を PowerShell コメント行として出す。完全重複（`exact-duplicate`）の理由文も同じ複数行の形とする。
 
 ファミリーの存在確認にはパッケージ一覧の capture が要る。全ユーザー分の取得（`Get-AppxPackage -AllUsers`）には管理者権限が要る。
 存在確認の対象（インターフェース名、サービス名、HNS ネットワーク GUID）も capture 時に snapshot へ記録し、garbage は snapshot だけで判定する。記録がない・空の場合は不明として、その信号は出さない。HNS ネットワーク一覧は `Get-HnsNetwork` が使える環境でのみ取得する。
@@ -203,7 +208,7 @@ AppContainer Mappings の Moniker は、`package-family-missing` と `package-fa
 
 ## 11. 報告の重大度
 
-- **要確認**（個別表示）: residual・guid-program の新規 Inbound Allow、未宣言の inbox 逸脱、基準線ルールがない `deviation` 処分ルール（`deviation-baseline-missing`）、ignore 対象クラスの異常属性、宣言した逸脱が戻された、Program=Any で特定ポートの Inbound（未宣言のもの）
+- **要確認**（個別表示）: 初出の Inbound Allow（`inbound-allow`）、Program=Any で特定ポートの Inbound Allow（`any-program-specific-port-inbound-allow`、初出かどうかを問わない）、未宣言の inbox 逸脱、基準線ルールがない `deviation` 処分ルール（`deviation-baseline-missing`）、ignore 対象クラスの異常属性、宣言した逸脱が戻されたもの。accepted 済みの信号は出さない
 - **要約表示**（件数と代表例）: Outbound の新規テンプレート件数、クラス定義の `summary.countDelta` が真のクラスの件数の前回 capture からの増減（デフォルトでは capability）、SystemDefaults ベースライン自体の変更（前回 capture のベースラインハッシュとの比較）。前回 capture がなければ増減・変更は主張しない
 - **別レポート**: ゴミ候補。diff に混ぜず、掃除したいときに見る
 
@@ -274,7 +279,7 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
 - `init [-ConfigDir <path>] [-WhatIf]`: 設定ディレクトリと空の宣言ファイルを作る。デフォルトポリシーはコピーせず参照する。初回だけ使う。
 - `capture [-ConfigDir <path>] [-Full] [-WhatIf]`: 管理者コンソールで実行する。`-Full` は inbox 系の全フィールド照合を強制する。snapshot 上書き、記録追記、compaction、バックアップ保持判定まで行い、最後に件数サマリを出す。
 - `report [-ConfigDir <path>] [-Json]`: 要確認（Attention）と要約（Summary）を出す。各項目には次の一手として、宣言用 JSON スニペット（`Snippet`、構造化形は `Declaration`）か実行用コマンド文字列（`Command`）を添える。`-Json` では `Attention` / `Summary` / `ExitCode` を持つオブジェクトを出す。出力形式の詳細は `docs/report-and-declare-formats.md` に定める。
-- `garbage [-ConfigDir <path>] [-Match <述語>] [-Commands] [-Json]`: ゴミ候補の別レポート。`-Match` は候補ルールへの述語絞り込みで、検出自体は全ルールを文脈として行う。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。`-Json` では候補一覧を JSON で出し、各項目は `Name`・`Class`・`Signal`・`Confidence`・`Reason`・`Detail`・`Command` を持つ。`garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、`-Commands` には含まれず、`Command` は空文字列である。通常は各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Group・Program または Package を1行の PowerShell コメントとして付け、理由は行ごとにコメント化して続ける。GUID 名でも消してよいか判断できるようにするためである。候補一覧にも同じ判断材料（Group を含む）を添え、理由の各行をインデントして出す。バージョンで新旧を順序付けできない同一テンプレート重複は例外で、全インスタンスを候補一覧と `-Json` に1件ずつ出し、同一の理由文で全インスタンスを対比する。`-Commands` ではグループにつき1ブロックだけ出し、見出しにインスタンス数と1件を残す指示を付け、全インスタンスの削除コマンドをコメント状態で並べる。各項目の `Command` もコメント状態の全削除コマンドを改行区切りで持ち、`-Match` で一部だけに絞ってもグループ全体の理由文と全コマンドが残る。
+- `garbage [-ConfigDir <path>] [-Match <述語>] [-Commands] [-Json]`: ゴミ候補の別レポート。`-Match` は候補ルールへの述語絞り込みで、検出自体は全ルールを文脈として行う。理由と確信度を付け、`-Commands` で削除コマンド文字列をまとめて出す。`-Json` では候補一覧を JSON で出し、各項目は `Name`・`Class`・`Signal`・`Confidence`・`Reason`・`Detail`・`Command`・`Declaration` を持つ。候補一覧では理由の後に `Declare:` 行として同じ宣言を出し、`-Commands` には混ぜない。accepted 済みの信号と、逸脱宣言どおりに実現している `baseline-deviation` は出さない。`garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、`-Commands` には含まれず、`Command` は空文字列である。通常は各コマンドの直前に、確信度・シグナル（同一ルールの複数シグナルは集約）・DisplayName・Direction/Action/Enabled・プロトコル/ポート・Group・Program または Package を1行の PowerShell コメントとして付け、理由は行ごとにコメント化して続ける。GUID 名でも消してよいか判断できるようにするためである。候補一覧にも同じ判断材料（Group を含む）を添え、理由の各行をインデントして出す。バージョンで新旧を順序付けできない同一テンプレート重複は例外で、全インスタンスを候補一覧と `-Json` に1件ずつ出し、同一の理由文で全インスタンスを対比する。`-Commands` ではグループにつき1ブロックだけ出し、見出しにインスタンス数と1件を残す指示を付け、全インスタンスの削除コマンドをコメント状態で並べる。各項目の `Command` もコメント状態の全削除コマンドを改行区切りで持ち、`-Match` で一部だけに絞ってもグループ全体の理由文と全コマンドが残る。
 - `explain [-ConfigDir <path>] -Name <ルール名>`: そのルールの分類、クラス定義と処分上書きの各条件の判定、異常チェック結果、記録上の初見・最終確認を JSON で出す。`-Name` はルールの Name（完全一致）で必須である。snapshot に無い名前は、宣言と記録から答える。出力は snapshot 時点の内容であり、OS の現在の状態ではない。出力フィールドは次のとおりである。
   - `Name`: 指定されたルール名。`Found`: snapshot にその名前のルールがあるかどうか。`CapturedAt`: snapshot の capture 日時（snapshot の `capturedAt`）。
   - `Rule`: snapshot のルール記録そのもの（全フィールド）。見つからなければ null。
@@ -284,7 +289,7 @@ mock の適切さの担保: mock が正しくないと実装も正しくなら�
   - `RecordTemplates`: snapshot に無い場合に、記録から名前を含むテンプレートを引いた一覧（見つかった場合は空）。
 - `validate [-ConfigDir <path>] [-Json]`: 設定（`settings.json` を含む）・ポリシー・宣言の検証。全体一致のクラス定義がないポリシーもここで検証エラーとする。到達不能ポリシーの警告もここで行う。`-Json` では `Errors` / `Warnings` / `Valid` を出し、`Errors` には `settings.json` の検証エラーも含め、エラーがあれば `Valid` は false とする。
 - `policy [-ConfigDir <path>] [-Json]`: 現在のポリシーを最新 capture へ適用したら処分、クラス、または PolicyId が変わるルールの一覧を出す。`-Json` では変更一覧を JSON で出す。ここでいう policy は分類ポリシーのことであり、Windows のグループポリシーではない。
-- `backup [-ConfigDir <path>] [-Name <ルール名>] [-TemplateKey <キー>] [-Garbage] [-Match <述語>] [-WhatIf]`: 対象ルールの全情報をバックアップファイルへ JSON 出力する。対象指定は名前（`-Name`）、テンプレート（`-TemplateKey`）、ゴミ候補一括（`-Garbage`）、述語（`-Match`）で、複数指定した場合は和集合とする。
+- `backup [-ConfigDir <path>] [-Name <ルール名>] [-TemplateKey <キー>] [-Garbage] [-Match <述語>] [-WhatIf]`: 対象ルールの全情報をバックアップファイルへ JSON 出力する。対象指定は名前（`-Name`）、テンプレート（`-TemplateKey`）、ゴミ候補一括（`-Garbage`）、述語（`-Match`）で、複数指定した場合は和集合とする。`-Garbage` は accepted 済みの信号を対象に含めない。
 - `search [-ConfigDir <path>] [-Match <述語>] [-Json]`: ポリシーのマッチ条件と同じ述語エンジンを使う。`-Json` では一致ルールを JSON で出す。述語評価はポリシー・search・backup 対象指定・garbage 絞り込みで共用する。述語のテキスト形式は `field=value`（等値）／`field~regex`（正規表現、name・group・owner・program・displayName・packageFamilyName・groupPackageName のみ）をカンマ区切りで AND する形とする（例: `direction=Inbound,program~Dropbox,enabled=true`）。真偽フィールド（inSystemDefaults・hasPackage・hasPackageFamilyName・hasGroupPackageName・enabled）は `true`／`false` を取る。search では空文字列は全件一致とし、backup と garbage では `-Match` 省略・空文字列を述語指定なしとする。正規表現値にカンマは含められない。
 - `declare [-ConfigDir <path>] [-InputFile <path>] [-WhatIf]`: 宣言 JSON を標準入力か `-InputFile` のファイルから受け取り、宣言ファイルにマージする。受け入れる形式は、種別付き宣言オブジェクト1件、その配列、`report -Json` の出力全体の3つである。report 形式では `Attention` の各項目の `Declaration` のうち `null` でないものだけを取り込み、1件もなければエラーとする。`Summary` は取り込まない。同じ identity の宣言が既にある場合、内容が同じなら無変更、違うなら差分を表示して置き換える。マージ結果は検証を通してから、ロック下で原子的に書き込む。壊れた入力は受け付けない。これは自分の宣言ファイルの書き換えであり、OS への副作用ではない。入力形式の詳細は `docs/report-and-declare-formats.md` に定める。
 

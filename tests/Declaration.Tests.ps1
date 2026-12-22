@@ -167,13 +167,41 @@ InModuleScope PSNetRules {
                 Should-BeCollection @('127.0.0.1')
         }
         It 'accepts an array and WhatIf writes nothing' {
-            $input = '[{"kind":"accepted","templateKey":"k"},' +
+            $input = '[{"kind":"accepted","templateKey":"k","signal":"service-missing"},' +
             '{"kind":"profile","name":"Public","enabled":true}]'
             Invoke-NRDeclare -Path $script:path -InputText $input `
                 -PolicyId @('inbox') -WhatIf | Should-MatchString 'Added accepted'
             (Read-NRDeclarationFile -Path $script:path).Accepted.Count | Should-Be 0
             $null = Invoke-NRDeclare -Path $script:path -InputText $input -PolicyId @('inbox')
             (Read-NRDeclarationFile -Path $script:path).Profiles.Count | Should-Be 1
+        }
+        It 'keeps different accepted signals for one template separate' {
+            $input = '[{"kind":"accepted","templateKey":"k","signal":"service-missing"},' +
+            '{"kind":"accepted","templateKey":"k","signal":"program-missing"}]'
+            $output = Invoke-NRDeclare -Path $script:path -InputText $input `
+                -PolicyId @('inbox')
+            @($output -split "`n" | Where-Object { $_ -match 'Added accepted' }).Count |
+                Should-Be 2
+            (Read-NRDeclarationFile -Path $script:path).Accepted.Count | Should-Be 2
+            Invoke-NRDeclare -Path $script:path -InputText $input `
+                -PolicyId @('inbox') | Should-MatchString 'Unchanged accepted'
+            { Invoke-NRDeclare -Path $script:path `
+                    -InputText '{"kind":"accepted","templateKey":"k"}' `
+                    -PolicyId @('inbox') } | Should-Throw '*has no signal*'
+            { Invoke-NRDeclare -Path $script:path `
+                    -InputText '{"kind":"accepted","templateKey":"k","signal":"nope"}' `
+                    -PolicyId @('inbox') } | Should-Throw '*unknown signal*'
+            '{"deviations":[],"accepted":[{"templateKey":"old"}]}' |
+                Set-Content $script:path
+            { Invoke-NRDeclare -Path $script:path `
+                    -InputText '{"kind":"accepted","templateKey":"k","signal":"service-missing"}' `
+                    -PolicyId @('inbox') } | Should-Throw '*has no signal*;*without identity*'
+            '{"deviations":[],"accepted":[{"templateKey":"old","signal":"service-missing"},' +
+            '{"templateKey":"old","signal":"service-missing"}]}' |
+                Set-Content $script:path
+            { Invoke-NRDeclare -Path $script:path `
+                    -InputText '{"kind":"accepted","templateKey":"k","signal":"service-missing"}' `
+                    -PolicyId @('inbox') } | Should-Throw '*duplicate accepted*'
         }
         It 'rejects broken input without writing' {
             { Invoke-NRDeclare -Path $script:path -InputText '{"kind":"nope"}' `
@@ -244,7 +272,7 @@ InModuleScope PSNetRules {
             $input = '{"Attention":[{"Kind":"x"},' +
             '{"Kind":"y","Declaration":null},' +
             '{"Kind":"z","Declaration":' +
-            '{"kind":"accepted","templateKey":"k"}}],' +
+            '{"kind":"accepted","templateKey":"k","signal":"inbound-allow"}}],' +
             '"Summary":{},"ExitCode":1}'
             Invoke-NRDeclare -Path $script:path -InputText $input `
                 -PolicyId @('inbox') | Should-MatchString 'Added accepted'
@@ -285,7 +313,7 @@ InModuleScope PSNetRules {
             @(Get-NRAllowedField -Kind deviation) |
                 Should-BeCollection @('kind', 'policy', 'name', 'enabled')
             @(Get-NRAllowedField -Kind accepted) |
-                Should-BeCollection @('kind', 'templateKey')
+                Should-BeCollection @('kind', 'templateKey', 'signal')
             @(Get-NRAllowedField -Kind profile) -contains 'logFileName' |
                 Should-BeTrue
             @(Get-NRAllowedField -Kind nrpt) -contains 'namespace' | Should-BeTrue
@@ -309,7 +337,12 @@ InModuleScope PSNetRules {
             Get-NRDeclarationIdentity -Kind deviation `
                 -Entry ([ordered]@{ name = 'Rule-A' }) | Should-Be 'rule-a'
             Get-NRDeclarationIdentity -Kind accepted `
-                -Entry ([ordered]@{ templateKey = 'K' }) | Should-Be 'k'
+                -Entry ([ordered]@{ templateKey = 'K'; signal = 'service-missing' }) |
+                Should-Be "k / service-missing"
+            Get-NRDeclarationIdentity -Kind accepted `
+                -Entry ([ordered]@{ templateKey = 'K' }) | Should-Be ''
+            Get-NRDeclarationIdentity -Kind accepted `
+                -Entry ([ordered]@{ signal = 'service-missing' }) | Should-Be ''
             Get-NRDeclarationIdentity -Kind nrpt -Entry ([ordered]@{}) |
                 Should-Be ''
             Get-NRDeclarationIdentity -Kind profile -Entry ([ordered]@{}) |
@@ -339,10 +372,10 @@ InModuleScope PSNetRules {
             @(Get-NRDeclarationSection -Declaration ([pscustomobject]@{}) `
                     -Kind profile).Count | Should-Be 0
             $plain = [pscustomobject]@{
-                Accepted = @([ordered]@{ templateKey = 'k' })
+                Accepted = @([ordered]@{ templateKey = 'k'; signal = 'service-missing' })
             }
-            @(Get-NRDeclarationSection -Declaration $plain -Kind accepted)[0]['templateKey'] |
-                Should-Be 'k'
+            @(Get-NRDeclarationSection -Declaration $plain -Kind accepted)[0]['signal'] |
+                Should-Be 'service-missing'
         }
         It 'reports unknown fields, bad profiles, and deviation errors' {
             $declaration = [pscustomobject]@{
@@ -448,16 +481,58 @@ InModuleScope PSNetRules {
         It 'reports missing and duplicate identities directly' {
             $declaration = [pscustomobject]@{
                 Deviations = @(); Accepted = @(
-                    [ordered]@{ kind = 'accepted'; templateKey = 'k' }
-                    [ordered]@{ kind = 'accepted'; templateKey = 'K' }
-                    [ordered]@{ kind = 'accepted' }
+                    [ordered]@{ kind = 'accepted'; templateKey = 'k'; signal = 'service-missing' }
+                    [ordered]@{ kind = 'accepted'; templateKey = 'K'; signal = 'service-missing' }
+                    [ordered]@{ kind = 'accepted'; templateKey = 'k'; signal = 'program-missing' }
+                    [ordered]@{ kind = 'accepted'; templateKey = 'missing-signal' }
+                    [ordered]@{ kind = 'accepted'; templateKey = 'unknown'; signal = 'baseline-deviation' }
+                    [ordered]@{ kind = 'accepted'; signal = 'service-missing' }
                 )
                 Profiles = @(); Nrpt = @(); DynamicKeywords = @()
             }
             $errors = @(Get-NRDeclarationError -Declaration $declaration `
                     -PolicyId @('inbox'))
-            $errors -join "`n" | Should-MatchString 'duplicate accepted'
+            @($errors | Where-Object { $_ -match 'duplicate accepted' }).Count |
+                Should-Be 1
             $errors -join "`n" | Should-MatchString 'without identity'
+            $errors -join "`n" | Should-MatchString 'has no signal'
+            $errors -join "`n" | Should-MatchString "unknown signal 'baseline-deviation'"
+            @(Get-NRDeclarationEntryError -Kind accepted `
+                    -Entry ([ordered]@{ templateKey = 'k' }) -PolicyId @('inbox')).Count |
+                Should-Be 1
+            @(Get-NRDeclarationEntryError -Kind deviation `
+                    -Entry ([ordered]@{ name = 'A'; policy = 'inbox'; enabled = $true; signal = 'nope' }) `
+                    -PolicyId @('inbox')).Count | Should-Be 1
+        }
+        It 'keeps accepted signal vocabulary in sync with code and docs' {
+            $expected = @('inbound-allow',
+                'any-program-specific-port-inbound-allow', 'service-missing',
+                'program-missing', 'package-missing', 'package-version-old',
+                'package-family-missing', 'package-family-unknown-origin',
+                'group-version-mismatch', 'owner-missing', 'interface-missing',
+                'hns-network-missing', 'exact-duplicate', 'superseded-version')
+            @($script:NRAcceptedSignal) | Should-BeCollection $expected
+            $garbage = Get-Content -LiteralPath "$PSScriptRoot/../src/PSNetRules.Garbage.ps1" -Raw
+            $garbageSignal = @(
+                [regex]::Matches($garbage, "Signal '([^']+)'") |
+                    ForEach-Object { $_.Groups[1].Value }
+                    [regex]::Matches($garbage, "@\('[^']+', '([^']+)', '(?:high|medium|low)',\s*\{") |
+                        ForEach-Object { $_.Groups[1].Value }
+                    ) | Sort-Object -Unique
+                    @($garbageSignal) | Should-BeCollection @(
+                        @($expected[2..($expected.Count - 1)]) + 'baseline-deviation' |
+                            Sort-Object)
+            $report = Get-Content -LiteralPath "$PSScriptRoot/../src/PSNetRules.Report.ps1" -Raw
+            foreach ($signal in $expected[0..1]) {
+                $report | Should-MatchString "'$signal'"
+            }
+            foreach ($path in '../docs/spec.md',
+                '../docs/report-and-declare-formats.md') {
+                $text = Get-Content -LiteralPath "$PSScriptRoot/$path" -Raw
+                foreach ($signal in $expected) {
+                    $text | Should-MatchString ([regex]::Escape($signal))
+                }
+            }
         }
         It 'skips unknown fields and uses actual identity in commands' {
             $declared = [ordered]@{ kind = 'nrpt'; namespace = @('.a')

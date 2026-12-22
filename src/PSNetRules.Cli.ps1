@@ -67,6 +67,8 @@ function Invoke-NRReportCommand {
         $accepted = Get-NRAcceptedKey -Declaration $state.Declaration
         $items = @(Get-NRGarbage -Snapshot $state.Snapshot `
                 -AcceptedKey $accepted `
+                -Deviation @(Get-NRDeclarationSection `
+                    -Declaration $state.Declaration -Kind deviation) `
                 -Match (ConvertFrom-NRSearchText -Text $Ctx.Options.Match))
         New-NRResult $(if ($items.Count -gt 0) { 1 } else { 0 }) `
             -Json $Ctx.Options.Json -Data $items `
@@ -130,7 +132,9 @@ function Invoke-NRBackupCommand {
     $snapshot = $state.Snapshot
     $accepted = Get-NRAcceptedKey -Declaration $state.Declaration
     $garbageNames = if ($opt.Garbage) {
-        @(Get-NRGarbage -Snapshot $snapshot -AcceptedKey $accepted |
+        @(Get-NRGarbage -Snapshot $snapshot -AcceptedKey $accepted `
+                -Deviation @(Get-NRDeclarationSection `
+                    -Declaration $state.Declaration -Kind deviation) |
                 Where-Object { $_.Command -or $_.Reason -like 'Duplicate instance:*' } |
                 ForEach-Object { $_.Name })
     } else { @() }

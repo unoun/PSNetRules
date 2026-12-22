@@ -8,7 +8,8 @@
   "reportPath": "reports/ps-mutation-declaration-a.json",
   "sandboxSubtrees": [
     "src",
-    "tests"
+    "tests",
+    "docs"
   ],
   "tests": {
     "src/PSNetRules.Declaration.ps1": [

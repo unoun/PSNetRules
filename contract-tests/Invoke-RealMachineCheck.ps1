@@ -270,7 +270,7 @@ Invoke-CheckStep 'CLI report, garbage, explain, search, validate, policy, backup
     Invoke-CheckProcess -Argument @('-File', $cliPath, 'backup',
         '-ConfigDir', $configDir, '-Garbage')
     $declareInput = Join-Path $workDir 'declare-input.json'
-    '{"kind":"accepted","templateKey":"real-machine-check"}' |
+    '{"kind":"accepted","templateKey":"real-machine-check","signal":"inbound-allow"}' |
         Set-Content -LiteralPath $declareInput
     Invoke-CheckProcess -Argument @('-File', $cliPath, 'declare',
         '-ConfigDir', $configDir, '-InputFile', $declareInput, '-WhatIf')
