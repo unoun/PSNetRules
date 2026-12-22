@@ -4,14 +4,19 @@
     Runs every PSNetRules quality gate and reports a pass/fail summary.
 
 .DESCRIPTION
-    Runs, in order: PSScriptAnalyzer (zero findings), the formatter
-    check (every PowerShell file in canonical Invoke-Formatter form,
-    see Format-Code.ps1), PSComplexity
-    (cyclomatic and cognitive at most 15 over src/), markdownlint over
+    Runs, in order: PSScriptAnalyzer (zero findings over the root and
+    contract-tests scripts, through PSNetRules.PSScriptAnalyzer.ps1),
+    the formatter check (every PowerShell file in canonical
+    Invoke-Formatter form, see Format-Code.ps1), PSComplexity
+    (cyclomatic and cognitive at most 15 over src/, through
+    PSNetRules.PSComplexity.ps1), markdownlint over
     README.md and the specification documents, the Pester suite with
     its coverage target, a Measure-Performance.ps1 smoke run on a
     small synthetic inventory (so the helper script cannot drift from
-    the internal shapes it passes), every PSMutant shard under
+    the internal shapes it passes), a stale-session check that loads an
+    older Config module at the same path before running
+    Measure-Performance.ps1 and PSNetRules.ps1 in that session, every
+    PSMutant shard under
     configs/ (all 13
     operators, break 100, one process per shard), and the budget gates
     from docs/spec.md section 13 (product code lines, mutants per
@@ -135,36 +140,52 @@ function Invoke-ChildPwsh {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string[]] $ArgumentList
+        [string[]] $ArgumentList,
+        [switch] $CaptureOutput
     )
 
-    $process = Start-Process -FilePath $pwshPath -ArgumentList $ArgumentList `
-        -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru `
-        -RedirectStandardInput $emptyStdin
-    if ($process.ExitCode -ne 0) {
-        throw "Child pwsh exited with code $($process.ExitCode): $($ArgumentList -join ' ')"
+    if (-not $CaptureOutput) {
+        $process = Start-Process -FilePath $pwshPath -ArgumentList $ArgumentList `
+            -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru `
+            -RedirectStandardInput $emptyStdin
+        if ($process.ExitCode -ne 0) {
+            throw "Child pwsh exited with code $($process.ExitCode): $($ArgumentList -join ' ')"
+        }
+        return
+    }
+    $stdoutPath = Join-Path ([System.IO.Path]::GetTempPath()) `
+    ('psnetrules-child-' + [guid]::NewGuid().ToString('N') + '.out')
+    $stderrPath = "$stdoutPath.err"
+    try {
+        $process = Start-Process -FilePath $pwshPath -ArgumentList $ArgumentList `
+            -WorkingDirectory $repositoryRoot -NoNewWindow -Wait -PassThru `
+            -RedirectStandardInput $emptyStdin `
+            -RedirectStandardOutput $stdoutPath `
+            -RedirectStandardError $stderrPath
+        if ($process.ExitCode -ne 0) {
+            foreach ($path in $stdoutPath, $stderrPath) {
+                if (Test-Path -LiteralPath $path) {
+                    foreach ($line in Get-Content -LiteralPath $path) {
+                        Write-Information $line -InformationAction Continue
+                    }
+                }
+            }
+            throw "Child pwsh exited with code $($process.ExitCode): $($ArgumentList -join ' ')"
+        }
+    } finally {
+        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force `
+            -ErrorAction Ignore
     }
 }
 
-# --- PSScriptAnalyzer: zero findings across the repository. ---
+# --- PSScriptAnalyzer: run the helper script itself, so it cannot drift
+# from the gate. Its scope is the root and contract-tests scripts. ---
 $null = Invoke-Gate -Name 'PSScriptAnalyzer' -Body {
-    Import-Module PSScriptAnalyzer -ErrorAction Stop
-    $findings = @(
-        Invoke-ScriptAnalyzer `
-            -Path $repositoryRoot `
-            -CustomRulePath (Join-Path $repositoryRoot 'PSScriptAnalyzerRules.psm1') `
-            -IncludeDefaultRules `
-            -Settings (Join-Path $repositoryRoot 'PSScriptAnalyzerSettings.psd1')
+    $analyzer = Join-Path $repositoryRoot 'PSNetRules.PSScriptAnalyzer.ps1'
+    Invoke-ChildPwsh -CaptureOutput -ArgumentList @(
+        '-NoProfile', '-File', "`"$analyzer`""
     )
-    if ($findings.Count -gt 0) {
-        foreach ($finding in $findings) {
-            Write-Information (('  {0}:{1} [{2}/{3}] {4}' -f $finding.ScriptPath,
-                    $finding.Line, $finding.RuleName, $finding.Severity,
-                    $finding.Message)) -InformationAction Continue
-        }
-        throw "PSScriptAnalyzer reported $($findings.Count) finding(s)."
-    }
-    '0 findings'
+    '0 findings (root and contract-tests, through PSNetRules.PSScriptAnalyzer.ps1)'
 }
 
 # --- Formatter: every PowerShell file in canonical form. ---
@@ -176,25 +197,14 @@ $null = Invoke-Gate -Name 'Formatter' -Body {
     'all PowerShell files formatted (FormatterSettings.psd1)'
 }
 
-# --- PSComplexity: at most 15 over src/. ---
+# --- PSComplexity: run the helper script itself. Output is captured and
+# shown only on failure, where its table names the violating units. ---
 $null = Invoke-Gate -Name 'PSComplexity' -Body {
-    Import-Module PSComplexity -ErrorAction Stop
-    $srcPath = Join-Path $repositoryRoot 'src'
-    $measurements = @(Measure-PSComplexity -Path $srcPath -Recurse)
-    $violations = @($measurements |
-            Where-Object { $_.Cyclomatic -gt 15 -or $_.Cognitive -gt 15 } |
-            Sort-Object File, Line)
-    if ($violations.Count -gt 0) {
-        Write-Information 'PSComplexity violations (limit 15):' -InformationAction Continue
-        foreach ($violation in $violations) {
-            Write-Information (('  {0}:{1} {2} cyclomatic={3} cognitive={4}' -f
-                    $violation.File, $violation.Line, $violation.Unit,
-                    $violation.Cyclomatic, $violation.Cognitive)) `
-                -InformationAction Continue
-        }
-        throw "PSComplexity gate failed: $($violations.Count) unit(s) exceed 15."
-    }
-    'max cyclomatic/cognitive <= 15 (src, recursive)'
+    $complexity = Join-Path $repositoryRoot 'PSNetRules.PSComplexity.ps1'
+    Invoke-ChildPwsh -CaptureOutput -ArgumentList @(
+        '-NoProfile', '-File', "`"$complexity`""
+    )
+    'max cyclomatic/cognitive <= 15 (src, recursive, through PSNetRules.PSComplexity.ps1)'
 }
 
 # --- markdownlint: README and the specification documents, config in
@@ -243,6 +253,17 @@ $null = Invoke-Gate -Name 'Performance smoke' -Body {
     'Measure-Performance.ps1 runs (4 synthetic rules)'
 }
 
+# --- Stale-session entry points: updating files does not restart the
+# user's console, so an older module can already be loaded at the same
+# path when an entry point runs again. ---
+$null = Invoke-Gate -Name 'Stale-session entry points' -Body {
+    $check = Join-Path $repositoryRoot 'tests/Invoke-StaleSessionCheck.ps1'
+    Invoke-ChildPwsh -ArgumentList @(
+        '-NoProfile', '-File', "`"$check`""
+    )
+    'Measure-Performance.ps1, init, and validate run with a stale Config module loaded'
+}
+
 function Get-ChangedShardName {
     [CmdletBinding()]
     [OutputType([object[]], [System.Array])]
@@ -285,7 +306,8 @@ function Get-ChangedShardName {
     $sharedInfrastructure = @(
         'src/PSNetRules.psm1',
         'src/default-policies.json',
-        'Invoke-Verification.ps1'
+        'Invoke-Verification.ps1',
+        'tests/Invoke-StaleSessionCheck.ps1'
     )
     if (@($changed | Where-Object {
                 $_ -in $sharedInfrastructure -or $_ -like 'tests/Common/*'

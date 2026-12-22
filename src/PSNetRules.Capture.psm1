@@ -2,7 +2,7 @@
 # enumerated inventory into rule records and apply policy to them.
 Set-StrictMode -Version Latest
 foreach ($moduleName in 'Config', 'Template', 'Policy', 'Records') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
+    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking -Force -Global
 }
 $script:NRSnapshotSchemaVersion = 1
 # Store/CIM bookkeeping, not rule content: excluded from deviation

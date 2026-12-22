@@ -16,7 +16,7 @@ param([Parameter(Position = 0)] [string] $Command = '', [string] $ConfigDir = ''
     [switch] $Json, [switch] $Full, [switch] $Commands,
     [switch] $Garbage, [string] $InputFile = '')
 
-Import-Module (Join-Path $PSScriptRoot 'src/PSNetRules.Cli.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'src/PSNetRules.Cli.psm1') -DisableNameChecking -Force
 
 try {
     # Parameter names match Invoke-NRCommand; unbound ones take its defaults.

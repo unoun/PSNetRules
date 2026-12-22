@@ -1,5 +1,5 @@
 #Requires -Version 7
-
+Import-Module PSComplexity -ErrorAction Stop
 $srcPath = Join-Path $PSScriptRoot 'src'
 
 Measure-PSComplexity -Path $srcPath -Recurse | Sort-Object Cognitive -Descending |

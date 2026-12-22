@@ -7,7 +7,7 @@
 # management.
 #
 Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking -Force -Global
 $script:NRFilterSpecs = [ordered]@{
     address = 'Get-NetFirewallAddressFilter'; port = 'Get-NetFirewallPortFilter'
     application = 'Get-NetFirewallApplicationFilter'; service = 'Get-NetFirewallServiceFilter'

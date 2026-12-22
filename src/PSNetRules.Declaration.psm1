@@ -2,7 +2,7 @@
 # declaration file format, and the declare merge (spec sections 5, 6, 14).
 # OS changes are presented as command strings, never executed.
 Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking -Force -Global
 $script:NRProfileField = [ordered]@{
     enabled = @('Enabled', 'bool'); defaultInboundAction = @('DefaultInboundAction', 'string'); defaultOutboundAction = @('DefaultOutboundAction', 'string'); allowInboundRules = @('AllowInboundRules', 'string'); allowLocalFirewallRules = @('AllowLocalFirewallRules', 'string'); allowLocalIPsecRules = @('AllowLocalIPsecRules', 'string')
     allowUserApps = @('AllowUserApps', 'string'); allowUserPorts = @('AllowUserPorts', 'string'); allowUnicastResponseToMulticast = @('AllowUnicastResponseToMulticast', 'string'); notifyOnListen = @('NotifyOnListen', 'string'); enableStealthModeForIPsec = @('EnableStealthModeForIPsec', 'string'); logFileName = @('LogFileName', 'string')

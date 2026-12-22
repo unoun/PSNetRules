@@ -233,8 +233,8 @@ AppContainer Mappings の Moniker は、`package-family-missing` と `package-fa
 - テスト実行時間は、ユニット一式30秒以内、ファイル単位の対象テスト5秒以内を目安とする。検証ゲートは子プロセスの壁時計時間で測るため、共有 CPU のばらつきを吸収する上限として60秒で失敗させる。
 - ミューテーションテストを含む検証全体の実行時間は Muse の環境（VM 上限6GB）で20分以内を予算とする。Invoke-Verification.ps1 が全体時間を判定し、各ゲート（PSScriptAnalyzer、フォーマット、PSComplexity、markdownlint、Pester、ミューテーション各シャード等）の所要時間を内訳として出力する。予算を超過した場合は、超過分と最大の寄与ゲートを示す。
 - 予算はゲート化する。ListOnly でシャードごとの件数を数えて上限超過で失敗し、テスト実行時間も上限で失敗する形とし、後から膨らまないようにする。
-- 検証は既定で全シャードを回す。反復作業用に `Invoke-Verification.ps1 -ChangedMutationOnly [-MutationBaseRef <ref>]` で変更分だけに絞れる。基準refの既定は `HEAD`（未コミット・未追跡ファイルが対象）で、コミット済みの変更は `HEAD~1` 等を指定する。対象シャードは機械的に決める: 変更モジュール自身のシャードに加え、そのモジュールを直接・間接に import するモジュールのシャードも含める。import 関係はモジュールの `Import-Module` 記述から導出するので、対応表がコードとずれることがない。変更テストファイルはそれを列挙するシャード、変更シャード設定はそのシャード、共有基盤（モジュールローダー、デフォルトポリシー、`tests/Common`、検証スクリプト自体）の変更は全シャードを選ぶ。回さなかったシャードはサマリに Skipped と明示し、合格として数えない。変更分モードは反復用であり、マージ前の全シャード実行の代わりにはならない。
-- 性能側も capture の列挙後処理と report に目標秒数を置き、数百件規模のフィクスチャで測る。`Measure-Performance.ps1` が合成 inventory（デフォルト600件）で capture 後処理（目標5秒）と report（目標2秒）を測り、超過で終了コード1を返す。Windows 実機の列挙コストは分けて測る。検証では合成4件のスモーク実行だけを行い、補助スクリプトが内部の形からずれていないことを確認する。改行は `.gitattributes` で LF に固定し、`core.autocrlf=true` のチェックアウトでも正規形と一致させる。
+- 検証は既定で全シャードを回す。反復作業用に `Invoke-Verification.ps1 -ChangedMutationOnly [-MutationBaseRef <ref>]` で変更分だけに絞れる。基準refの既定は `HEAD`（未コミット・未追跡ファイルが対象）で、コミット済みの変更は `HEAD~1` 等を指定する。対象シャードは機械的に決める: 変更モジュール自身のシャードに加え、そのモジュールを直接・間接に import するモジュールのシャードも含める。import 関係はモジュールの `Import-Module` 記述から導出するので、対応表がコードとずれることがない。変更テストファイルはそれを列挙するシャード、変更シャード設定はそのシャード、共有基盤（モジュールローダー、デフォルトポリシー、`tests/Common`、検証スクリプト自体、古いモジュールが残ったセッションの確認スクリプト）の変更は全シャードを選ぶ。回さなかったシャードはサマリに Skipped と明示し、合格として数えない。変更分モードは反復用であり、マージ前の全シャード実行の代わりにはならない。
+- 性能側も capture の列挙後処理と report に目標秒数を置き、数百件規模のフィクスチャで測る。`Measure-Performance.ps1` が合成 inventory（デフォルト600件）で capture 後処理（目標5秒）と report（目標2秒）を測り、超過で終了コード1を返す。Windows 実機の列挙コストは分けて測る。検証では合成4件のスモーク実行を行い、補助スクリプトが内部の形からずれていないことを確認する。あわせて、同じパスの古い `PSNetRules.Config.psm1`（`Read-NRJsonFile` を欠く形を現在のファイルから機械的に作る）を先に読み込み、ファイルを現在版に置き換えた同じセッションで `Measure-Performance.ps1`（合成4件）と `PSNetRules.ps1` の `init`／`validate`（一時設定ディレクトリ、OS は変更しない）が成功することも検証する。入口は `-Force`、モジュール間の依存 import はすべて `-Force -Global` で現在のファイル内容を読み直すため、ファイルを更新してもコンソールを再起動しなくてよい。モジュールに保持すべきセッション状態はない。改行は `.gitattributes` で LF に固定し、`core.autocrlf=true` のチェックアウトでも正規形と一致させる。
 
 設計規則:
 
@@ -244,7 +244,22 @@ AppContainer Mappings の Moniker は、`package-family-missing` と `package-fa
 - PowerShell では値の出力とスコープの終了を区別する。`return <expr>` は ReturnValue 演算子（`return $null` への変異）の対象になるが、関数の最後の値出力に return は必須ではない。早期終了には return を使い、値の出力はパイプラインで行う形を基本とする。ただし意図しない出力が混ざらないよう注意する。
 - null の扱いは境界で確定し、内部では不変条件を前提にする。各関数がそれぞれ null を確認するのではなく、入口で不変条件を確立する。ただし null 自体が有効な業務上の値の場合は、境界で排除せず値として扱う。
 
-品質ゲートは PSComplexity（Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（カスタムルール含む）、フォーマット（全PowerShellファイル（`*.ps1`・`*.psm1`・`*.psd1`、ルートの補助スクリプトと `contract-tests/` を含む）が `FormatterSettings.psd1` による PSScriptAnalyzer `Invoke-Formatter` の正規形であること。行末空白を除去し、LF・末尾改行1つに正規化した形を正規形とし、`Format-Code.ps1` で適用、`Format-Code.ps1 -Check` で検査する）、Pester カバレッジ99%を基準とし、カバレッジの分母は製品コード全体（`src/*.psm1` 全モジュールと入口 `PSNetRules.ps1`）とする。README と文書（本仕様書、`docs/report-and-declare-formats.md`、`docs/windows-firewall-rule-model.md`）は markdownlint（設定は `.markdownlint.yaml`）で検査し、違反0件を基準とする。
+品質ゲートは PSComplexity（`PSNetRules.PSComplexity.ps1` を実行し、`src/` の Cyclomatic / Cognitive とも上限15）、PSScriptAnalyzer 0件（`PSNetRules.PSScriptAnalyzer.ps1` を実行し、ルートと `contract-tests/` のスクリプトが対象。カスタムルール含む。`src/` と `tests/` はこの解析の対象外で、フォーマットによる構文確認と Pester・ミューテーション・複雑度で確認する）、フォーマット（全PowerShellファイル（`*.ps1`・`*.psm1`・`*.psd1`、ルートの補助スクリプトと `contract-tests/` を含む）が `FormatterSettings.psd1` による PSScriptAnalyzer `Invoke-Formatter` の正規形であること。行末空白を除去し、LF・末尾改行1つに正規化した形を正規形とし、`Format-Code.ps1` で適用、`Format-Code.ps1 -Check` で検査する）、Pester カバレッジ99%を基準とし、カバレッジの分母は製品コード全体（`src/*.psm1` 全モジュールと入口 `PSNetRules.ps1`）とする。README と文書（本仕様書、`docs/report-and-declare-formats.md`、`docs/windows-firewall-rule-model.md`）は markdownlint（設定は `.markdownlint.yaml`）で検査し、違反0件を基準とする。
+
+入口・補助スクリプトの棚卸しは次のとおりである。通常検証で実行しないものは、理由と代替確認を明示する。
+
+| スクリプト | 通常検証での扱い |
+| --- | --- |
+| `PSNetRules.ps1` | 古いモジュールが残ったセッションで一時設定への `init`／`validate` を実行する。全コマンドの処理は CLI 単体テストで確認し、実機列挙を伴う確認は実機確認に分ける |
+| `Measure-Performance.ps1` | 合成4件を新規セッションと古いモジュールが残ったセッションで実行する。600件の性能測定は手動実行とする |
+| `Invoke-Verification.ps1` | 検証自体の入口として実行する。自己を入れ子実行はしない |
+| `Format-Code.ps1` | `-Check` を実行する。書き込む適用モードは通常検証では実行せず、同じ列挙と正規化を検査モードで確認する |
+| `PSNetRules.PSComplexity.ps1` | 複雑度ゲートとして実行する |
+| `PSNetRules.PSScriptAnalyzer.ps1` | 解析ゲートとして実行する |
+| `tests/Run-UnitTests.ps1` | Pester とカバレッジのゲートとして実行する |
+| `tests/Invoke-StaleSessionCheck.ps1` | 古いモジュールが残ったセッションのゲートとして実行する |
+| `contract-tests/Run-ContractTests.ps1` | Windows の管理者コンソールが前提のため通常検証では実行しない。代替として全 PowerShell ファイルのフォーマット（構文確認を含む）と `contract-tests/` の PSScriptAnalyzer を行い、実行確認は実機で行う |
+| `contract-tests/Invoke-RealMachineCheck.ps1` | Windows 実機の管理者／通常ユーザー確認用で、通常検証では実行しない。代替確認と実行確認は前行と同じとする |
 
 予算の根拠: 代表ロジック（分類述語・ポリシー評価・テンプレートキー正規化・重大度判定）145行のスパイクでは、全13演算子でミュータント96件（約0.66件/行）、全体63秒（約0.56秒/件）、ピーク RSS 約437MBだった。150件シャードでもメモリは十分収まり、600〜800件全体でも直列で約10分程度の見込みであることから、上記のシャード上限と全体20分を予算とする。
 

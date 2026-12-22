@@ -3,7 +3,7 @@ Set-StrictMode -Version Latest
 $script:NRJsonDepth = 8
 foreach ($moduleName in 'Config', 'Policy', 'Records', 'Provider', 'Capture',
     'Report', 'Garbage', 'Query', 'Backup', 'Declaration') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking
+    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking -Force -Global
 }
 function Get-NRState {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [object] $Path)

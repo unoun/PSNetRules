@@ -149,7 +149,22 @@ pwsh -NoProfile -File ./Invoke-Verification.ps1 -SkipMutation
 pwsh -NoProfile -File ./Format-Code.ps1
 ```
 
-全検証は PSScriptAnalyzer（0件）、フォーマットチェック（全PowerShellファイルが `Invoke-Formatter` の正規形であること）、PSComplexity（上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、`Measure-Performance.ps1` のスモーク実行（合成4件）、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,500行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
+全検証は PSScriptAnalyzer（`PSNetRules.PSScriptAnalyzer.ps1` を実行し、ルートと `contract-tests/` で0件）、フォーマットチェック（全PowerShellファイルが `Invoke-Formatter` の正規形であること）、PSComplexity（`PSNetRules.PSComplexity.ps1` を実行し、上限15）、markdownlint（README と仕様文書、設定は `.markdownlint.yaml`）、Pester スイート（カバレッジ99%）、`Measure-Performance.ps1` のスモーク実行（合成4件）、同じパスの古いモジュールが残ったセッションで `Measure-Performance.ps1` と `PSNetRules.ps1` の `init`／`validate` を実行する確認、全ミューテーションシャード（1シャード150件以内、break 100）、予算ゲート（製品コード2,500行以内、全体20分以内）を実行し、失敗したゲートがあっても最後まで実行して要約を出す。変更分モードで実行されなかったシャードは Skipped と表示され、合格としては扱われない。
+
+入口・補助スクリプトの棚卸しは次のとおりである。通常検証で実行しないものは、理由と代替確認を明示する。
+
+| スクリプト | 通常検証での扱い |
+| --- | --- |
+| `PSNetRules.ps1` | 古いモジュールが残ったセッションで一時設定への `init`／`validate` を実行する。全コマンドの処理は CLI 単体テストで確認し、実機列挙を伴う確認は実機確認に分ける |
+| `Measure-Performance.ps1` | 合成4件を新規セッションと古いモジュールが残ったセッションで実行する。600件の性能測定は手動実行とする |
+| `Invoke-Verification.ps1` | 検証自体の入口として実行する。自己を入れ子実行はしない |
+| `Format-Code.ps1` | `-Check` を実行する。書き込む適用モードは通常検証では実行せず、同じ列挙と正規化を検査モードで確認する |
+| `PSNetRules.PSComplexity.ps1` | 複雑度ゲートとして実行する |
+| `PSNetRules.PSScriptAnalyzer.ps1` | 解析ゲートとして実行する |
+| `tests/Run-UnitTests.ps1` | Pester とカバレッジのゲートとして実行する |
+| `tests/Invoke-StaleSessionCheck.ps1` | 古いモジュールが残ったセッションのゲートとして実行する |
+| `contract-tests/Run-ContractTests.ps1` | Windows の管理者コンソールが前提のため通常検証では実行しない。代替として全 PowerShell ファイルのフォーマット（構文確認を含む）と `contract-tests/` の PSScriptAnalyzer を行い、実行確認は実機で行う |
+| `contract-tests/Invoke-RealMachineCheck.ps1` | Windows 実機の管理者／通常ユーザー確認用で、通常検証では実行しない。代替確認と実行確認は前行と同じとする |
 
 実機確認は別に用意されている。`contract-tests/Invoke-RealMachineCheck.ps1` を管理者と通常ユーザーで1回ずつ実行すると、契約テスト、単体テスト、全コマンドの実行を一時設定ディレクトリに対して行い、結果をテキストファイルへ出す。実設定ディレクトリには触れず、OS の状態も変えない。
 

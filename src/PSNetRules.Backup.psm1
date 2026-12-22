@@ -3,8 +3,8 @@
 # only ever touches files matching the PSNetRules naming pattern, so a
 # renamed backup is exempt by design.
 Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Predicate.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking -Force -Global
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Predicate.psm1') -DisableNameChecking -Force -Global
 $script:NRBackupNamePattern = '^backup-\d{8}-\d{6}\.json$'
 function Select-NRBackupRule {
     [CmdletBinding()] param(

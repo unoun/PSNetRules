@@ -1,8 +1,8 @@
 # Report generation (spec sections 5, 11, 14): attention items shown
 # individually, everything else as summary counts.
 Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Template.psm1') -DisableNameChecking
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Template.psm1') -DisableNameChecking -Force -Global
+Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking -Force -Global
 function Get-NRSeverity {
     # Report tiers: attention (individual), summary (counts), none (silent).
     [CmdletBinding()] [OutputType([string])]
