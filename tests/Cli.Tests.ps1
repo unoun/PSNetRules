@@ -400,7 +400,7 @@ InModuleScope PSNetRules {
             $null = Invoke-NRCommand -Command 'capture' -ConfigDir $configDir `
                 -InventoryCommand $script:fake
             $ready = Join-Path $TestDrive 'lock-ready.txt'
-            $holder = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru `
+            $holder = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -NoNewWindow `
                 -ArgumentList @('-NoProfile', '-File',
                 "$PSScriptRoot/Fixtures/Hold-Lock.ps1",
                 '-LockPath', (Join-Path $configDir '.lock'),

@@ -84,7 +84,7 @@ InModuleScope PSNetRules {
             $path = Join-Path $TestDrive 'config/.lock'
             $ready = Join-Path $TestDrive 'ready.txt'
             $pwsh = (Get-Process -Id $PID).Path
-            $holder = Start-Process -FilePath $pwsh -PassThru -ArgumentList @(
+            $holder = Start-Process -FilePath $pwsh -PassThru -NoNewWindow -ArgumentList @(
                 '-NoProfile', '-File', "$PSScriptRoot/Fixtures/Hold-Lock.ps1",
                 '-LockPath', $path, '-ReadyPath', $ready)
             try {
