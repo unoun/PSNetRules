@@ -136,7 +136,7 @@ function Invoke-NRBackupCommand {
     $accepted = Get-NRAcceptedKey -Declaration $state.Declaration
     $garbageNames = if ($opt.Garbage) {
         @(Get-NRGarbage -Snapshot $snapshot -AcceptedKey $accepted |
-                Where-Object { $_.Command } |
+                Where-Object { $_.Command -or $_.Reason -like 'Duplicate instance:*' } |
                 ForEach-Object { $_.Name })
     } else { @() }
     $rules = @(Select-NRBackupRule -Snapshot $snapshot `

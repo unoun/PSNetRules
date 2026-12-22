@@ -416,6 +416,12 @@ Describe 'Format-NRGarbage' {
                 '#   second'
                 "Remove-NetFirewallRule -Name 'A'"
             ) -join "`n")
+        $mixed = @(
+            [pscustomobject]@{ Command = "Remove-NetFirewallRule -Name 'A'" }
+            $detailed[0]
+        )
+        Format-NRGarbage -Item $mixed -Commands |
+            Should-Be "Remove-NetFirewallRule -Name 'A'"
     }
 }
 
@@ -598,75 +604,175 @@ Describe 'Get-NRGarbage superseded without version and unknown origin' {
             @{ moniker = 'Contoso.App_abcdefghijklm'; displayName = 'Later' })
         $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($a, $b) $packages $mappings) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
-        $items.Count | Should-Be 1
-        $items[0].Signal | Should-Be 'superseded-version'
-        $items[0].Name | Should-Be $b.name
-        $items[0].Reason | Should-Be (@(
-                "Deletion candidate: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
-                '  DisplayName: Copilot'
-                '  Group: Copilot'
-                "Duplicate counterpart: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
-                '  DisplayName: Microsoft 365 (Office)'
-                '  Group: Microsoft 365 (Office)'
-                "AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
-                'Template has 2 instances with no version to order them'
-            ) -join "`n")
+        $items.Count | Should-Be 2
+        @($items.Name) | Should-BeCollection @($a.name, $b.name)
+        @($items.Signal | Select-Object -Unique) |
+            Should-BeCollection @('superseded-version')
+        $reason = @(
+            "Duplicate instance: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+            '  DisplayName: Microsoft 365 (Office)'
+            '  Group: Microsoft 365 (Office)'
+            "Duplicate instance: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+            '  DisplayName: Copilot'
+            '  Group: Copilot'
+            "AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
+            'Template has 2 instances with no version to order them. Choose 1 instance to keep; in garbage -Commands, uncomment exactly 1 deletion command.'
+        ) -join "`n"
+        @($items.Reason | Select-Object -Unique) | Should-BeCollection @($reason)
+        $command = @(
+            "# Remove-NetFirewallRule -Name 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+            "# Remove-NetFirewallRule -Name 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+        ) -join "`n"
+        @($items.Command | Select-Object -Unique) | Should-BeCollection @($command)
         Format-NRGarbage -Item $items | Should-Be (@(
-                '[medium] superseded-version Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities - Copilot; Outbound Allow enabled TCP 5353; group Copilot; package Contoso.App_abcdefghijklm'
-                "  Deletion candidate: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
-                '    DisplayName: Copilot'
-                '    Group: Copilot'
-                "  Duplicate counterpart: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+                '[medium] superseded-version Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities - Microsoft 365 (Office); Outbound Allow enabled TCP 5353; group Microsoft 365 (Office); package Contoso.App_abcdefghijklm'
+                "  Duplicate instance: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
                 '    DisplayName: Microsoft 365 (Office)'
                 '    Group: Microsoft 365 (Office)'
+                "  Duplicate instance: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+                '    DisplayName: Copilot'
+                '    Group: Copilot'
                 "  AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
-                '  Template has 2 instances with no version to order them'
+                '  Template has 2 instances with no version to order them. Choose 1 instance to keep; in garbage -Commands, uncomment exactly 1 deletion command.'
+                '[medium] superseded-version Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities - Copilot; Outbound Allow enabled TCP 5353; group Copilot; package Contoso.App_abcdefghijklm'
+                "  Duplicate instance: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+                '    DisplayName: Microsoft 365 (Office)'
+                '    Group: Microsoft 365 (Office)'
+                "  Duplicate instance: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+                '    DisplayName: Copilot'
+                '    Group: Copilot'
+                "  AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
+                '  Template has 2 instances with no version to order them. Choose 1 instance to keep; in garbage -Commands, uncomment exactly 1 deletion command.'
             ) -join "`n")
-        Format-NRGarbage -Item $items -Commands | Should-Be (@(
-                '# [medium] superseded-version; Copilot; Outbound Allow enabled TCP 5353; group Copilot; package Contoso.App_abcdefghijklm'
-                "#   Deletion candidate: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
-                '#     DisplayName: Copilot'
-                '#     Group: Copilot'
-                "#   Duplicate counterpart: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
-                '#     DisplayName: Microsoft 365 (Office)'
-                '#     Group: Microsoft 365 (Office)'
-                "#   AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
-                '#   Template has 2 instances with no version to order them'
-                "Remove-NetFirewallRule -Name 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
-            ) -join "`n")
-        $items[0].Detail | Should-MatchString 'group Copilot'
-        $items[0].Reason | Should-NotMatchString 'newest'
+        $commands = @(
+            '# [medium] superseded-version; 2 duplicate instances; choose 1 to keep'
+            "#   Duplicate instance: 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+            '#     DisplayName: Microsoft 365 (Office)'
+            '#     Group: Microsoft 365 (Office)'
+            "#   Duplicate instance: 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+            '#     DisplayName: Copilot'
+            '#     Group: Copilot'
+            "#   AppContainer mapping DisplayName: 'Copilot' for moniker 'Contoso.App_abcdefghijklm'"
+            '#   Template has 2 instances with no version to order them. Choose 1 instance to keep; uncomment exactly 1 deletion command below.'
+            "# Remove-NetFirewallRule -Name 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+            "# Remove-NetFirewallRule -Name 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+        ) -join "`n"
+        Format-NRGarbage -Item $items -Commands | Should-Be $commands
+        $matched = @(Get-NRGarbage -Snapshot (New-Snapshot @($a, $b) $packages $mappings) `
+                -Match @{ displayNameRegex = '^Copilot$' } `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $matched.Count | Should-Be 1
+        $matched[0].Name | Should-Be $b.name
+        $matched[0].Reason | Should-Be $reason
+        $matched[0].Command | Should-Be $command
+        Format-NRGarbage -Item $matched -Commands | Should-Be $commands
+        $items[1].Detail | Should-MatchString 'group Copilot'
+        $reason | Should-NotMatchString 'Deletion candidate|newest'
     }
-    It 'names every duplicate opponent, with group when present' {
+    It 'names every duplicate instance, with group when present' {
+        $families = @{ '{A}' = 'Contoso.A_abcdefghijklm'
+            '{B}' = 'Contoso.B_abcdefghijklm'; '{C}' = 'Contoso.A_abcdefghijklm'
+        }
         $rules = foreach ($name in '{A}', '{B}', '{C}') {
             New-Rule @{ name = $name; class = 'guid-program'; templateKey = 't1'
-                group  = if ($name -eq '{B}') { 'Group B' } else { '' }
-                fields = [ordered]@{ Name = $name; Protocol = $name }
+                group             = if ($name -eq '{B}') { 'Group B' } else { '' }
+                packageFamilyName = $families[$name]
+                fields            = [ordered]@{ Name = $name; Protocol = $name }
             }
         }
-        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rules)) `
+        $mappings = @(@{ moniker = 'Contoso.A_abcdefghijklm'; displayName = 'Alpha' }
+            @{ moniker = 'Contoso.B_abcdefghijklm'; displayName = 'Beta' })
+        $items = @(Get-NRGarbage -Snapshot (New-Snapshot @($rules) @() $mappings) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $items.Count | Should-Be 3
+        @($items.Name) | Should-BeCollection @('{A}', '{B}', '{C}')
+        $reason = @(
+            "Duplicate instance: '{A}'"
+            '  DisplayName: Rule One'
+            "Duplicate instance: '{B}'"
+            '  DisplayName: Rule One'
+            '  Group: Group B'
+            "Duplicate instance: '{C}'"
+            '  DisplayName: Rule One'
+            "AppContainer mapping DisplayName: 'Alpha' for moniker 'Contoso.A_abcdefghijklm'"
+            "AppContainer mapping DisplayName: 'Beta' for moniker 'Contoso.B_abcdefghijklm'"
+            'Template has 3 instances with no version to order them. Choose 1 instance to keep; in garbage -Commands, uncomment exactly 2 deletion commands.'
+        ) -join "`n"
+        @($items.Reason | Select-Object -Unique) | Should-BeCollection @($reason)
+        $command = @(
+            "# Remove-NetFirewallRule -Name '{A}'"
+            "# Remove-NetFirewallRule -Name '{B}'"
+            "# Remove-NetFirewallRule -Name '{C}'"
+        ) -join "`n"
+        @($items.Command | Select-Object -Unique) | Should-BeCollection @($command)
+        Format-NRGarbage -Item $items -Commands | Should-Be (@(
+                '# [medium] superseded-version; 3 duplicate instances; choose 1 to keep'
+                "#   Duplicate instance: '{A}'"
+                '#     DisplayName: Rule One'
+                "#   Duplicate instance: '{B}'"
+                '#     DisplayName: Rule One'
+                '#     Group: Group B'
+                "#   Duplicate instance: '{C}'"
+                '#     DisplayName: Rule One'
+                "#   AppContainer mapping DisplayName: 'Alpha' for moniker 'Contoso.A_abcdefghijklm'"
+                "#   AppContainer mapping DisplayName: 'Beta' for moniker 'Contoso.B_abcdefghijklm'"
+                '#   Template has 3 instances with no version to order them. Choose 1 instance to keep; uncomment exactly 2 deletion commands below.'
+                "# Remove-NetFirewallRule -Name '{A}'"
+                "# Remove-NetFirewallRule -Name '{B}'"
+                "# Remove-NetFirewallRule -Name '{C}'"
+            ) -join "`n")
+    }
+    It 'keeps reportOnly duplicate instances out of deletion commands' {
+        $candidate = New-Rule @{ name = "O'Brien"; templateKey = 't1'
+            packageFamilyName = 'Contoso.App_abcdefghijklm'
+            fields            = [ordered]@{ Name = "O'Brien"; Protocol = 'TCP' }
+        }
+        $reportOnly = New-Rule @{ name = '{B}'; templateKey = 't1'
+            packageFamilyName = 'Contoso.App_abcdefghijklm'
+            garbage           = @{ deletion = 'reportOnly'; checks = @('duplicate') }
+            fields            = [ordered]@{ Name = '{B}'; Protocol = 'UDP' }
+        }
+        $mappings = @(@{ moniker = 'Contoso.App_abcdefghijklm'; displayName = '' }
+            @{ moniker = 'Contoso.Other_abcdefghijklm'; displayName = 'Decoy' })
+        $items = @(Get-NRGarbage `
+                -Snapshot (New-Snapshot @($candidate, $reportOnly) @() $mappings) `
                 -ProgramExists $script:exists -OwnerExists $script:exists)
         $items.Count | Should-Be 2
-        ($items | Where-Object Name -EQ '{B}').Reason | Should-Be (@(
-                "Deletion candidate: '{B}'"
+        ($items | Where-Object Name -EQ "O'Brien").Command |
+            Should-Be "# Remove-NetFirewallRule -Name 'O''Brien'"
+        ($items | Where-Object Name -EQ '{B}').Command | Should-Be ''
+        @($items.Reason | Select-Object -Unique) | Should-BeCollection @(@(
+                "Duplicate instance: 'O'Brien'"
                 '  DisplayName: Rule One'
-                '  Group: Group B'
-                "Duplicate counterpart: '{A}'"
+                "Duplicate instance: '{B}'"
                 '  DisplayName: Rule One'
-                "Duplicate counterpart: '{C}'"
-                '  DisplayName: Rule One'
-                'Template has 3 instances with no version to order them'
+                'Template has 2 instances with no version to order them. ReportOnly instances have no deletion command; in garbage -Commands, uncomment deletion commands only for instances to remove.'
             ) -join "`n")
-        ($items | Where-Object Name -EQ '{C}').Reason | Should-Be (@(
-                "Deletion candidate: '{C}'"
-                '  DisplayName: Rule One'
-                "Duplicate counterpart: '{A}'"
-                '  DisplayName: Rule One'
-                "Duplicate counterpart: '{B}'"
-                '  DisplayName: Rule One'
-                '  Group: Group B'
-                'Template has 3 instances with no version to order them'
+        Format-NRGarbage -Item $items -Commands | Should-Be (@(
+                '# [medium] superseded-version; 2 duplicate instances'
+                "#   Duplicate instance: 'O'Brien'"
+                '#     DisplayName: Rule One'
+                "#   Duplicate instance: '{B}'"
+                '#     DisplayName: Rule One'
+                '#   Template has 2 instances with no version to order them. ReportOnly instances have no deletion command; uncomment deletion commands only for instances to remove below.'
+                "# Remove-NetFirewallRule -Name 'O''Brien'"
             ) -join "`n")
+        $candidate.garbage = @{ deletion = 'reportOnly'; checks = @('duplicate') }
+        $reportOnlyItems = @(Get-NRGarbage `
+                -Snapshot (New-Snapshot @($candidate, $reportOnly) @() $mappings) `
+                -ProgramExists $script:exists -OwnerExists $script:exists)
+        $reportOnlyItems.Count | Should-Be 2
+        @($reportOnlyItems.Command | Select-Object -Unique) |
+            Should-BeCollection @('')
+        @($reportOnlyItems.Reason | Select-Object -Unique) |
+            Should-BeCollection @(@(
+                    "Duplicate instance: 'O'Brien'"
+                    '  DisplayName: Rule One'
+                    "Duplicate instance: '{B}'"
+                    '  DisplayName: Rule One'
+                    'Template has 2 instances with no version to order them. ReportOnly instances have no deletion command.'
+                ) -join "`n")
+        Format-NRGarbage -Item $reportOnlyItems -Commands | Should-Be ''
     }
     It 'claims a newest only when a version orders the instances' {
         $old = New-Rule @{ name = '{A}'; class = 'guid-program'; templateKey = 't1'

@@ -221,6 +221,58 @@ Describe 'Invoke-NRCommand exact outputs' {
         $search.Output | Should-MatchString '"name": "Contoso'
         ($search.Output -split "`n").Count | Should-BeGreaterThan 2
     }
+    It 'garbage reports every versionless duplicate instance for selection' {
+        $snapshotPath = Join-Path $script:configDir 'snapshot.json'
+        $snapshot = Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable
+        $first = $snapshot.rules[0]
+        $first.displayName = 'Microsoft 365 (Office)'
+        $first.group = 'Microsoft 365 (Office)'
+        $first.fields.Group = 'Microsoft 365 (Office)'
+        $copy = $first.Clone()
+        $copy.name = 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'
+        $copy.displayName = 'Copilot'
+        $copy.group = 'Copilot'
+        $copy.fields = $first.fields.Clone()
+        $copy.fields.Name = $copy.name
+        $copy.fields.Group = 'Copilot'
+        $snapshot.rules = @($first, $copy)
+        $snapshot.appContainerMappings = @(@{
+                moniker = 'Contoso.App_abcdefghijklm'; displayName = 'Copilot'
+            })
+        $snapshot | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $snapshotPath
+        $result = Invoke-NRCommand -Command 'garbage' -ConfigDir $script:configDir
+        $result.ExitCode | Should-Be 1
+        @($result.Output -split "`n" | Where-Object {
+                $_ -like '[[]medium[]] superseded-version*' }).Count | Should-Be 2
+        $result.Output | Should-NotMatchString 'Deletion candidate'
+        $commands = (Invoke-NRCommand -Command 'garbage' `
+                -ConfigDir $script:configDir -Commands).Output
+        $commands | Should-MatchString (
+            '# \[medium\] superseded-version; 2 duplicate instances; choose 1 to keep')
+        @($commands -split "`n" | Where-Object {
+                $_ -like '# Remove-NetFirewallRule*' }).Count | Should-Be 2
+        @($commands -split "`n" | Where-Object {
+                $_ -like 'Remove-NetFirewallRule*' }).Count | Should-Be 0
+        $matched = (Invoke-NRCommand -Command 'garbage' `
+                -ConfigDir $script:configDir -Commands `
+                -Match 'displayName~^Copilot$').Output
+        $matched | Should-Be $commands
+        $json = (Invoke-NRCommand -Command 'garbage' `
+                -ConfigDir $script:configDir -Json).Output | ConvertFrom-Json
+        $json.Count | Should-Be 2
+        @($json.Command | Select-Object -Unique) | Should-BeCollection @(@(
+                "# Remove-NetFirewallRule -Name 'Contoso.App_abcdefghijklm-Out-Allow-AllCapabilities'"
+                "# Remove-NetFirewallRule -Name 'Contoso.App_abcdefghijklmS-1-5-21-1-2-3-1001-Out-Allow-AllCapabilities'"
+            ) -join "`n")
+        (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir -Garbage).Output |
+            Should-MatchString 'Backed up 2 rules'
+        foreach ($rule in $snapshot.rules) { $rule.garbage.deletion = 'reportOnly' }
+        $snapshot | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $snapshotPath
+        (Invoke-NRCommand -Command 'garbage' `
+            -ConfigDir $script:configDir -Commands).Output | Should-Be ''
+        (Invoke-NRCommand -Command 'backup' -ConfigDir $script:configDir -Garbage).Output |
+            Should-MatchString 'Backed up 2 rules'
+    }
     It 'validate and policy and search exit codes and joined lines' {
         (Invoke-NRCommand -Command 'validate' -ConfigDir $script:configDir).ExitCode |
             Should-Be 0

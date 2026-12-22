@@ -61,9 +61,9 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 .\PSNetRules.ps1 garbage -Commands
 ```
 
-`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group などのコメント行と、行ごとにコメント化した理由を付けて出す。重複候補の理由は複数行で、削除候補と重複相手の名前・DisplayName・Group と、AppContainer Mappings の DisplayName（あれば）を対比できる形で出す。候補一覧でも理由は複数行でインデントして出す。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。クラス定義の `garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
+`garbage -Commands` は `Remove-NetFirewallRule` のコマンド文字列を、各コマンドの直前に確信度・シグナル・Group などのコメント行と、行ごとにコメント化した理由を付けて出す。重複候補の理由は複数行で、削除候補と重複相手の名前・DisplayName・Group と、AppContainer Mappings の DisplayName（あれば）を対比できる形で出す。候補一覧でも理由は複数行でインデントして出す。バージョンで新旧を順序付けできない重複では、どれか1件を削除候補とは呼ばず、全インスタンスを候補一覧に出して同じ理由文で対比する。`garbage -Commands` ではグループにつき1ブロックだけ出し、全インスタンスの削除コマンドをコメント状態で並べるので、残す側を決めて削除する側の行だけコメントを外す。3件以上では、1件を残して残りの全行のコメントを外す。`garbage -Json` の各項目の `Command` にもコメント状態の全削除コマンドが入り、`-Match` で一部だけに絞ってもグループ全体の判断材料と全コマンドが残る。`backup -Garbage` は全インスタンスを対象にする。内容を判断し、受け入れるものだけを管理者コンソールで手動実行する。PSNetRules は削除を実行しない。クラス定義の `garbage.deletion` が `reportOnly` のルールの信号（デフォルトでは inbox の `baseline-deviation`、`service-missing`）は候補一覧には出るが、削除コマンドには含まれない。削除後は `capture` と `report` を再実行して結果を確認する。
 
-`backup` は対象指定がなければ0件をバックアップする。対象は `-Name <ルール名>`、`-TemplateKey <キー>`、`-Garbage`（削除コマンドを持つゴミ候補一括）、`-Match <述語>` で指定し、複数指定は和集合になる。
+`backup` は対象指定がなければ0件をバックアップする。対象は `-Name <ルール名>`、`-TemplateKey <キー>`、`-Garbage`（削除コマンドを持つゴミ候補と、バージョンで新旧を順序付けできない重複の全インスタンス）、`-Match <述語>` で指定し、複数指定は和集合になる。
 
 ### ポリシー変更: 処分とクラスの変化を確認する
 

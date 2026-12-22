@@ -7,7 +7,7 @@ $script:NRExactExcludedFields = @('Name', 'DisplayName', 'Description')
 function Get-NRGarbageItem {
     [CmdletBinding()] param([Parameter(Mandatory)] [hashtable] $Rule,
         [Parameter(Mandatory)] [string] $Signal, [Parameter(Mandatory)] [string] $Confidence,
-        [Parameter(Mandatory)] [string] $Reason)
+        [Parameter(Mandatory)] [string] $Reason, [AllowNull()] $CommandOverride = $null)
     # Judging context for a candidate whose Name is a GUID.
     $parts = [System.Collections.Generic.List[string]]::new()
     if ($Rule.displayName -and $Rule.displayName -ne $Rule.name) {
@@ -29,7 +29,7 @@ function Get-NRGarbageItem {
         Confidence = $Confidence
         Reason     = $Reason
         Detail     = $parts -join '; '
-        Command    = if ($Rule.garbage['deletion'] -eq 'reportOnly') { '' } else { "Remove-NetFirewallRule -Name '$($Rule.name -replace "'", "''")'" }
+        Command    = if ($Rule.garbage['deletion'] -eq 'reportOnly') { '' } elseif ($null -ne $CommandOverride) { $CommandOverride } else { "Remove-NetFirewallRule -Name '$($Rule.name -replace "'", "''")'" }
     }
 }
 function Get-NRProgramVersion {
@@ -62,34 +62,41 @@ function Get-NRDuplicateLabel {
 }
 function Get-NRSupersededReason {
     [CmdletBinding()] [OutputType([string])]
-    param([Parameter(Mandatory)] [hashtable] $Rule, [Parameter(Mandatory)] [array] $Other,
-        [Parameter(Mandatory)] [string] $Kind, [Parameter(Mandatory)] [string] $Tail,
-        [AllowEmptyCollection()] [array] $Mapping = @())
-    $label = @($Other | ForEach-Object { Get-NRDuplicateLabel -Rule $_ -Label "$Kind counterpart" })
-    $entry = $Mapping | Where-Object { $_.moniker -eq $Rule.packageFamilyName -and $_.displayName } |
-        Select-Object -First 1
-    $note = if ($entry) { "`nAppContainer mapping DisplayName: '$($entry.displayName)' for moniker '$($entry.moniker)'" } else { '' }
-    "$(Get-NRDuplicateLabel -Rule $Rule -Label 'Deletion candidate')`n$($label -join "`n")$note`n$Tail"
+    param([Parameter(Mandatory)] [array] $Label, [Parameter(Mandatory)] [string] $Tail,
+        [AllowEmptyCollection()] [array] $Mapping = @(), [AllowEmptyCollection()] [array] $Family = @())
+    $note = @(foreach ($family in $Family | Where-Object { $_ } | Select-Object -Unique) {
+            $entry = $Mapping | Where-Object { $_.moniker -eq $family -and $_.displayName } |
+                Select-Object -First 1
+            if ($entry) { "AppContainer mapping DisplayName: '$($entry.displayName)' for moniker '$($entry.moniker)'" }
+        })
+    (@($Label) + $note + $Tail) -join "`n"
+}
+function Get-NRUnorderedDuplicate {
+    # No version orders the instances, so report every instance and keep
+    # every deletion command commented for the user to choose.
+    [CmdletBinding()] param([Parameter(Mandatory)] [array] $Group, [AllowEmptyCollection()] [array] $Mapping = @())
+    $label = @($Group | ForEach-Object { Get-NRDuplicateLabel -Rule $_ -Label 'Duplicate instance' })
+    $deletable = @($Group | Where-Object { $_.garbage['deletion'] -ne 'reportOnly' })
+    $command = @($deletable | ForEach-Object { "# Remove-NetFirewallRule -Name '$($_.name -replace "'", "''")'" }) -join "`n"
+    $instruction = if ($deletable.Count -eq $Group.Count) { "Choose 1 instance to keep; in garbage -Commands, uncomment exactly $($Group.Count - 1) deletion command$(if ($Group.Count -gt 2) { 's' })." } else { "ReportOnly instances have no deletion command$(if ($deletable.Count) { '; in garbage -Commands, uncomment deletion commands only for instances to remove' })." }
+    $tail = "Template has $($Group.Count) instances with no version to order them. $instruction"
+    $reason = Get-NRSupersededReason -Label $label -Tail $tail -Mapping $Mapping -Family @($Group.packageFamilyName)
+    foreach ($rule in $Group) {
+        Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' -Confidence 'medium' -Reason $reason -CommandOverride $command
+    }
 }
 function Get-NRSupersededGroup {
     [CmdletBinding()] param([Parameter(Mandatory)] [array] $Group, [AllowEmptyCollection()] [array] $Mapping = @())
     $entries = @($Group | ForEach-Object { @{ rule = $_; version = Get-NRProgramVersion -Rule $_ } })
     $max = ($entries.version | Sort-Object -Descending | Select-Object -First 1)
     # Only a version difference identifies the newer instance.
-    if ($max -eq [version]'0.0') {
-        $tail = "Template has $($Group.Count) instances with no version to order them"
-        foreach ($rule in $Group[1..($Group.Count - 1)]) {
-            $other = @($Group | Where-Object name -NE $rule.name)
-            Get-NRGarbageItem -Rule $rule -Signal 'superseded-version' -Confidence 'medium' `
-                -Reason (Get-NRSupersededReason -Rule $rule -Other $other -Kind 'Duplicate' -Tail $tail -Mapping $Mapping)
-        }
-        return
-    }
+    if ($max -eq [version]'0.0') { Get-NRUnorderedDuplicate -Group $Group -Mapping $Mapping; return }
     $newest = @($entries | Where-Object version -EQ $max | ForEach-Object { $_.rule })
     $tail = "Template has $($Group.Count) instances"
     foreach ($entry in $entries | Where-Object version -LT $max) {
+        $label = @(Get-NRDuplicateLabel -Rule $entry.rule -Label 'Deletion candidate') + @($newest | ForEach-Object { Get-NRDuplicateLabel -Rule $_ -Label 'Newest counterpart' })
         Get-NRGarbageItem -Rule $entry.rule -Signal 'superseded-version' -Confidence 'medium' `
-            -Reason (Get-NRSupersededReason -Rule $entry.rule -Other $newest -Kind 'Newest' -Tail $tail -Mapping $Mapping)
+            -Reason (Get-NRSupersededReason -Label $label -Tail $tail -Mapping $Mapping -Family @($entry.rule.packageFamilyName))
     }
 }
 function Get-NRDuplicateGarbage {
@@ -248,6 +255,17 @@ function Get-NRGarbage {
             Test-NRPredicate -Rule $byName[$_.Name] -Match $Match
         })
 }
+function Format-NRGarbageCommand {
+    [CmdletBinding()] param([Parameter(Mandatory)] [array] $Same, [Parameter(Mandatory)] [string] $Command)
+    if (-not $Same[0].PSObject.Properties['Signal']) { $Command; return }
+    $confidence = @($Same.Confidence | Select-Object -Unique) -join '/'
+    $signal = @($Same.Signal | Select-Object -Unique) -join ', '
+    $reason = (@($Same.Reason | Select-Object -Unique) -join "`n") -replace 'in garbage -Commands, uncomment (exactly \d+ deletion commands?|deletion commands only for instances to remove)\.', 'uncomment $1 below.'
+    $header = if ($Command -like '# Remove-NetFirewallRule*') { "# [$confidence] $signal; $([regex]::Matches($reason, '(?m)^Duplicate instance:').Count) duplicate instances$(if ($reason -match 'Choose 1 instance to keep; uncomment') { '; choose 1 to keep' })" } else { "# [$confidence] $signal; $($Same[0].Detail)" }
+    $header
+    '#   ' + ($reason -replace "`n", "`n#   ")
+    $Command
+}
 function Format-NRGarbage {
     [CmdletBinding()] [OutputType([string])]
     param(
@@ -256,17 +274,8 @@ function Format-NRGarbage {
     )
     if ($Commands) {
         # Emit each command once, aggregating its signals/reasons.
-        $lines = @(foreach ($group in $Item | Where-Object { $_.Command } |
-                    Group-Object Command) {
-                $same = @($group.Group); $entry = $same[0]
-                if ($entry.PSObject.Properties['Signal']) {
-                    $confidence = @($same.Confidence | Select-Object -Unique) -join '/'
-                    $signal = @($same.Signal | Select-Object -Unique) -join ', '
-                    $reason = @($same.Reason | Select-Object -Unique) -join "`n"
-                    "# [$confidence] $signal; $($entry.Detail)"
-                    '#   ' + ($reason -replace "`n", "`n#   ")
-                }
-                $group.Name
+        $lines = @(foreach ($group in $Item | Where-Object { $_.Command } | Group-Object Command) {
+                Format-NRGarbageCommand -Same @($group.Group) -Command $group.Name
             })
         $lines -join "`n"
         return
