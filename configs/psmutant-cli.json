@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
-  "_comment": "Mutation shard for PSNetRules.Cli.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "_comment": "Mutation shard for PSNetRules.Cli.ps1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
   "coveredLinesOnly": true,
   "mutate": [
-    "src/PSNetRules.Cli.psm1"
+    "src/PSNetRules.Cli.ps1"
   ],
   "reportPath": "reports/ps-mutation-cli.json",
   "sandboxSubtrees": [
@@ -11,7 +11,7 @@
     "tests"
   ],
   "tests": {
-    "src/PSNetRules.Cli.psm1": [
+    "src/PSNetRules.Cli.ps1": [
       "tests/Cli.Tests.ps1"
     ]
   },
@@ -36,11 +36,12 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Cli.psm1:3:8 -> 7": "Depth 7 and 8 emit identical JSON for CLI outputs nested at most 7 deep by construction.",
-    "src/PSNetRules.Cli.psm1:3:8 -> 9": "Depth 8 and 9 emit identical JSON for CLI outputs nested at most 8 deep by construction.",
-    "src/PSNetRules.Cli.psm1:Invoke-NRCaptureCommand:$opt.InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/PSNetRules.Cli.psm1:Invoke-NRCaptureCommand:-gt -> -ge": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/PSNetRules.Cli.psm1:46:0 -> (-1)": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
-    "src/PSNetRules.Cli.psm1:46:0 -> 1": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default."
+    "src/PSNetRules.Cli.ps1:2:8 -> 7": "Depth 7 and 8 emit identical JSON for CLI outputs nested at most 7 deep by construction.",
+    "src/PSNetRules.Cli.ps1:2:8 -> 9": "Depth 8 and 9 emit identical JSON for CLI outputs nested at most 8 deep by construction.",
+    "src/PSNetRules.Cli.ps1:Invoke-NRCaptureCommand:$opt.InventoryCommand.Count -gt 0 -> $true": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.ps1:Invoke-NRCaptureCommand:-gt -> -ge": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.ps1:41:0 -> (-1)": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.ps1:41:0 -> 1": "Distinguishing the default Windows enumeration from an injected command table requires a real Windows machine; unit tests inject the table and contract tests cover the default.",
+    "src/PSNetRules.Cli.ps1:Initialize-NRConfig:$PSCmdlet.ShouldProcess($Path.ConfigDir, 'Initialize configuration') -> $true": "New-Item and Write-NRAtomicFile honor $WhatIfPreference themselves, so forcing the guard to $true still creates nothing under -WhatIf."
   }
 }

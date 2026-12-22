@@ -1,10 +1,5 @@
 # Command dispatch (spec section 14); exit 0/1/2 = ok/attention/error.
-Set-StrictMode -Version Latest
 $script:NRJsonDepth = 8
-foreach ($moduleName in 'Config', 'Policy', 'Records', 'Provider', 'Capture',
-    'Report', 'Garbage', 'Query', 'Backup', 'Declaration') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking -Force -Global
-}
 function Get-NRState {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(Mandatory)] [object] $Path)
     $userPolicies = Read-NRPolicyFile -Path $Path.Policies -Optional
@@ -224,4 +219,3 @@ function Invoke-NRCommand {
         & $handler -Ctx $ctx -WhatIf:$WhatIfPreference
     } finally { $null = ${lock}?.Dispose() }
 }
-Export-ModuleMember -Function Initialize-NRConfig, Invoke-NRCommand

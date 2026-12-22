@@ -1,9 +1,5 @@
 # Capture post-processing (spec sections 2, 4, 7, 8): normalize an
 # enumerated inventory into rule records and apply policy to them.
-Set-StrictMode -Version Latest
-foreach ($moduleName in 'Config', 'Template', 'Policy', 'Records') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking -Force -Global
-}
 $script:NRSnapshotSchemaVersion = 1
 # Store/CIM bookkeeping, not rule content: excluded from deviation
 # comparison (PersistentStore always differs from baseline in these).
@@ -207,5 +203,3 @@ function Invoke-NRCapture {
         FullCheck = $decision
     }
 }
-Export-ModuleMember -Function Get-NRHash, ConvertTo-NRRuleRecord,
-Get-NRDeviation, Test-NRFullCheckDue, Get-NRSnapshot, Invoke-NRCapture

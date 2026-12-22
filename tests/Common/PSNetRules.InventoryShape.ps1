@@ -1,5 +1,5 @@
 # Inventory shape contract (spec section 13): the single definition of what
-# Get-NRInventory (src/PSNetRules.Provider.psm1) must return.
+# Get-NRInventory (src/PSNetRules.Provider.ps1) must return.
 #
 # The same check runs against both sides of the mock boundary:
 #   - unit tests apply it to inventories built from injected fake cmdlets

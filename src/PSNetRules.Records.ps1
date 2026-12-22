@@ -1,7 +1,5 @@
 # Append-only capture records (spec section 8). State such as first-seen /
 # last-seen and the last full check is derived by replaying records.
-Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Config.psm1') -DisableNameChecking -Force -Global
 $script:NRRecordSchemaVersion = 1
 $script:NRKnownRecordTypes = @('capture', 'summary')
 # Record field -> summary-state name; one table for replay and compaction.
@@ -130,5 +128,3 @@ function Invoke-NRRecordCompaction {
     }
     $result
 }
-Export-ModuleMember -Function Add-NRRecord, Read-NRRecord, Get-NRRecordSummary,
-Invoke-NRRecordCompaction

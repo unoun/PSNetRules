@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
-  "_comment": "Mutation shard for PSNetRules.Declaration.psm1 (a): operator subset, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "_comment": "Mutation shard for PSNetRules.Declaration.ps1 (a): operator subset, break 100, one file per process so mutant memory stays bounded (spec section 13).",
   "coveredLinesOnly": true,
   "mutate": [
-    "src/PSNetRules.Declaration.psm1"
+    "src/PSNetRules.Declaration.ps1"
   ],
   "reportPath": "reports/ps-mutation-declaration-a.json",
   "sandboxSubtrees": [
@@ -11,7 +11,7 @@
     "tests"
   ],
   "tests": {
-    "src/PSNetRules.Declaration.psm1": [
+    "src/PSNetRules.Declaration.ps1": [
       "tests/Declaration.Tests.ps1"
     ]
   },
@@ -32,12 +32,12 @@
     "StringOperatorRemoval"
   ],
   "equivalents": {
-    "src/PSNetRules.Declaration.psm1:Get-NRDeclarationError:$true -> $false": "The seen set is only probed with ContainsKey, so the stored value is unobservable.",
-    "src/PSNetRules.Declaration.psm1:Get-NRDeclaredSetItem:4 -> 0": "Depth 0 and 4 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
-    "src/PSNetRules.Declaration.psm1:Get-NRDeclaredSetItem:4 -> 3": "Depth 3 and 4 emit identical JSON for declaration snippets nested at most 3 deep by construction.",
-    "src/PSNetRules.Declaration.psm1:Get-NRDeclaredSetItem:4 -> 5": "Depth 4 and 5 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
-    "src/PSNetRules.Declaration.psm1:Merge-NRDeclarationEntry:1 -> 2": "Duplicate identities in the existing file fail validation after merge either way, so replacing the first or first two is unobservable in a successful declare.",
-    "src/PSNetRules.Declaration.psm1:Invoke-NRDeclare:6 -> 5": "Depth 5 and 6 emit identical JSON for declaration files nested at most 5 deep by construction.",
-    "src/PSNetRules.Declaration.psm1:Invoke-NRDeclare:6 -> 7": "Depth 6 and 7 emit identical JSON for declaration files nested at most 6 deep by construction."
+    "src/PSNetRules.Declaration.ps1:Get-NRDeclarationError:$true -> $false": "The seen set is only probed with ContainsKey, so the stored value is unobservable.",
+    "src/PSNetRules.Declaration.ps1:Get-NRDeclaredSetItem:4 -> 0": "Depth 0 and 4 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
+    "src/PSNetRules.Declaration.ps1:Get-NRDeclaredSetItem:4 -> 3": "Depth 3 and 4 emit identical JSON for declaration snippets nested at most 3 deep by construction.",
+    "src/PSNetRules.Declaration.ps1:Get-NRDeclaredSetItem:4 -> 5": "Depth 4 and 5 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
+    "src/PSNetRules.Declaration.ps1:Merge-NRDeclarationEntry:1 -> 2": "Duplicate identities in the existing file fail validation after merge either way, so replacing the first or first two is unobservable in a successful declare.",
+    "src/PSNetRules.Declaration.ps1:Invoke-NRDeclare:6 -> 5": "Depth 5 and 6 emit identical JSON for declaration files nested at most 5 deep by construction.",
+    "src/PSNetRules.Declaration.ps1:Invoke-NRDeclare:6 -> 7": "Depth 6 and 7 emit identical JSON for declaration files nested at most 6 deep by construction."
   }
 }

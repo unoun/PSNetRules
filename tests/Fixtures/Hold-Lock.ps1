@@ -1,6 +1,6 @@
 param([string] $LockPath, [string] $ReadyPath)
-Import-Module $PSScriptRoot/../../src/PSNetRules.Config.psm1 -Force
-$lock = Enter-NRConfigLock -Path $LockPath
+$module = Import-Module $PSScriptRoot/../../src/PSNetRules.psm1 -Force -PassThru
+$lock = & $module { param($Path) Enter-NRConfigLock -Path $Path } $LockPath
 Set-Content -LiteralPath $ReadyPath -Value 'ready'
 foreach ($attempt in 1..300) {
     if (Test-Path -LiteralPath "$ReadyPath.release") { break }

@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
-  "_comment": "Mutation shard for PSNetRules.Template.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "_comment": "Mutation shard for PSNetRules.Template.ps1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
   "coveredLinesOnly": true,
   "mutate": [
-    "src/PSNetRules.Template.psm1"
+    "src/PSNetRules.Template.ps1"
   ],
   "reportPath": "reports/ps-mutation-template.json",
   "sandboxSubtrees": [
@@ -11,7 +11,7 @@
     "tests"
   ],
   "tests": {
-    "src/PSNetRules.Template.psm1": [
+    "src/PSNetRules.Template.ps1": [
       "tests/Template.Tests.ps1"
     ]
   },
@@ -36,6 +36,6 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Template.psm1:43:0 -> (-1)": "The remote-address keyword list has distinct values under case-insensitive comparison, so at most one keyword matches a token and its first and last elements are the same."
+    "src/PSNetRules.Template.ps1:42:0 -> (-1)": "The remote-address keyword list has distinct values under case-insensitive comparison, so at most one keyword matches a token and its first and last elements are the same."
   }
 }

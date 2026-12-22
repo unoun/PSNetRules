@@ -14,7 +14,8 @@
     its coverage target, a Measure-Performance.ps1 smoke run on a
     small synthetic inventory (so the helper script cannot drift from
     the internal shapes it passes), a stale-session check that loads an
-    older Config module at the same path before running
+    older module (its Config part missing a function) at the same
+    path before running
     Measure-Performance.ps1 and PSNetRules.ps1 in that session, every
     PSMutant shard under
     configs/ (all 13
@@ -32,12 +33,13 @@
 .PARAMETER ChangedMutationOnly
     Runs only the PSMutant shards affected by files changed since
     -MutationBaseRef (default HEAD, so uncommitted and untracked files).
-    A changed module also selects the shards of every module that
-    imports it, directly or transitively; the import graph is derived
-    from the Import-Module statements in src/, so it cannot
-    drift from the code. A changed test file selects the shards that
-    list it, a changed shard config selects that shard, and a change
-    to shared infrastructure (the module loader, default policies,
+    A changed internal part also selects the shards of every part
+    that calls its functions, directly or transitively; the call
+    graph is derived from the function definitions and references
+    in src/, so it cannot drift from the code. A changed test file
+    selects the shards that list it, a changed shard config selects
+    that shard, and a change to shared infrastructure (the root
+    module, default policies,
     tests/Common, this script) selects every shard. Shards that do
     not run are listed as Skipped in the summary, never as passed.
     The default remains every shard; this mode is opt-in for
@@ -261,7 +263,7 @@ $null = Invoke-Gate -Name 'Stale-session entry points' -Body {
     Invoke-ChildPwsh -ArgumentList @(
         '-NoProfile', '-File', "`"$check`""
     )
-    'Measure-Performance.ps1, init, and validate run with a stale Config module loaded'
+    'Measure-Performance.ps1, init, and validate run with a stale module loaded'
 }
 
 function Get-ChangedShardName {
@@ -285,22 +287,31 @@ function Get-ChangedShardName {
         Write-Information "  $file" -InformationAction Continue
     }
 
-    # Import graph derived from the modules themselves: literal
-    # PSNetRules.<Name>.psm1 references and the foreach module lists.
-    $imports = @{}
-    foreach ($moduleFile in Get-ChildItem (Join-Path $repositoryRoot 'src') -Filter 'PSNetRules.*.psm1') {
-        $moduleName = $moduleFile.BaseName -replace '^PSNetRules\.', ''
-        $text = Get-Content -LiteralPath $moduleFile.FullName -Raw
-        $names = [System.Collections.Generic.HashSet[string]]::new()
-        foreach ($match in [regex]::Matches($text, 'PSNetRules\.([A-Za-z]+)\.psm1')) {
-            $null = $names.Add($match.Groups[1].Value)
+    # Call graph derived from the parts themselves: each part depends
+    # on the parts defining the functions it references.
+    $partFile = @(Get-ChildItem (Join-Path $repositoryRoot 'src') `
+            -Filter 'PSNetRules.*.ps1')
+    $functionPart = @{}
+    foreach ($file in $partFile) {
+        $partName = $file.BaseName -replace '^PSNetRules\.', ''
+        $text = Get-Content -LiteralPath $file.FullName -Raw
+        foreach ($match in [regex]::Matches($text,
+                '(?m)^function ([A-Za-z]+-[A-Za-z]+)')) {
+            $functionPart[$match.Groups[1].Value] = $partName
         }
-        foreach ($match in [regex]::Matches($text, '(?s)foreach \(\$moduleName in ([^)]+)\)')) {
-            foreach ($quoted in [regex]::Matches($match.Groups[1].Value, "'([A-Za-z]+)'")) {
-                $null = $names.Add($quoted.Groups[1].Value)
+    }
+    $imports = @{}
+    foreach ($file in $partFile) {
+        $partName = $file.BaseName -replace '^PSNetRules\.', ''
+        $text = Get-Content -LiteralPath $file.FullName -Raw
+        $names = [System.Collections.Generic.HashSet[string]]::new()
+        foreach ($functionName in $functionPart.Keys) {
+            if ($functionPart[$functionName] -ne $partName -and
+                $text -match "\b$([regex]::Escape($functionName))\b") {
+                $null = $names.Add($functionPart[$functionName])
             }
         }
-        $imports[$moduleName] = @($names)
+        $imports[$partName] = @($names)
     }
 
     $sharedInfrastructure = @(
@@ -318,11 +329,11 @@ function Get-ChangedShardName {
 
     $affectedModule = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($file in $changed) {
-        if ($file -match '^src/PSNetRules\.([A-Za-z]+)\.psm1$') {
+        if ($file -match '^src/PSNetRules\.([A-Za-z]+)\.ps1$') {
             $null = $affectedModule.Add($Matches[1])
         }
     }
-    # Transitive importers of every changed module.
+    # Transitive callers of every changed part.
     $grew = $true
     while ($grew) {
         $grew = $false
@@ -345,7 +356,7 @@ function Get-ChangedShardName {
         $config = Get-Content -LiteralPath $configFile.FullName -Raw |
             ConvertFrom-Json
         $mutatedModule = @($config.mutate | ForEach-Object {
-                if ($_ -match 'PSNetRules\.([A-Za-z]+)\.psm1$') { $Matches[1] }
+                if ($_ -match 'PSNetRules\.([A-Za-z]+)\.ps1$') { $Matches[1] }
             })
         $testFile = @($config.tests.PSObject.Properties |
                 ForEach-Object { $_.Value })
@@ -420,7 +431,8 @@ if ($SkipMutation) {
 # --- Budget gates (spec section 13). ---
 $null = Invoke-Gate -Name 'Budget' -Body {
     $productLines = 0
-    $productFiles = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'src') -Filter '*.psm1') +
+    $productFiles = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'src') |
+            Where-Object { $_.Extension -in '.ps1', '.psm1' }) +
     @(Get-Item -LiteralPath (Join-Path $repositoryRoot 'PSNetRules.ps1'))
     foreach ($moduleFile in $productFiles) {
         $productLines += @(Get-Content -LiteralPath $moduleFile.FullName).Count

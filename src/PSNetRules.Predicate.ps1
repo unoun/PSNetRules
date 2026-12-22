@@ -1,6 +1,5 @@
 # Predicate engine shared by policy evaluation, search, backup targeting,
 # and garbage filtering (spec sections 3 and 14).
-Set-StrictMode -Version Latest
 $script:NRPredicateFields = [ordered]@{}
 foreach ($field in 'name', 'group', 'owner', 'program', 'displayName',
     'packageFamilyName', 'groupPackageName', 'localPort') {
@@ -103,4 +102,3 @@ function Test-NRPredicate {
     }
     $true
 }
-Export-ModuleMember -Function Test-NRPredicateSpec, Get-NRConditionResult, Test-NRPredicate

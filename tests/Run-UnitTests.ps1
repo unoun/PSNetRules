@@ -15,12 +15,13 @@ if (-not (Test-Path -LiteralPath $coverageDirectory -PathType Container)) {
     New-Item -ItemType Directory -Path $coverageDirectory -Force | Out-Null
 }
 
-# Coverage denominator is every product file: all src modules (including
-# Declaration and the loader) plus the CLI entry point, matching the
+# Coverage denominator is every product file: the public module, all
+# internal parts under src/, and the CLI entry point, matching the
 # product-code budget in Invoke-Verification.ps1. Deriving the list from
-# the filesystem keeps a new module from silently dropping out.
+# the filesystem keeps a new part from silently dropping out.
 $coveragePaths = @(
-    Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'src') -Filter '*.psm1' |
+    Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'src') |
+        Where-Object { $_.Extension -in '.ps1', '.psm1' } |
         ForEach-Object { $_.FullName }
     Join-Path $repositoryRoot 'PSNetRules.ps1'
 )

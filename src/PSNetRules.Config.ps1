@@ -1,6 +1,5 @@
 # Configuration directory resolution (spec section 9).
 # Resolution order: explicit -ConfigDir, then XDG_CONFIG_HOME, then APPDATA.
-Set-StrictMode -Version Latest
 $script:NRConfigFileNames = [ordered]@{ Settings = 'settings.json'
     Policies = 'policies.json'; Declarations = 'declarations.json'
     Records = 'records.jsonl'; Snapshot = 'snapshot.json'
@@ -120,5 +119,3 @@ function Read-NRSettingsFile {
     }
     [pscustomobject]$settings
 }
-Export-ModuleMember -Function Resolve-NRConfigDir, Get-NRConfigPath,
-Enter-NRConfigLock, Write-NRAtomicFile, Read-NRJsonFile, Read-NRSettingsFile

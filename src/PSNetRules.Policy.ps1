@@ -1,9 +1,5 @@
 # Classification policy (spec 2-3): classDefinitions decide class, anomalies,
 # identity, garbage, summary, disposition; overrides replace disposition only.
-Set-StrictMode -Version Latest
-foreach ($moduleName in 'Config', 'Predicate') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking -Force -Global
-}
 $script:NRDispositions = @('ignore', 'deviation', 'report')
 # Class-section defaults; their keys are also each section's required keys.
 $script:NRSectionDefault = [ordered]@{ identity = @{ target = 'name' }
@@ -319,4 +315,3 @@ function Get-NRDisposition {
     }
     $result
 }
-Export-ModuleMember -Function Read-NRPolicyFile, Get-NRDefaultPolicy, Merge-NRPolicy, Test-NRPolicySet, Get-NRUnreachablePolicy, Get-NRDisposition

@@ -234,11 +234,13 @@ Invoke-CheckStep 'Garbage signal counts' {
     # Counts by signal, so a flood of one signal (for example
     # package-family-missing) is visible without reading every line.
     if (-not $snapshot) { 'No snapshot; skipped.'; return }
-    Import-Module (Join-Path $repositoryRoot 'src/PSNetRules.Garbage.psm1') `
-        -Force -DisableNameChecking
+    $module = Import-Module (Join-Path $repositoryRoot 'src/PSNetRules.psm1') `
+        -Force -DisableNameChecking -PassThru
     $snapshotTable = Get-Content -LiteralPath (Join-Path $configDir 'snapshot.json') `
         -Raw | ConvertFrom-Json -AsHashtable
-    $items = @(Get-NRGarbage -Snapshot $snapshotTable)
+    $items = @(& $module {
+            param($Snapshot) Get-NRGarbage -Snapshot $Snapshot
+        } $snapshotTable)
     "garbage candidates: $($items.Count)"
     foreach ($group in $items | Group-Object Signal | Sort-Object Name) {
         "  $($group.Name): $($group.Count)"

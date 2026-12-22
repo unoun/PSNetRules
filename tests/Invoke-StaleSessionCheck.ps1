@@ -4,10 +4,10 @@
     Checks entry points in a session that already loaded an older module.
 
 .DESCRIPTION
-    Copies the entry points and modules to a temporary directory, removes
-    Read-NRJsonFile from the copied Config module, and loads that older
+    Copies the entry points and module to a temporary directory, removes
+    Read-NRJsonFile from the copied Config part, and loads that older
     module at the same path in a child session. The child then restores the
-    current Config file and runs Measure-Performance.ps1 and
+    current Config part and runs Measure-Performance.ps1 and
     PSNetRules.ps1 without restarting. A second child repeats the stale
     load before validate. This covers updating files while keeping the
     same console open; a fresh-session smoke run cannot cover it.
@@ -20,15 +20,14 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $pwshPath = (Get-Process -Id $PID).Path
 $workRoot = Join-Path ([System.IO.Path]::GetTempPath()) `
 ('PSNetRules-StaleSession-' + [guid]::NewGuid().ToString('N'))
-$sourceConfig = Join-Path $repositoryRoot 'src/PSNetRules.Config.psm1'
-$copiedConfig = Join-Path $workRoot 'src/PSNetRules.Config.psm1'
+$sourceConfig = Join-Path $repositoryRoot 'src/PSNetRules.Config.ps1'
+$copiedConfig = Join-Path $workRoot 'src/PSNetRules.Config.ps1'
 $currentConfig = Get-Content -LiteralPath $sourceConfig -Raw
 $staleConfig = [regex]::Replace($currentConfig,
     '(?s)function Read-NRJsonFile \{.*?\n\}\n(?=# Setting name)', '')
-$staleConfig = $staleConfig.Replace('Read-NRJsonFile, ', '')
 if ($staleConfig -eq $currentConfig -or
     $staleConfig -match 'function Read-NRJsonFile') {
-    throw 'Could not derive the stale Config module mechanically.'
+    throw 'Could not derive the stale Config part mechanically.'
 }
 
 function Write-StaleConfig {
@@ -55,10 +54,10 @@ param(
     [string] $Mode
 )
 $ErrorActionPreference = 'Stop'
-$copiedConfig = Join-Path $WorkRoot 'src/PSNetRules.Config.psm1'
-Import-Module $copiedConfig -DisableNameChecking
+$copiedConfig = Join-Path $WorkRoot 'src/PSNetRules.Config.ps1'
+Import-Module (Join-Path $WorkRoot 'src/PSNetRules.psm1') -DisableNameChecking
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot `
-        'src/PSNetRules.Config.psm1') -Destination $copiedConfig -Force
+        'src/PSNetRules.Config.ps1') -Destination $copiedConfig -Force
 $configDir = Join-Path $WorkRoot 'config'
 if ($Mode -eq 'MeasureInit') {
     & (Join-Path $WorkRoot 'Measure-Performance.ps1') -RuleCount 4
@@ -76,7 +75,7 @@ if ($Mode -eq 'MeasureInit') {
             throw "Stale-session check failed in $mode mode with exit code $LASTEXITCODE."
         }
     }
-    'Measure-Performance.ps1, init, and validate run after a stale Config module was loaded at the same path'
+    'Measure-Performance.ps1, init, and validate run after a stale module was loaded at the same path'
 } finally {
     Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction Ignore
 }

@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
-  "_comment": "Mutation shard for PSNetRules.Provider.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "_comment": "Mutation shard for PSNetRules.Provider.ps1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
   "coveredLinesOnly": true,
   "mutate": [
-    "src/PSNetRules.Provider.psm1"
+    "src/PSNetRules.Provider.ps1"
   ],
   "reportPath": "reports/ps-mutation-provider.json",
   "sandboxSubtrees": [
@@ -11,7 +11,7 @@
     "tests"
   ],
   "tests": {
-    "src/PSNetRules.Provider.psm1": [
+    "src/PSNetRules.Provider.ps1": [
       "tests/Provider.Tests.ps1"
     ]
   },
@@ -36,8 +36,8 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Provider.psm1:Get-NRInventory:0 -> 1": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so storing under the command-table key is the same entry as the inventory key.",
-    "src/PSNetRules.Provider.psm1:172:1 -> 0": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so looking the command up by the inventory key finds the command-table entry.",
-    "src/PSNetRules.Provider.psm1:173:1 -> 0": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so looking the command up by the inventory key finds the command-table entry."
+    "src/PSNetRules.Provider.ps1:Get-NRInventory:0 -> 1": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so storing under the command-table key is the same entry as the inventory key.",
+    "src/PSNetRules.Provider.ps1:170:1 -> 0": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so looking the command up by the inventory key finds the command-table entry.",
+    "src/PSNetRules.Provider.ps1:171:1 -> 0": "Section name and command-table key differ only in case for every inventory section, and PowerShell hashtable keys are case-insensitive, so looking the command up by the inventory key finds the command-table entry."
   }
 }

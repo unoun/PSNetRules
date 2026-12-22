@@ -6,8 +6,6 @@
 # readable SystemDefaults store, so they have no baseline for deviation
 # management.
 #
-Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'PSNetRules.Declaration.psm1') -DisableNameChecking -Force -Global
 $script:NRFilterSpecs = [ordered]@{
     address = 'Get-NetFirewallAddressFilter'; port = 'Get-NetFirewallPortFilter'
     application = 'Get-NetFirewallApplicationFilter'; service = 'Get-NetFirewallServiceFilter'
@@ -175,4 +173,3 @@ function Get-NRInventory {
     }
     $inventory
 }
-Export-ModuleMember -Function ConvertTo-NRRawRule, Get-NRDefaultCommandTable, Get-NRInventory

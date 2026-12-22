@@ -18,9 +18,8 @@ param(
     [double] $ReportTargetSeconds = 2
 )
 $ErrorActionPreference = 'Stop'
-foreach ($moduleName in 'Capture', 'Report', 'Policy', 'Declaration') {
-    Import-Module (Join-Path $PSScriptRoot "src/PSNetRules.$moduleName.psm1") -DisableNameChecking -Force
-}
+$module = Import-Module (Join-Path $PSScriptRoot 'src/PSNetRules.psm1') `
+    -DisableNameChecking -Force -PassThru
 function Get-SyntheticRule {
     param([int] $Index)
     $name = switch ($Index % 4) {
@@ -50,17 +49,23 @@ $inventory = @{
     externalRules = @(); interfaces = @(); services = @(); hnsNetworks = @()
     packages       = @()
 }
-$policy = Get-NRDefaultPolicy
+$policy = & $module { Get-NRDefaultPolicy }
 $captureTime = Measure-Command {
-    $script:snapshot = Get-NRSnapshot -Inventory $inventory -Policy $policy -FullCheck $true
+    $script:snapshot = & $module {
+        param($Inventory, $Policy)
+        Get-NRSnapshot -Inventory $Inventory -Policy $Policy -FullCheck $true
+    } $inventory $policy
 }
 $declaration = [pscustomobject]@{
     Deviations = @(); Accepted = @(); Profiles = @(); Nrpt = @()
     DynamicKeywords = @()
 }
 $reportTime = Measure-Command {
-    $script:report = Get-NRReport -Snapshot $script:snapshot `
-        -Declaration $declaration -RecordSummary $null
+    $script:report = & $module {
+        param($Snapshot, $Declaration)
+        Get-NRReport -Snapshot $Snapshot -Declaration $Declaration `
+            -RecordSummary $null
+    } $script:snapshot $declaration
 }
 $captureSeconds = [math]::Round($captureTime.TotalSeconds, 3)
 $reportSeconds = [math]::Round($reportTime.TotalSeconds, 3)

@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
-  "_comment": "Mutation shard for PSNetRules.Report.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "_comment": "Mutation shard for PSNetRules.Report.ps1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
   "coveredLinesOnly": true,
   "mutate": [
-    "src/PSNetRules.Report.psm1"
+    "src/PSNetRules.Report.ps1"
   ],
   "reportPath": "reports/ps-mutation-report-a.json",
   "sandboxSubtrees": [
@@ -11,7 +11,7 @@
     "tests"
   ],
   "tests": {
-    "src/PSNetRules.Report.psm1": [
+    "src/PSNetRules.Report.ps1": [
       "tests/Report.Tests.ps1"
     ]
   },
@@ -29,8 +29,8 @@
     "NumberBoundary"
   ],
   "equivalents": {
-    "src/PSNetRules.Report.psm1:Get-NRDynamicUndeclared:4 -> 0": "Depth 0 and 4 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
-    "src/PSNetRules.Report.psm1:Get-NRDynamicUndeclared:4 -> 3": "Depth 3 and 4 emit identical JSON for declaration snippets nested at most 3 deep by construction.",
-    "src/PSNetRules.Report.psm1:Get-NRDynamicUndeclared:4 -> 5": "Depth 4 and 5 emit identical JSON for declaration snippets nested at most 4 deep by construction."
+    "src/PSNetRules.Report.ps1:Get-NRDynamicUndeclared:4 -> 0": "Depth 0 and 4 emit identical JSON for declaration snippets nested at most 4 deep by construction.",
+    "src/PSNetRules.Report.ps1:Get-NRDynamicUndeclared:4 -> 3": "Depth 3 and 4 emit identical JSON for declaration snippets nested at most 3 deep by construction.",
+    "src/PSNetRules.Report.ps1:Get-NRDynamicUndeclared:4 -> 5": "Depth 4 and 5 emit identical JSON for declaration snippets nested at most 4 deep by construction."
   }
 }

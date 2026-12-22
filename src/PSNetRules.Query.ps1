@@ -1,8 +1,4 @@
 # Read-only queries over the latest capture (spec sections 3.1, 14).
-Set-StrictMode -Version Latest
-foreach ($moduleName in 'Predicate', 'Policy', 'Declaration') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking -Force -Global
-}
 $script:NRSearchRegexField = @('name', 'group', 'owner', 'program',
     'displayName', 'packageFamilyName', 'groupPackageName')
 $script:NRSearchBooleanFields = @('inSystemDefaults', 'hasPackage',
@@ -119,5 +115,3 @@ function Get-NRPolicyChange {
         }
     }
 }
-Export-ModuleMember -Function ConvertFrom-NRSearchText, Search-NRRule, Get-NRExplain,
-Test-NRConfiguration, Get-NRPolicyChange

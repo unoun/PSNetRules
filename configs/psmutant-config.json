@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
-  "_comment": "Mutation shard for PSNetRules.Config.psm1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "_comment": "Mutation shard for PSNetRules.Config.ps1: all 13 operators, break 100, one file per process so mutant memory stays bounded (spec section 13).",
   "coveredLinesOnly": true,
   "mutate": [
-    "src/PSNetRules.Config.psm1"
+    "src/PSNetRules.Config.ps1"
   ],
   "reportPath": "reports/ps-mutation-config.json",
   "sandboxSubtrees": [
@@ -11,7 +11,7 @@
     "tests"
   ],
   "tests": {
-    "src/PSNetRules.Config.psm1": [
+    "src/PSNetRules.Config.ps1": [
       "tests/Config.Tests.ps1"
     ]
   },

@@ -1,5 +1,9 @@
-# Loader for the PSNetRules modules.
+# The only public module. Internal parts share this module session state;
+# only the command entry point is exported.
 Set-StrictMode -Version Latest
-foreach ($moduleName in 'Config', 'Predicate', 'Template', 'Policy', 'Records', 'Provider', 'Capture', 'Declaration', 'Report', 'Garbage', 'Query', 'Backup', 'Cli') {
-    Import-Module (Join-Path $PSScriptRoot "PSNetRules.$moduleName.psm1") -DisableNameChecking -Force -Global
+foreach ($partName in 'Config', 'Predicate', 'Template', 'Policy', 'Records',
+    'Provider', 'Capture', 'Declaration', 'Report', 'Garbage', 'Query',
+    'Backup', 'Cli') {
+    . (Join-Path $PSScriptRoot "PSNetRules.$partName.ps1")
 }
+Export-ModuleMember -Function Invoke-NRCommand

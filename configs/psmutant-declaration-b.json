@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
-  "_comment": "Mutation shard for PSNetRules.Declaration.psm1 (b): operator subset, break 100, one file per process so mutant memory stays bounded (spec section 13).",
+  "_comment": "Mutation shard for PSNetRules.Declaration.ps1 (b): operator subset, break 100, one file per process so mutant memory stays bounded (spec section 13).",
   "coveredLinesOnly": true,
   "mutate": [
-    "src/PSNetRules.Declaration.psm1"
+    "src/PSNetRules.Declaration.ps1"
   ],
   "reportPath": "reports/ps-mutation-declaration-b.json",
   "sandboxSubtrees": [
@@ -11,7 +11,7 @@
     "tests"
   ],
   "tests": {
-    "src/PSNetRules.Declaration.psm1": [
+    "src/PSNetRules.Declaration.ps1": [
       "tests/Declaration.Tests.ps1"
     ]
   },
@@ -27,6 +27,7 @@
     "ArithmeticOperator"
   ],
   "equivalents": {
-    "src/PSNetRules.Declaration.psm1:Format-NRFieldValue:$Value -is [array] -> $true": "Joining a scalar as a one-element array yields the scalar text, so forcing the array branch is unobservable."
+    "src/PSNetRules.Declaration.ps1:Format-NRFieldValue:$Value -is [array] -> $true": "Joining a scalar as a one-element array yields the scalar text, so forcing the array branch is unobservable.",
+    "src/PSNetRules.Declaration.ps1:Invoke-NRDeclare:$PSCmdlet.ShouldProcess($Path, 'Merge declarations') -> $true": "Write-NRAtomicFile honors $WhatIfPreference itself, so forcing the guard to $true still writes nothing under -WhatIf."
   }
 }

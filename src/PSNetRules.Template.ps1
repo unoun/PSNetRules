@@ -1,6 +1,5 @@
 # Template keys: rule identity independent of Name (spec section 4).
 # Only pure-version segments and WindowsApps package names are normalized.
-Set-StrictMode -Version Latest
 $script:NRVersionSegmentPattern = '^\d+(\.\d+){2,}$'
 $script:NRWindowsAppsPattern = '^(?<prefix>.*\\WindowsApps\\)[^\\]+_(?:\d+(?:\.\d+){2,})_[^\\]+(?<rest>\\.*)$'
 $script:NRRemoteKeyword = @('Any', 'LocalSubnet', 'DNS', 'DHCP', 'WINS',
@@ -54,5 +53,3 @@ function Get-NRExternalRuleKey {
     param([Parameter(Mandatory)] [hashtable] $Rule)
     "$($Rule['source'])|$($Rule['group'])|$($Rule['displayName'])|$($Rule['direction'])"
 }
-Export-ModuleMember -Function ConvertTo-NRProgramTemplate, Get-NROwnerKind,
-Get-NRTemplateKey, Get-NRExternalRuleKey

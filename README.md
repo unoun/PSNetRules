@@ -133,6 +133,10 @@ PSNetRules 自身は OS へ副作用のある操作をしない。書き換え�
 
 宣言は `declare` で取り込むか、手編集する。手編集後は `validate` で検証する。宣言の削除は手編集で行い、実体がなくなった宣言は report で孤立として報告されるが自動削除はされない。各 kind のフィールド、identity、手編集時の注意、validate の検証内容は `docs/report-and-declare-formats.md` に定める。
 
+## 構成
+
+公開モジュールは `src/PSNetRules.psm1` だけであり、外部へ公開するのは `Invoke-NRCommand` だけである。Config・Policy等の内部部品は `src/PSNetRules.*.ps1` としてルートモジュールがdot-sourceし、内部部品同士のimportやグローバル公開はしない。
+
 ## 検証方法
 
 ```powershell
